@@ -41,10 +41,14 @@ FPS = 30
 MIN_SHOT_SECONDS = 1.2
 TRANSITION_FRAMES = {"cut": 0, "fade": 10, "slide": 12, "wipe": 12}
 TRANSITION_FALLBACK = {"zoom_through": "fade", "page_tear": "wipe"}          # not drawn yet
-CARD_MAX_WORDS, CARD_MAX_CHARS, KINETIC_MAX_WORDS = 4, 26, 2
+CARD_MAX_WORDS, CARD_MAX_CHARS, KINETIC_MAX_WORDS = 3, 18, 2
 CARD_TAIL_FRAMES = 6                                                       # a card stays a moment after its last word
 TEXT_DELAY_S = {"attention": 0.15, "explanatory": 0.7}                     # appears this long after the shot starts
 TEXT_HOLD_S = {"attention": 2.8, "explanatory": 5.0}                       # and stays at most this long
+BAND_GAP = 10                                                              # between full-screen pictures of a stack or grid
+SCRIM = {"top": 0.5, "bottom": 0.62}                                       # darkening at the screen's edges over pictures
+BACKFILL_BLUR, BACKFILL_DIM = 36, 0.5                                      # the blurred copy behind a wide picture
+ELEMENT_FILL_BLUR, ELEMENT_FILL_DIM = 44, 0.66                            # a picture of the beat, blurred, behind a shot with no picture
 STAGGER_FRAMES = 6                                                         # between pictures of a stack or grid
 CARD_ASPECT = 0.85                                                         # wider pictures become framed cards
 TEXT_PAD = 28
@@ -76,6 +80,72 @@ class SceneError(RuntimeError):
 
 def _norm(word: str) -> str:
     return re.sub(r"[^a-z0-9]", "", str(word).lower())
+
+
+FOCUS_ANCHORS: Dict[str, Tuple[float, float]] = {"top": (0.5, 0.18), "upper": (0.5, 0.34), "center": (0.5, 0.5), "lower": (0.5, 0.66),
+                                                  "left": (0.22, 0.5), "right": (0.78, 0.5)}      # where a crop should land ("auto" = analyzer)
+ZOOMS = (1.0, 1.1, 1.2, 1.3)
+TRANSITIONS = tuple(TRANSITION_FRAMES)
+TEXT_ZONES = ("top", "middle", "lower")
+
+
+def _deep_merge(target: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _deep_merge(target[key], value)
+        else:
+            target[key] = value
+    return target
+
+
+def load_overrides(scenes_dir: Path, beat_id: str, include_supervisor: bool = True) -> Dict[str, Any]:
+    """The changes laid over the plan for one beat. overrides_<beat>.json is the supervisor's; overrides_<beat>.human.json is
+    yours (the review page writes it) and is read last, so a human choice always wins and a new supervisor run never erases it.
+    Shape: {"shots": {shot_id: {transition, subtitles, avatar, start_word, shift_frames,
+                               text: {drop: [i], edit: {i: "new text"}, zone},
+                               pictures: {media_id: {zoom, focus, motion, src}}}}}"""
+    merged: Dict[str, Any] = {"shots": {}}
+    names = ([f"overrides_{beat_id}.json"] if include_supervisor else []) + [f"overrides_{beat_id}.human.json"]
+    for name in names:
+        path = Path(scenes_dir) / name
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except ValueError as exc:
+            raise SceneError(f"{path} is not valid JSON: {exc}") from exc
+        for shot_id, change in (data.get("shots") or {}).items():
+            _deep_merge(merged["shots"].setdefault(shot_id, {}), change)
+    return merged
+
+
+def _apply_shot_overrides(shot: Dict[str, Any], ov: Dict[str, Any]) -> Dict[str, Any]:
+    """A changed copy of the plan's shot. Text indices count the plan's text list as it was written."""
+    shot = dict(shot)
+    if ov.get("transition"):
+        shot["transition_in"] = ov["transition"]
+    if ov.get("subtitles"):
+        shot["subtitle_style"] = ov["subtitles"]
+    if ov.get("avatar") is False:
+        shot["avatar"] = None
+    text_ov = ov.get("text") or {}
+    items = [dict(t) for t in (shot.get("text") or [])]
+    for index, content in (text_ov.get("edit") or {}).items():
+        if 0 <= int(index) < len(items):
+            items[int(index)]["content"] = content
+    dropped = {int(i) for i in (text_ov.get("drop") or [])}
+    shot["text"] = [t for i, t in enumerate(items) if i not in dropped]
+    shot["_zone"] = text_ov.get("zone")
+    pictures = ov.get("pictures") or {}
+    media = []
+    for m in shot.get("media") or []:
+        m = dict(m)
+        if (pictures.get(m["media_id"]) or {}).get("motion"):
+            m["motion"] = pictures[m["media_id"]]["motion"]
+        media.append(m)
+    shot["media"] = media
+    shot["_pictures"] = pictures
+    return shot
 
 
 def _rect(r: Rect) -> Dict[str, float]:
@@ -113,7 +183,7 @@ def _find_cue(words: List[Dict[str, Any]], cue: str, after: int) -> Optional[Tup
 
 
 def shot_starts(shots: List[Dict[str, Any]], words: List[Dict[str, Any]], start_s: float, end_s: float,
-                notes: List[str]) -> List[float]:
+                notes: List[str], forced: Optional[Dict[int, int]] = None) -> List[float]:
     n = len(shots)
     starts: List[Optional[float]] = [None] * n
     starts[0] = start_s
@@ -128,6 +198,9 @@ def shot_starts(shots: List[Dict[str, Any]], words: List[Dict[str, Any]], start_
         else:
             starts[i] = words[found[0]]["start"]
             cursor = found[0] + found[1]
+    for index, word in (forced or {}).items():                           # a start chosen by the supervisor or by you wins
+        if 0 < index < n and 0 <= word < len(words):
+            starts[index] = words[word]["start"]
     i = 1
     while i < n:
         if starts[i] is not None:
@@ -186,6 +259,29 @@ def _motion(name: str, tile: bool, easing: str, hold: int) -> Dict[str, Any]:
     return out
 
 
+def _full_slots(kind: str, n: int) -> List[Rect]:
+    """Pictures bleed over the whole screen, which is more immersive than leaving the bottom third empty. The apps may
+    cover the lowest part, so the subject is kept in the safe area by the crop focus. A stack is full-width bands; a
+    grid is two columns (an odd last picture takes the full width)."""
+    canvas = ls.CANVAS
+    if kind == "grid" and n >= 3:
+        cols, rows = 2, -(-n // 2)
+    elif kind == "stack":
+        cols, rows = 1, n
+    else:
+        return [canvas] * n
+    cell_w = (canvas.width - BAND_GAP * (cols - 1)) / cols
+    cell_h = (canvas.height - BAND_GAP * (rows - 1)) / rows
+    rects: List[Rect] = []
+    for i in range(n):
+        r, c = divmod(i, cols)
+        rects.append(Rect(c * (cell_w + BAND_GAP), r * (cell_h + BAND_GAP), cell_w, cell_h))
+    if cols == 2 and n % 2 == 1:
+        last = rects[-1]
+        rects[-1] = Rect(0, last.y, canvas.width, last.height)
+    return rects
+
+
 def _cutout_rect(analysis: Dict[str, Any]) -> Rect:
     """Where the whole PNG goes so that its visible part is centred in the content area, about 80% of its width."""
     content = ls.content_rect()
@@ -239,14 +335,19 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
     kind = layout.split("_")[0]
     easing = shot.get("easing") or "ease_in_out_cubic"
     sid = str(shot.get("shot_id"))
+    shot = _apply_shot_overrides(shot, ctx.get("shot_overrides", {}).get(sid, {}))
     layers: List[Dict[str, Any]] = []
     blockers: List[Rect] = []                                            # text and elements: subtitles must not cover them
 
     # ---- backdrop
-    backdrop = shot.get("backdrop") or {"type": "flat", "color": "background"}
+    backdrop = shot.get("backdrop")
+    if not backdrop:                                                     # no picture behind: a shaped backdrop, not a blank screen
+        number = int((re.findall(r"\d+", sid) or ["0"])[-1])
+        backdrop = {"type": "gradient" if number % 2 else "spotlight", "color": "surface"} if not shot.get("media") else \
+                   {"type": "flat", "color": "background"}
     color_name = backdrop.get("color", "background")
     shot_backdrop = {"type": backdrop.get("type", "flat"), "color": palette.get(color_name, palette["background"]),
-                     "color_alt": palette.get("accent", "#E3A93B")}
+                     "color_alt": palette.get("accent_alt", palette.get("accent", "#E3A93B"))}
 
     # ---- text, measured and placed from the top of the content area
     content = ls.content_rect()
@@ -269,6 +370,17 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
         blockers.append(box)
         cursor_y = box.bottom + ls.GUTTER
 
+    zone = shot.get("_zone")
+    if zone in ("middle", "lower") and text_layers and not shot.get("elements"):     # the supervisor or you moved the text block
+        first_top = min(l["rect"]["y"] for l in text_layers)
+        block = max(l["rect"]["y"] + l["rect"]["h"] for l in text_layers) - first_top
+        target = content.y + (content.height - block) / 2 if zone == "middle" else content.bottom - block
+        dy = target - first_top
+        for l in text_layers:
+            l["rect"]["y"] = round(l["rect"]["y"] + dy, 1)
+        blockers = [Rect(b.x, b.y + dy, b.width, b.height) for b in blockers]
+        cursor_y += dy
+
     # ---- avatar: placed before the elements, so an element never lands under it
     avatar = shot.get("avatar")
     avatar_layer: Optional[Dict[str, Any]] = None
@@ -279,8 +391,8 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
             order = ctx["cast"].index(avatar["character_id"]) if avatar["character_id"] in ctx["cast"] else 0
             placed = None
             sizes = [str(avatar.get("size") or "medium")]
-            if shot.get("elements") and "small" not in sizes:
-                sizes.append("small")                                   # an element needs room: try a smaller avatar
+            if "small" not in sizes:
+                sizes.append("small")                                   # text or an element needs room: try a smaller avatar
             for size in sizes:
                 for anchor in AVATAR_ANCHORS[order % 2]:
                     p = ls.avatar_placement(geometry, anchor, size)
@@ -340,7 +452,10 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
     aspects = [a["aspect"] for _, _, a, _ in prepared] or [2 / 3]
     if prepared:
         mean_aspect = sum(aspects) / len(aspects)
-        slots = ls.slots(layout, len(prepared), mean_aspect)
+        if kind in ("stack", "grid") and len(prepared) > 1:
+            slots = [{"rect": r, "rotation": 0.0} for r in _full_slots(kind, len(prepared))]
+        else:
+            slots = ls.slots(layout, len(prepared), mean_aspect)
         tile = kind in ("stack", "grid", "scatter", "inset") and len(prepared) > 1
         for i, (m, path, analysis, cut) in enumerate(prepared):
             slot = slots[min(i, len(slots) - 1)]
@@ -348,9 +463,16 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
             if cut:
                 rect, fit_mode = _cutout_rect(analysis), "contain"
             elif kind == "single" and analysis["aspect"] >= CARD_ASPECT:
-                width = ls.media_rect().width
-                height = min(ls.media_rect().height, width / analysis["aspect"])
-                rect = ls.anchor_rect("center", width, height, ls.media_rect())
+                # a wide picture would lose most of its sides on a tall screen: a blurred copy fills the screen and the
+                # sharp picture sits at full width in the safe area (where the apps do not cover it)
+                safe = ls.safe_rect()
+                width = ls.CANVAS.width
+                height = min(safe.height, width / analysis["aspect"])
+                picture_layers.append({"type": "image", "id": m["media_id"] + "_fill", "src": str(path), "rect": _rect(ls.CANVAS), "rotation": 0.0,
+                                       "fit": "cover", "card": False, "cutout": False, "focus": analysis["focus"],
+                                       "motion": _motion("slow_zoom_in", False, easing, frames), "from": 0, "frames": frames, "enter": "fade",
+                                       "tone": analysis["tone"], "blur": BACKFILL_BLUR, "dim": BACKFILL_DIM})
+                rect = ls.anchor_rect("center", width, height, safe)
                 card = True
             motion_name = str(m.get("motion") or "static")
             if motion_name not in IMAGE_MOTION:
@@ -364,12 +486,30 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
             elif tile:
                 start = min(i * STAGGER_FRAMES, max(0, frames - 6))
                 span = frames - start
-            picture_layers.append({"type": "image", "id": m["media_id"], "src": str(path), "rect": _rect(rect), "rotation": slot.get("rotation", 0.0),
-                                   "fit": fit_mode, "card": card, "cutout": cut, "focus": analysis["focus"],
-                                   "motion": _motion(motion_name, tile or card, easing, span),
-                                   "from": start, "frames": span,
-                                   "enter": IMAGE_MOTION.get(motion_name, {}).get("enter") or ("pop_in" if cut else "fade"),
-                                   "tone": analysis["tone"]})
+            layer = {"type": "image", "id": m["media_id"], "src": str(path), "rect": _rect(rect), "rotation": slot.get("rotation", 0.0),
+                     "fit": fit_mode, "card": card, "cutout": cut, "focus": analysis["focus"],
+                     "motion": _motion(motion_name, tile or card, easing, span),
+                     "from": start, "frames": span,
+                     "enter": IMAGE_MOTION.get(motion_name, {}).get("enter") or ("pop_in" if cut else "fade"),
+                     "tone": analysis["tone"]}
+            change = (shot.get("_pictures") or {}).get(m["media_id"]) or {}
+            if change.get("focus") in FOCUS_ANCHORS:
+                layer["focus"] = list(FOCUS_ANCHORS[change["focus"]])
+            if change.get("zoom") and not cut and float(change["zoom"]) in ZOOMS:
+                layer["zoom"] = float(change["zoom"])
+            if change.get("src") and Path(change["src"]).is_file():            # you swapped the picture
+                layer["src"] = str(change["src"])
+                if change.get("focus") not in FOCUS_ANCHORS:
+                    layer["focus"] = aa.analyze(change["src"])["focus"]
+            picture_layers.append(layer)
+    fill_path = ctx.get("fill_for", {}).get(sid)
+    if not any(not l["cutout"] for l in picture_layers) and fill_path is not None:   # only a cut-out or nothing: never a blank screen
+        fill = aa.analyze(fill_path)
+        picture_layers.insert(0, {"type": "image", "id": f"{sid}_fill", "src": str(fill_path), "rect": _rect(ls.CANVAS), "rotation": 0.0,
+                               "fit": "cover", "card": False, "cutout": False, "focus": fill["focus"],
+                               "motion": _motion("slow_zoom_in", False, easing, frames), "from": 0, "frames": frames, "enter": "fade",
+                               "tone": "dark", "blur": ELEMENT_FILL_BLUR, "dim": ELEMENT_FILL_DIM})
+        notes.append(f"{sid}: no sharp picture of its own, a blurred picture of the beat fills the background")
     layers = picture_layers + text_layers + elements + ([avatar_layer] if avatar_layer else [])
 
     # ---- subtitles
@@ -386,7 +526,8 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
     return {"shot_id": sid, "from": from_frame, "frames": frames, "layout": layout, "intent": shot.get("intent", ""),
             "transition_in": {"type": transition, "frames": min(TRANSITION_FRAMES.get(transition, 10), frames // 3)},
             "backdrop": shot_backdrop, "layers": layers, "subtitles": subtitles, "overlays": list(shot.get("overlays") or []),
-            "easing": easing}
+            "easing": easing,
+            "scrim": SCRIM if any(l["type"] == "image" and not l["cutout"] and not l.get("blur") for l in layers) else None}
 
 
 # ----------------------------------------------------------------------
@@ -444,8 +585,35 @@ def compile_beat(beat_id: str, plan: Dict[str, Any], timing: Dict[str, Any], voi
     start_s, end_s = beat["start"], beat["end"]
     total = round((end_s - start_s) * FPS)
     notes: List[str] = []
-    starts = shot_starts(shots, words, start_s, end_s, notes)
+    changes = load_overrides(Path(ctx["run_dir"]) / "scenes", beat_id, ctx.get("use_supervisor", True))["shots"]
+    ctx["shot_overrides"] = changes
+    forced = {i: int(changes[str(sh.get("shot_id"))]["start_word"]) for i, sh in enumerate(shots)
+              if "start_word" in changes.get(str(sh.get("shot_id")), {})}
+    starts = shot_starts(shots, words, start_s, end_s, notes, forced)
     froms = [round((s - start_s) * FPS) for s in starts]
+    for i, sh in enumerate(shots):                                       # a nudge in frames, from you
+        nudge = int(changes.get(str(sh.get("shot_id")), {}).get("shift_frames", 0))
+        if nudge and i > 0:
+            lower = froms[i - 1] + round(MIN_SHOT_SECONDS * FPS)
+            upper = (froms[i + 1] if i + 1 < len(froms) else total) - round(MIN_SHOT_SECONDS * FPS)
+            froms[i] = max(lower, min(upper, froms[i] + nudge))
+    pictures: List[Optional[Path]] = []
+    for shot in shots:
+        found = None
+        for m in shot.get("media") or []:
+            owner = _owner(m["media_id"], ctx["media_by_id"])
+            if not ctx["media_by_id"].get(owner, {}).get("cutout"):
+                found = _image_file(ctx["images_dir"], owner, False)
+                if found:
+                    break
+        pictures.append(found)
+    ctx["fill_for"] = {}
+    for i, shot in enumerate(shots):
+        if pictures[i] is not None:                                   # it has a sharp picture of its own
+            continue
+        near = next((pictures[j] for j in sorted(range(len(shots)), key=lambda k: abs(k - i)) if pictures[j]), None)
+        if near is not None:
+            ctx["fill_for"][str(shot.get("shot_id"))] = near
     compiled = []
     for i, shot in enumerate(shots):
         end_frame = froms[i + 1] if i + 1 < len(shots) else total
@@ -486,17 +654,43 @@ def compile_run(plan: Dict[str, Any], timing: Dict[str, Any], voice_plan: Dict[s
 # Wireframe preview: see the layout of every shot without rendering anything
 # ----------------------------------------------------------------------
 
+def _mix(a: str, b: str, t: float) -> Tuple[int, int, int]:
+    ca = tuple(int(a[i:i + 2], 16) for i in (1, 3, 5))
+    cb = tuple(int(b[i:i + 2], 16) for i in (1, 3, 5))
+    return tuple(round(x + (y - x) * t) for x, y in zip(ca, cb))              # type: ignore[return-value]
+
+
+def _paint_backdrop(size: Tuple[int, int], backdrop: Dict[str, Any]):
+    from PIL import Image
+    color, alt, kind = backdrop["color"], backdrop.get("color_alt", backdrop["color"]), backdrop.get("type", "flat")
+    base = Image.new("RGB", size, color)
+    if kind == "gradient":
+        ramp = Image.linear_gradient("L").resize(size)
+        return Image.composite(Image.new("RGB", size, _mix(color, alt, 0.22)), base, ramp)
+    if kind == "spotlight":
+        ramp = Image.radial_gradient("L").resize(size)                          # dark centre, light edges
+        return Image.composite(Image.new("RGB", size, _mix(color, "#000000", 0.45)), Image.new("RGB", size, _mix(color, "#FFFFFF", 0.10)), ramp)
+    return base
+
+
 def preview(scene: Dict[str, Any], out: Path, scale: float = 0.3) -> None:
+    """A wireframe of every shot, drawn from the scene file: where each picture, text, element, avatar and the subtitle
+    strip will be. Text is wrapped like the renderer wraps it; the real fonts and animation are Remotion's."""
+    import textwrap
+
     from PIL import Image, ImageDraw
     W, H = round(scene["width"] * scale), round(scene["height"] * scale)
     shots = scene["shots"]
     sheet = Image.new("RGB", (len(shots) * (W + 10) + 10, H + 56), (12, 12, 14))
+
+    def px(r: Dict[str, float]) -> Tuple[int, int, int, int]:
+        return round(r["x"] * scale), round(r["y"] * scale), round((r["x"] + r["w"]) * scale), round((r["y"] + r["h"]) * scale)
+
     for i, shot in enumerate(shots):
-        panel = Image.new("RGB", (W, H), shot["backdrop"]["color"])
+        panel = _paint_backdrop((W, H), shot["backdrop"])
         draw = ImageDraw.Draw(panel)
         for layer in shot["layers"]:
-            r = layer["rect"]
-            box = (round(r["x"] * scale), round(r["y"] * scale), round((r["x"] + r["w"]) * scale), round((r["y"] + r["h"]) * scale))
+            box = px(layer["rect"])
             if layer["type"] == "image" and Path(layer["src"]).is_file():
                 picture = Image.open(layer["src"]).convert("RGBA").resize((max(1, box[2] - box[0]), max(1, box[3] - box[1])))
                 if layer["fit"] == "cover":
@@ -507,23 +701,36 @@ def preview(scene: Dict[str, Any], out: Path, scale: float = 0.3) -> None:
                     left = round(min(max(0, fx * resized.width - (box[2] - box[0]) / 2), resized.width - (box[2] - box[0])))
                     top = round(min(max(0, fy * resized.height - (box[3] - box[1]) / 2), resized.height - (box[3] - box[1])))
                     picture = resized.crop((left, top, left + box[2] - box[0], top + box[3] - box[1]))
+                if layer.get("blur"):
+                    from PIL import ImageEnhance, ImageFilter
+                    picture = ImageEnhance.Brightness(picture.filter(ImageFilter.GaussianBlur(layer["blur"] * scale / 2))).enhance(1 - layer.get("dim", 0))
                 panel.paste(picture.convert("RGB"), box[:2], picture.split()[3])
                 draw.rectangle(box, outline=(90, 160, 90))
             elif layer["type"] == "text":
                 draw.rectangle(box, fill=(40, 40, 46) if layer["panel"] else None, outline=(230, 190, 60))
-                draw.text((box[0] + 4, box[1] + 3), layer["content"][:34], fill=(255, 255, 255))
+                wrapped = "\n".join(textwrap.wrap(layer["content"], max(8, (box[2] - box[0]) // 6)))
+                draw.multiline_text((box[0] + 5, box[1] + 4), wrapped, fill=(255, 255, 255))
             elif layer["type"] == "element":
+                steps = [str(x) for x in (layer["content"].get("steps") or layer["content"].get("items") or [])]
                 draw.rectangle(box, outline=(90, 150, 230))
-                draw.text((box[0] + 4, box[1] + 3), f"{layer['kind']}: " + " | ".join(str(x)[:18] for x in (layer["content"].get("steps") or layer["content"].get("items") or [])[:4]), fill=(150, 190, 250))
+                if steps:
+                    gap = 8
+                    card_h = max(14, (box[3] - box[1] - gap * (len(steps) - 1)) // len(steps))
+                    for k, step in enumerate(steps):
+                        top = box[1] + k * (card_h + gap)
+                        draw.rounded_rectangle((box[0] + 4, top, box[2] - 4, top + card_h), 6, fill=(34, 40, 56), outline=(90, 150, 230))
+                        draw.text((box[0] + 10, top + 3), "\n".join(textwrap.wrap(f"{k + 1}. {step}", max(8, (box[2] - box[0]) // 6))[:2]), fill=(190, 215, 255))
+                        if k + 1 < len(steps):
+                            draw.text(((box[0] + box[2]) // 2 - 3, top + card_h - 1), "v", fill=(230, 190, 60))
+                else:
+                    draw.text((box[0] + 5, box[1] + 4), str(layer["kind"]), fill=(150, 190, 250))
             elif layer["type"] == "avatar":
-                v = layer["visible"]
-                vb = (round(v["x"] * scale), round(v["y"] * scale), round((v["x"] + v["w"]) * scale), round((v["y"] + v["h"]) * scale))
+                vb = px(layer["visible"])
                 if Path(layer["src"]).is_file():
                     pose = Image.open(layer["src"]).convert("RGBA").resize((max(1, box[2] - box[0]), max(1, box[3] - box[1])))
                     panel.paste(pose.convert("RGB"), box[:2], pose.split()[3])
                 draw.rectangle(vb, outline=(220, 90, 90))
-        s = shot["subtitles"]["rect"]
-        sb = (round(s["x"] * scale), round(s["y"] * scale), round((s["x"] + s["w"]) * scale), round((s["y"] + s["h"]) * scale))
+        sb = px(shot["subtitles"]["rect"])
         draw.rectangle(sb, outline=(240, 240, 240))
         if shot["subtitles"]["cards"]:
             draw.text((sb[0] + 4, sb[1] + 4), " ".join(w["text"] for w in shot["subtitles"]["cards"][0]["words"]), fill=(255, 255, 255))
@@ -532,7 +739,7 @@ def preview(scene: Dict[str, Any], out: Path, scale: float = 0.3) -> None:
         sheet.paste(panel, (10 + i * (W + 10), 8))
         d2 = ImageDraw.Draw(sheet)
         d2.text((12 + i * (W + 10), H + 14), f"{shot['shot_id']}  {shot['from'] / FPS:.1f}s +{shot['frames'] / FPS:.1f}s  {shot['layout']}", fill=(220, 220, 220))
-        d2.text((12 + i * (W + 10), H + 30), f"in: {shot['transition_in']['type']}  subs: {shot['subtitles']['style']}", fill=(150, 150, 160))
+        d2.text((12 + i * (W + 10), H + 30), f"in: {shot['transition_in']['type']}  subs: {shot['subtitles']['style']}  bg: {shot['backdrop']['type']}", fill=(150, 150, 160))
     out.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out)
 
@@ -553,18 +760,14 @@ def _summary(scene: Dict[str, Any]) -> None:
         print("  NOTE:", note)
 
 
-def main() -> None:
+def prepare(from_run: str, use_supervisor: bool = True) -> Dict[str, Any]:
+    """Everything needed to compile a run, loaded once (the supervisor uses this too)."""
     from agents._common import read_brief
     from core.registry_loader import RegistryLoader
     from core.run_context import RunContext
     from engines.visual import asset_geometry as ag
 
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--from-run", required=True)
-    parser.add_argument("--beat", default="")
-    parser.add_argument("--no-stage", action="store_true", help="do not copy files into Remotion's public folder")
-    args = parser.parse_args()
-    run = RunContext.load(args.from_run)
+    run = RunContext.load(from_run)
     plan, timing, voice_plan = run.read_stage_output("visual_plan"), run.read_stage_output("voice_timing"), run.read_stage_output("voice_plan")
     if not (plan and timing and voice_plan):
         raise SceneError("The run needs a visual_plan, a voice_plan and a voice_timing (run the Voice Director and the voice engine).")
@@ -581,24 +784,45 @@ def main() -> None:
         return ag.measure(path), path
 
     run_dir = Path(run.run_directory)
-    ctx = {"run_id": run_dir.name, "run_dir": run_dir, "palette": palette, "images_dir": run_dir / "images", "cast": cast, "avatar_loader": avatar_loader,
+    ctx = {"run_id": run_dir.name, "run_dir": run_dir, "palette": palette, "images_dir": run_dir / "images", "cast": cast,
+           "avatar_loader": avatar_loader, "use_supervisor": use_supervisor,
            "media_by_id": {m["media_id"]: m for s in plan["shots"] for m in (s.get("media") or [])},
            "beat_order": list(timing["beats"]),
            "theme_subset": {k: theme.get(k) for k in ("palette", "typography", "motion", "subtitles", "image_treatment", "overlays") if k in theme}}
     ctx["theme_subset"]["palette"] = palette
-    scenes = compile_run(plan, timing, voice_plan, ctx, args.beat or None)
-    out_dir = run_dir / "scenes"
+    return {"run": run, "plan": plan, "timing": timing, "voice_plan": voice_plan, "ctx": ctx, "theme": theme, "info": info}
+
+
+def write_scenes(scenes: Dict[str, Dict[str, Any]], ctx: Dict[str, Any], stage: bool = True) -> Path:
+    out_dir = Path(ctx["run_dir"]) / "scenes"
     out_dir.mkdir(exist_ok=True)
     public = Path(getattr(config, "REMOTION_PUBLIC_DIR", r"C:\AI_Studio\Projects\Remotion\public"))
-    index = {"run_id": ctx["run_id"], "fps": FPS, "beats": []}
+    index_file = out_dir / "scene_index.json"
+    known = {b["beat_id"]: b for b in json.loads(index_file.read_text(encoding="utf-8"))["beats"]} if index_file.exists() else {}
     for beat_id, scene in scenes.items():
-        preview(scene, out_dir / f"preview_{beat_id}.png")           # before staging: it needs the real file paths
-        if not args.no_stage:
+        preview(scene, out_dir / f"preview_{beat_id}.png")               # before staging: it needs the real file paths
+        if stage:
             stage_assets(scene, ctx["run_id"], public)
         (out_dir / f"scene_{beat_id}.json").write_text(json.dumps(scene, indent=1), encoding="utf-8")
-        index["beats"].append({"beat_id": beat_id, "file": f"scene_{beat_id}.json", "frames": scene["frames"], "start_s": scene["start_s"]})
+        known[beat_id] = {"beat_id": beat_id, "file": f"scene_{beat_id}.json", "frames": scene["frames"], "start_s": scene["start_s"]}
+    ordered = [known[b] for b in ctx["beat_order"] if b in known]
+    index_file.write_text(json.dumps({"run_id": ctx["run_id"], "fps": FPS, "beats": ordered}, indent=1), encoding="utf-8")
+    return out_dir
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--from-run", required=True)
+    parser.add_argument("--beat", default="")
+    parser.add_argument("--no-stage", action="store_true", help="do not copy files into Remotion's public folder")
+    parser.add_argument("--no-supervisor", action="store_true", help="ignore the supervisor's overrides (yours still apply)")
+    args = parser.parse_args()
+    loaded = prepare(args.from_run, use_supervisor=not args.no_supervisor)
+    ctx = loaded["ctx"]
+    scenes = compile_run(loaded["plan"], loaded["timing"], loaded["voice_plan"], ctx, args.beat or None)
+    out_dir = write_scenes(scenes, ctx, stage=not args.no_stage)
+    for scene in scenes.values():
         _summary(scene)
-    (out_dir / "scene_index.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
     print(f"\nScenes and wireframe previews: {out_dir}")
 
 

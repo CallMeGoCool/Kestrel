@@ -1,0 +1,3000 @@
+# KESTREL SHORTS
+
+## Comprehensive Project Handover, Architecture Review and Development Roadmap
+
+**Document purpose:** Preserve the current project vision, architecture, progress, decisions, known limitations, and next steps so development can continue in a fresh conversation without repeatedly reconstructing the project.
+
+**Project location**
+
+`C:\AI_Studio\Projects\Tools\shorts`
+
+**Python environment**
+
+`C:\AI_Studio\Projects\Tools\venv\Scripts\python.exe`
+
+**Current local LLM endpoint**
+
+`http://127.0.0.1:11434/api/generate`
+
+**Model used in the Director tests**
+
+`qwen3:8b`
+
+**Status date:** 10 October 2026
+
+---
+
+# 1. EXECUTIVE SUMMARY
+
+Kestrel Shorts is intended to become a modular, locally operated AI-assisted short-video production studio.
+
+The objective is not simply to take a paragraph, generate a few images, put subtitles over them, and export a video.
+
+The larger ambition is to build a system that understands a story, plans how that story should be communicated visually, selects or generates appropriate media, stages recurring characters, presents text intelligently, composes the frame, aligns everything to real audio, renders the result, and eventually reviews the finished production.
+
+The system should support multiple content genres and recognizable channel identities rather than generating every video using the same generic style.
+
+The major architectural principle is that **creative decisions, semantic production planning, asset creation, composition, timing, and rendering should be separate responsibilities connected through explicit data contracts.**
+
+For example:
+
+* The Researcher establishes the factual material and uncertainties.
+* The Architect develops the story concept and narrative structure.
+* The Script Refiner turns the approved story into spoken narration.
+* The Director decides how that narration should be communicated visually.
+* Asset systems locate, reuse, analyze, or generate media.
+* Avatar systems select and manage canonical character images and poses.
+* Composition systems decide how the available elements fit together.
+* Text systems handle typography and presentation.
+* Voice and speech-alignment systems establish the real timing.
+* Rendering and video engines turn the plan into a finished video.
+* A future Reviewer evaluates the production and identifies problems.
+
+Some of these capabilities already have corresponding Python modules and tests. Others have only partial implementations or architectural foundations.
+
+The latest development effort concentrated on the Director, which transforms research, story, script, channel, world, and character information into a structured visual production plan.
+
+We successfully tested the Director with realistic input data. The most important discovery was that **local LLM generation time, particularly the number of output tokens, is the principal performance bottleneck in the tested configuration.** Prompt processing was comparatively fast.
+
+The Director is therefore a working prototype with a meaningful integration test, not yet a fully validated production planner.
+
+The immediate priority is to stabilize its data contracts and validation before expanding its creative responsibilities.
+
+---
+
+# 2. THE ORIGINAL VISION: WHAT KESTREL SHOULD BECOME
+
+## 2.1 More than an automatic video generator
+
+A conventional basic workflow might look like this:
+
+1. Generate narration.
+2. Split narration into sentences.
+3. Generate an image for each sentence.
+4. Display subtitles.
+5. Stitch the images and audio together.
+
+That approach is useful for a basic prototype, but it does not provide the level of creative control Kestrel is intended to have.
+
+It can produce videos that feel repetitive, visually disconnected, mechanically paced, and indifferent to the actual meaning of the narration.
+
+Kestrel should instead treat video production as a sequence of coordinated creative and technical decisions.
+
+For a hypothetical history Short about the Antikythera Mechanism, the system should understand that different moments require different forms of visual communication:
+
+* Introducing the discovery might call for a dramatic view of the ancient wreck or recovered fragments.
+* Explaining what the mechanism did might call for a reconstruction or an explanatory diagram.
+* Discussing its gears might call for a close-up or cutaway.
+* Revealing how surprisingly sophisticated it was might call for a visual comparison.
+* Concluding the story might call for a return to the reconstructed mechanism or a more atmospheric image.
+
+The same background image should not necessarily remain on screen throughout the narration, but neither should the system replace the image after every sentence.
+
+The Director needs to understand the *meaning and progression* of the story.
+
+## 2.2 The system must support multiple channel identities
+
+Kestrel should be capable of producing content for different channels or content families without having to rewrite the production engine for every genre.
+
+A history channel, a science channel, a mystery channel, and a mythology channel may all explain complicated ideas, but their visual languages and narrative conventions can differ.
+
+A channel might define:
+
+* Its subject matter and topical boundaries.
+* Its target audience.
+* Its storytelling approach.
+* Its visual identity.
+* Its pacing and emotional intensity.
+* Its preferred forms of text presentation.
+* Its use of avatars and recurring characters.
+* Its treatment of evidence, uncertainty, and speculation.
+
+A world provides additional context for the settings, environments, atmosphere, and recurring visual elements associated with a production.
+
+A character or avatar provides a recognizable visual identity and, where appropriate, a personality and communication style.
+
+The production engine should apply these profiles rather than treating each video as an isolated creative exercise.
+
+## 2.3 Reusable production capabilities
+
+A major goal is to build capabilities once and reuse them across genres.
+
+For example:
+
+* A typography engine should not need to be rewritten for every channel.
+* An avatar pose system should work across all supported avatar families.
+* Composition rules should be reusable while allowing channel-specific policies.
+* Asset management should work regardless of whether an image depicts a scientist, a dragon, a historical figure, or an environment.
+* Speech alignment should not care whether the narration belongs to a mystery Short or a science Short.
+* A Reviewer should eventually be able to evaluate different genres against different quality criteria.
+
+The reusable engine supplies the mechanics. Channel, world, character, and presentation configurations supply much of the creative variation.
+
+This is one of the most important principles to preserve during future development.
+
+## 2.4 Local-first operation
+
+The current development environment uses a local Python application and Ollama for LLM inference.
+
+The Director has been tested against a local Qwen model rather than depending on a hosted LLM API.
+
+This gives Kestrel a path toward local control over production planning and potentially other stages of the pipeline.
+
+Local operation does not automatically make every component independent of external services or models. Each engine and dependency still needs to be documented separately.
+
+---
+
+# 3. THE PRODUCTION WORKFLOW
+
+The intended production workflow can be understood as a sequence of stages.
+
+Some stages are represented by current modules; others remain incomplete or need stronger integration.
+
+## Stage 1 — Project and channel selection
+
+The system determines the type of Short being produced.
+
+Inputs may include:
+
+* Channel.
+* Topic or initial idea.
+* Target duration.
+* Audience.
+* Selected world.
+* Available characters or avatars.
+* Production constraints.
+
+The channel determines the broad creative framework, not the exact shot sequence.
+
+## Stage 2 — Research
+
+The Researcher gathers the material needed to develop the story.
+
+The current model layer includes `ResearchResult`, and the Director receives research information such as:
+
+* Topic.
+* Summary.
+* Important findings.
+* Uncertainties.
+
+The Director prompt also expects research findings and uncertainties to inform the production plan.
+
+Research and creative presentation must remain separate responsibilities.
+
+The Director can decide how to illustrate a finding, but it should not invent facts to make a more dramatic scene.
+
+Uncertainties should remain uncertainties rather than silently becoming established facts.
+
+## Stage 3 — Story architecture
+
+The Architect develops the narrative concept and structure.
+
+The current codebase includes:
+
+* `agents/architect.py`
+* `core/models/story_plan.py`
+
+The Director receives a `StoryPlan` containing fields such as:
+
+* Title.
+* Premise.
+* Hook.
+* Narrative goal.
+* Story beats.
+* Ending.
+
+The story plan describes how the story should unfold conceptually.
+
+It is not the same thing as the final production plan.
+
+A story beat might say that the mechanism's sophistication challenges assumptions about ancient technology. The Director subsequently decides how to communicate that idea visually.
+
+## Stage 4 — Script refinement
+
+The Script Refiner turns the narrative structure into spoken narration.
+
+The current codebase includes:
+
+* `agents/script_refiner.py`
+* `core/models/script.py`
+
+The Director receives the resulting script and is explicitly instructed not to rewrite the narration.
+
+The script is the source of truth for spoken content.
+
+The Director can decide which visual accompanies a passage and which words deserve emphasis, but should not silently rewrite, paraphrase, or omit approved narration.
+
+## Stage 5 — Visual direction
+
+This is the stage currently receiving the most attention.
+
+The Director transforms the existing creative material into a semantic production plan.
+
+It decides:
+
+* What the viewer should see.
+* Which visual ideas belong together.
+* When a new visual should appear.
+* When an existing visual should continue.
+* When a recurring environment or object should return.
+* Whether an existing asset may be reused.
+* Whether a new visual is required.
+* Whether an avatar should appear.
+* What role an avatar plays in the composition.
+* Whether text deserves special presentation.
+* How the visual rhythm should change.
+* Where the viewer needs a quieter moment.
+
+The Director should not decide low-level implementation details such as pixel coordinates, model checkpoints, sampling parameters, or final audio-aligned timestamps.
+
+Those belong to downstream systems.
+
+## Stage 6 — Asset selection and creation
+
+The system resolves the Director's semantic visual intentions into actual assets.
+
+Potential operations include:
+
+* Reusing an existing asset.
+* Finding a suitable existing image.
+* Reusing a canonical avatar.
+* Selecting a known avatar pose.
+* Generating a new image.
+* Maintaining continuity with an earlier visual.
+* Recording which asset fulfills which visual requirement.
+
+The current tree contains an asset manager, asset analyzer, geometry utilities, avatar pose management, and a ComfyUI API module.
+
+However, the existence of these modules does not prove that every Director output is already connected to a complete asset-resolution workflow.
+
+That integration must be audited.
+
+## Stage 7 — Character and avatar staging
+
+The production plan determines whether characters appear, what they are doing, and how they relate to the scene.
+
+The avatar system then needs to resolve that intent into an actual canonical character image or a known pose.
+
+The current codebase contains:
+
+* Character models.
+* Character staging models.
+* Avatar configurations.
+* Canonical avatar images.
+* Pose images.
+* An avatar pose system.
+
+This is a substantial foundation, but a fully automatic pipeline must still validate that every requested character and pose actually exists.
+
+## Stage 8 — Composition and text layout
+
+The system places the visual assets, avatars, and text into a coherent frame.
+
+The composition layer includes:
+
+* Composition engine.
+* Composition policy.
+* Composition rules.
+* Layout engine.
+* Visual modes.
+
+The text layer includes a typography engine.
+
+The intended division is that the Director supplies semantic intent while the composition and typography systems determine how that intent is realized in the frame.
+
+For example, the Director may request a dramatic emphasis on the words “2,000 years ahead of its time.”
+
+The Director should not need to specify the exact pixel coordinates, font size, line spacing, or animation keyframes.
+
+Those details belong to the appropriate downstream systems.
+
+## Stage 9 — Voice generation and audio alignment
+
+The actual spoken audio establishes the final temporal structure.
+
+The codebase includes:
+
+* `engines/voice_engine.py`
+* `engines/whisper_sub.py`
+
+The Director currently initializes beat and visual-segment times to zero and marks the plan as awaiting audio alignment.
+
+This is intentional: final timestamps should not be fabricated before the actual audio is available.
+
+A future alignment stage needs to determine when narration passages begin and end, when text appears, and how visual changes correspond to the spoken material.
+
+## Stage 10 — Rendering and video assembly
+
+The rendering layer converts the production plan into a video.
+
+Current modules include:
+
+* `rendering/scene_renderer.py`
+* `engines/pan_zoom_engine.py`
+* `engines/video_stitcher.py`
+
+These names establish the current module boundaries, but their exact capabilities and integration status need to be confirmed by inspecting their implementations.
+
+## Stage 11 — Review and validation
+
+A future Reviewer should inspect the finished production and identify problems.
+
+Potential review dimensions include:
+
+* Missing or incorrect assets.
+* Broken character continuity.
+* Text legibility.
+* Poor framing.
+* Excessive visual changes.
+* Repetitive imagery.
+* Inappropriate visual emphasis.
+* Narration-to-visual mismatches.
+* Timing and synchronization problems.
+* Factual or interpretive problems that can be checked against the supplied research.
+
+A Reviewer should not simply duplicate the Director.
+
+The Director creates a plan. The Reviewer evaluates whether the plan or resulting production meets the relevant requirements.
+
+A useful future system would produce structured review findings that can be acted upon by the appropriate stage.
+
+---
+
+# 4. THE NARRATIVE HIERARCHY: STORY, SCENE, BEAT, VISUAL SEGMENT
+
+These concepts must remain distinct. Much of Kestrel's flexibility depends on preserving the hierarchy.
+
+## 4.1 Story
+
+The story is the complete narrative.
+
+For example:
+
+“The Antikythera Mechanism was recovered from an ancient shipwreck and turned out to contain an extraordinarily sophisticated system of gears.”
+
+The story has a beginning, progression, discoveries, and conclusion.
+
+## 4.2 Scene
+
+A scene is a larger production unit representing a coherent setting, situation, or visual context.
+
+A scene might depict:
+
+* The underwater wreck and discovery.
+* The mechanism being examined.
+* A reconstruction of the gear system.
+* A visual comparison with other historical technologies.
+
+A scene can contain several beats.
+
+A new beat does not automatically require a new scene.
+
+Similarly, a change in narration does not automatically require a change of environment.
+
+The precise rules for when the Director should create a new scene still need to be formalized and tested.
+
+## 4.3 Beat — the semantic production moment
+
+A beat is the key conceptual unit of the Director's plan.
+
+**A beat represents a meaningful moment in the story that needs a coherent visual treatment.**
+
+It is not merely a sentence, a subtitle line, or a fixed-duration clip.
+
+A beat may correspond to:
+
+* Introducing an object.
+* Revealing a surprising fact.
+* Explaining a mechanism.
+* Comparing two ideas.
+* Showing a character's reaction.
+* Delivering a dramatic realization.
+* Transitioning from a question to its answer.
+
+For example, consider the narration:
+
+“The device contained a series of interlocking bronze gears.”
+
+A suitable beat might establish the gear mechanism as the main subject.
+
+The narration then continues:
+
+“Those gears could represent the movements of celestial bodies.”
+
+That may be a second beat if the story moves from describing the physical mechanism to explaining its conceptual purpose.
+
+The second beat could introduce an explanatory reconstruction, a celestial diagram, or another meaningful visual development.
+
+The correct decision depends on the story and visual rhythm.
+
+### What a beat is not
+
+A beat should not automatically be:
+
+* One sentence.
+* One subtitle.
+* One image.
+* One fixed number of seconds.
+* One animation.
+* One camera movement.
+
+Those elements may relate to a beat, but they are not its definition.
+
+A single beat might use one image for an extended moment. Another might contain several visual segments because a complex idea benefits from a progressive explanation.
+
+The goal is meaningful visual storytelling rather than mechanical segmentation.
+
+## 4.4 Visual segment
+
+A visual segment is a visual component within a beat.
+
+A beat can contain one or more visual segments.
+
+For example, a beat about the mechanism's internal gearing could contain:
+
+1. A full view of the reconstructed mechanism.
+2. A closer view of the interlocking gears.
+3. An explanatory diagram highlighting how the gears relate.
+
+Whether these should be three segments, three beats, or a longer continuous visual depends on the actual intended pacing.
+
+The important distinction is that a beat expresses the conceptual moment, while a visual segment expresses a visual component used to communicate it.
+
+In the current model, `VisualSegment` contains fields including:
+
+* `segment_id`
+* `start_time`
+* `end_time`
+* `visual_intent`
+* `asset_id`
+* `generation_required`
+* `transition`
+
+The current Director parser initializes visual-segment timestamps to zero because timing is pending.
+
+## 4.5 A scene contains beats; beats contain visual segments
+
+The current model hierarchy is approximately:
+
+```text
+Short
+└── Scene
+    ├── description
+    ├── visual_context
+    └── Beat
+        ├── narration
+        ├── speaker_character_id
+        ├── transition
+        ├── VisualSegment[]
+        ├── TextEvent[]
+        └── CharacterStaging[]
+```
+
+A Short contains scenes. Scenes contain beats. Beats can contain multiple visual segments, text events, and character-staging entries.
+
+This hierarchy already exists in the Director's construction logic.
+
+The next step is to ensure that the data contracts and downstream consumers consistently preserve the intended semantics.
+
+## 4.6 Timing must be resolved later
+
+The Director should establish the sequence and meaning of the production, not invent final timestamps.
+
+For example, it may decide that a particular diagram should be introduced during the explanation of the mechanism.
+
+The actual start and end times should subsequently be established using the final narration and audio-alignment process.
+
+The current Director marks its output with:
+
+`timing_status = "pending_audio_alignment"`
+
+That is the correct architectural direction.
+
+---
+
+# 5. VISUAL STYLE: A CRITICAL DISTINCTION
+
+The phrase “visual style” can mean several different things. Kestrel should not collapse them into a single field.
+
+## 5.1 Channel visual identity
+
+This is the broad, recurring visual language of a channel.
+
+It might govern:
+
+* General color palette.
+* Illustration versus photographic treatment.
+* Degree of realism.
+* General atmosphere.
+* Typical contrast and lighting.
+* Preferred graphic conventions.
+* Overall presentation personality.
+
+The current `Channel` model has a `visual_style` field, and the Director prompt supplies it to the model.
+
+The precise structure and capabilities of that field need to be checked in `core/models/channel.py`.
+
+## 5.2 World visual aesthetic
+
+The world establishes the visual conventions of a particular setting.
+
+The current `World` model contains fields including:
+
+* `visual_aesthetic`
+* `atmosphere`
+* `environmental_conventions`
+* `storytelling_conventions`
+
+For example, a fictional ancient city might have established architecture, materials, lighting, recurring locations, and atmospheric rules.
+
+A return to the same location should preserve its identity unless the story deliberately changes it.
+
+The world provides continuity rules that operate within the channel's broader visual identity.
+
+## 5.3 Individual visual treatment
+
+A specific visual may need a treatment that differs from the surrounding footage because of its purpose.
+
+For example:
+
+* A realistic reconstruction for a historical event.
+* A stylized cutaway to explain a mechanism.
+* A clean diagram for a scientific concept.
+* A silhouette for an uncertain or unidentified figure.
+* A graphic comparison for a numerical claim.
+
+The channel's general identity should not prevent a visual from adopting a different treatment when the subject genuinely requires it.
+
+At the same time, visual variety should not become random inconsistency.
+
+## 5.4 Presentation and composition style
+
+The same image can be presented in different ways without changing the underlying asset.
+
+It could be:
+
+* Full-frame.
+* Cropped to a detail.
+* Placed inside an explanatory layout.
+* Combined with labels and arrows.
+* Used as a background behind an avatar.
+* Presented as part of a split-screen comparison.
+
+These are presentation and composition decisions, not necessarily changes to the image's underlying visual style.
+
+## 5.5 The Director's current responsibility
+
+The current prompt tells the Director to preserve recurring visual continuity, describe semantic visual intent, and avoid specifying technical rendering details.
+
+That means the Director can say what visual information is needed and why.
+
+It should not have to specify the exact model checkpoint, ComfyUI workflow, font, color value, pixel coordinate, or rendering command.
+
+**Important:** The current code has a `visual_style` field and several relevant visual systems. A fully formalized visual-style architecture, with distinct channel, world, asset, and presentation profiles enforced throughout the pipeline, has not yet been verified.
+
+---
+
+# 6. THE VISUAL MEDIA MODEL: 2D, 2.5D AND 3D
+
+Kestrel needs to distinguish the representation of an asset from the way that asset moves on screen.
+
+These are separate decisions.
+
+## 6.1 Generated images can have different visual appearances
+
+The production may use imagery that looks:
+
+* Photographic or photorealistic.
+* Hand-drawn or illustrated.
+* Anime-inspired.
+* Painterly.
+* Diagrammatic.
+* Isometric.
+* Stylized and dimensional.
+* Rendered as a three-dimensional scene.
+
+The source may be a flat image, a rendered image of a 3D scene, a 3D asset, or another supported media type.
+
+A photorealistic image is not automatically a 3D asset. It may simply be a two-dimensional image that depicts a realistic three-dimensional subject.
+
+This distinction matters when designing asset metadata and deciding what operations can be performed on an asset.
+
+## 6.2 2D presentation
+
+A two-dimensional image can be displayed with:
+
+* Cropping.
+* Panning.
+* Zooming.
+* Fades.
+* Slides.
+* Simple graphic overlays.
+* Layered text.
+* Other two-dimensional transitions.
+
+A flat image can create an effective impression of camera movement without containing genuine three-dimensional geometry.
+
+The current `pan_zoom_engine.py` suggests an existing foundation for this type of movement, although its exact implementation should be inspected before its capabilities are assumed.
+
+## 6.3 2.5D presentation
+
+A 2.5D effect creates an impression of depth using two-dimensional assets or layers.
+
+For example, a scene might separate:
+
+* Foreground objects.
+* The main subject.
+* Background architecture.
+* Distant scenery.
+
+Those layers can be moved or scaled differently to produce parallax or a simulated camera movement.
+
+This can add visual depth without requiring a complete 3D model of every object.
+
+However, 2.5D effects depend on the available image structure. A single flat image does not automatically contain all the information needed for arbitrary camera movement.
+
+## 6.4 3D imagery
+
+A visual that appears three-dimensional can be generated or rendered in a 3D style.
+
+If the source is only a flat rendered image, the production can still pan, zoom, crop, or layer it.
+
+It cannot necessarily rotate the depicted object freely or generate a correct view from an unseen angle.
+
+Genuine three-dimensional interaction requires appropriate geometry, a 3D scene, multiple views, or another suitable source representation.
+
+Kestrel should not confuse a 3D-looking image with an interactive 3D model.
+
+## 6.5 Recommended architectural principle
+
+Asset metadata should eventually distinguish:
+
+* The asset's file and identity.
+* The media type.
+* Its visual appearance or style.
+* Its actual source representation.
+* Its available layers, depth information, or geometry.
+* The transformations it supports.
+* Any continuity relationships with other assets.
+
+These fields are an architectural recommendation, not a claim that all of them already exist in the current models.
+
+---
+
+# 7. AVATARS: IDENTITY, POSES AND SCREEN MOVEMENT
+
+Kestrel's avatar system is a separate and important part of the visual architecture.
+
+The avatar should be treated as a recurring visual identity rather than as a generic image that happens to contain a person.
+
+## 7.1 Canonical identity
+
+Each avatar has a canonical image.
+
+That image serves as the reference for the character's identity and appearance.
+
+A pose image should preserve the recognizable identity of the same character.
+
+For example, `scientist_male_2` has a canonical image and multiple pose images.
+
+A pose should not be treated as an entirely new character simply because the character's posture or expression changes.
+
+The avatar catalog should identify which poses belong to which canonical character.
+
+## 7.2 Pose-based staging
+
+The current avatar tree includes pose images for states such as:
+
+* Default.
+* Holding or interacting with an object.
+* A changed head orientation.
+* Other character-specific poses.
+
+The Director should express the intended action and visual role.
+
+The staging and avatar systems should then resolve that intent to a supported pose.
+
+For example:
+
+Director intent:
+
+“The scientist explains the mechanism, occupying a secondary position beside the central diagram.”
+
+A downstream stage might choose a suitable canonical scientist and a compatible pose.
+
+The Director should not invent an unavailable pose ID or create a new character ID without authorization.
+
+## 7.3 Avatars should remain 2D/2.5D screen elements
+
+The intended avatar approach is based on canonical images and pose images rather than assuming that every avatar is a fully rigged 3D character.
+
+Avatars can be displayed and moved as two-dimensional or layered two-dimensional elements.
+
+Potential movements include:
+
+* Entering from the left or right.
+* Exiting the frame.
+* Sliding into a designated region.
+* Appearing with a fade.
+* Moving between established positions.
+* Changing scale to create emphasis.
+* Using a different supported pose.
+* Being brought forward or moved behind another visual layer.
+* Remaining stationary while the main visual changes.
+
+The exact set of supported movements must be established by the movement and composition engines.
+
+The key is that **a semantic action is not itself an animation implementation**.
+
+The Director may specify that an avatar enters to introduce a concept. The motion system determines the actual supported animation.
+
+## 7.4 Screen movement and character movement are not identical
+
+A flat avatar can move across the screen without the depicted character genuinely walking.
+
+Likewise, switching to a walking pose does not automatically create a continuous walking animation.
+
+A production may use different pose images, transitions, scaling, or layered motion to create the intended effect.
+
+The system should be explicit about what kind of movement is available instead of promising arbitrary animation from static images.
+
+## 7.5 Avatars are not mandatory in every shot
+
+An avatar should appear when it contributes to the story or presentation.
+
+Possible roles include:
+
+* Presenter.
+* Narrator's visual representative.
+* Guide.
+* Expert.
+* Witness.
+* Reaction character.
+* Comic relief.
+* Secondary explanatory figure.
+
+A complex historical reconstruction or scientific diagram may be stronger without an avatar covering part of the frame.
+
+The Director should make a meaningful decision about character presence rather than insert a character into every beat.
+
+## 7.6 Character personality and behavior
+
+The current Director prompt passes character identity, display name, personality, and communication style into the LLM.
+
+This provides an initial connection between character profiles and visual direction.
+
+The larger desired architecture includes richer personality definitions and, where appropriate, character-specific biases or interpretive tendencies.
+
+Those traits should influence presentation, voice, and behavior without allowing a fictional character's bias to overwrite factual evidence.
+
+For example, a humorous genius avatar may react sarcastically to a discovery, but the underlying factual explanation must remain accurate.
+
+The exact fields and rules for character personality, bias, and behavioral consistency need to be verified in the current model definitions.
+
+---
+
+# 8. THE NINE AVATAR FAMILIES AND THEIR POTENTIAL CONTENT GENRES
+
+The current avatar directory contains nine families:
+
+1. Dragons.
+2. Forge.
+3. Genius.
+4. Guests.
+5. History.
+6. Mystery.
+7. Mythology.
+8. Science.
+9. Survival.
+
+These are established asset families in the current tree.
+
+They should not automatically be interpreted as nine fully implemented channels. A family can represent a channel identity, an avatar collection, a content family, or a reusable visual resource. The final configuration relationship needs to be explicit.
+
+The following is a useful reconstruction of their possible roles.
+
+## 8.1 Dragons
+
+**Visual identity:** Dragon characters, including a child and parent.
+
+Potential topics:
+
+* Fantasy stories.
+* Mythical creatures.
+* Fictional adventures.
+* Family-friendly storytelling.
+* Fables and moral lessons.
+* Imaginative explainers.
+* Fantasy world-building.
+
+The current directory includes:
+
+* `dragon_child_1`
+* `dragon_parent_1`
+
+This family naturally supports interactions between multiple characters, but the presence of the images does not prove that a complete dialogue or multi-character staging workflow is implemented.
+
+## 8.2 Forge
+
+**Visual identity:** A dwarf or craftsman-like character.
+
+Potential topics:
+
+* Craftsmanship.
+* Engineering.
+* Inventions.
+* Materials.
+* Weapons and armor in fictional or historical contexts.
+* How objects are made.
+* Workshop-themed explanations.
+* Industrial or mechanical concepts.
+
+The current directory contains `dwarf_man_1`.
+
+The Forge identity could be useful for content that emphasizes making, building, forging, or explaining physical objects.
+
+## 8.3 Genius
+
+**Visual identity:** Male and female genius-style characters, including coffee-related poses.
+
+Potential topics:
+
+* General knowledge.
+* Puzzles and intellectual curiosities.
+* Unusual facts.
+* Psychology.
+* Logical reasoning.
+* Everyday science.
+* Explanations of counterintuitive ideas.
+* Humorous intellectual commentary.
+
+The current directory contains:
+
+* `genius_female`
+* `genius_male`
+
+The available poses suggest an initial visual personality, but the actual channel personality and permitted behavior must come from configuration rather than being inferred solely from the images.
+
+## 8.4 Guests
+
+**Visual identity:** Young boy and girl characters.
+
+Potential topics:
+
+* Guest or audience perspectives.
+* Child-friendly explainers.
+* Questions and answers.
+* Reactions to discoveries.
+* Educational dialogue.
+* Interviews or fictional conversations.
+* Multiple-perspective storytelling.
+
+The current directory contains:
+
+* `boy_1`
+* `girl_1`
+
+This family could provide a way to stage curiosity, questions, or audience reactions.
+
+Any intended child-directed channel would need its own editorial and audience rules; the presence of child-like avatars does not define those rules by itself.
+
+## 8.5 History
+
+**Visual identity:** Older male and female historian-like characters.
+
+Potential topics:
+
+* Historical discoveries.
+* Ancient civilizations.
+* Archaeology.
+* Historical mysteries.
+* Historical inventions.
+* Biographies.
+* Ancient technologies.
+* The context behind famous events.
+* Comparisons between past and present.
+
+The current directory contains:
+
+* `old_man`
+* `old_woman`
+
+A history-oriented identity could use the historian as a guide, while the actual historical subject would still need appropriate documentary imagery, reconstructions, maps, or diagrams.
+
+The historian avatar should not replace the evidence or historical visuals.
+
+## 8.6 Mystery
+
+**Visual identity:** Noir detective characters.
+
+Potential topics:
+
+* Unsolved historical questions.
+* Strange discoveries.
+* Forensic reasoning.
+* Puzzles.
+* Disappearances.
+* Unexplained events.
+* Investigation narratives.
+* Evidence analysis.
+* Carefully qualified mysteries.
+
+The current directory contains:
+
+* `noir_detective_man_1`
+* `noir_detective_man_2`
+* `noir_detective_woman_1`
+
+A mystery identity could shape the atmosphere, pacing, and reveal structure.
+
+However, the production should distinguish genuine uncertainty from an answer that is already well established. Dramatic presentation must not turn unsupported speculation into fact.
+
+## 8.7 Mythology
+
+**Visual identity:** Witch-like male and female characters.
+
+Potential topics:
+
+* Myths and legends.
+* Folklore.
+* Supernatural stories.
+* Legendary beings.
+* Mythological comparisons.
+* Traditional beliefs.
+* Symbolism.
+* Retellings of traditional narratives.
+* Differences between versions of a legend.
+
+The current directory contains:
+
+* `witch_female_1`
+* `witch_male_1`
+
+These are existing visual assets. Their precise narrative role and whether they are intended as presenters, characters, or broader family representatives must be determined from the relevant configuration.
+
+## 8.8 Science
+
+**Visual identity:** Multiple scientist characters.
+
+Potential topics:
+
+* Physics.
+* Astronomy.
+* Biology.
+* Chemistry.
+* Engineering.
+* Scientific discoveries.
+* Technology.
+* Human physiology.
+* Natural phenomena.
+* Scientific misconceptions.
+* Explanations of complex mechanisms.
+
+The current directory includes:
+
+* `scientist_female_1`
+* `scientist_female_2`
+* `scientist_male_1`
+* `scientist_male_2`
+* `scientist_male_3`
+
+This family can support presenter-style explainers, but it should not imply that every scientific topic needs a scientist avatar on screen.
+
+Diagrams, demonstrations, simulations, and illustrative images may communicate the subject more effectively.
+
+## 8.9 Survival
+
+**Visual identity:** Male and female explorer characters.
+
+Potential topics:
+
+* Survival skills.
+* Wilderness environments.
+* Exploration.
+* Natural hazards.
+* Expedition stories.
+* Environmental adaptation.
+* Historical survival.
+* Practical preparedness.
+* Human endurance.
+* Survival scenarios and decision-making.
+
+The current directory contains:
+
+* `explorer_female`
+* `explorer_male`
+
+A survival-oriented identity can provide continuity across different environments, but each episode still needs appropriate environmental visuals and subject-specific factual research.
+
+## 8.10 These families should be configurable, not hard-coded into the engines
+
+The intended architecture should allow channel and content definitions to specify:
+
+* Which avatar families are permitted.
+* Which individual characters are available.
+* Which characters are preferred.
+* What personality and communication rules apply.
+* Which worlds or environments are appropriate.
+* Which visual conventions are preferred.
+* Which content topics are allowed.
+* Which visual treatments and text modes are appropriate.
+
+The rendering engine should not need separate logic for dragons, historians, detectives, scientists, or explorers.
+
+It should receive a valid production plan and resolve its semantic instructions using reusable systems.
+
+---
+
+# 9. TEXT PRESENTATION: SUBTITLES ARE NOT ALL THE SAME THING
+
+Text is an important part of Kestrel's visual storytelling.
+
+The intended system should not treat every word displayed on screen as an ordinary subtitle.
+
+At the same time, it should not turn every sentence into a loud, animated graphic.
+
+The text system needs to distinguish the *purpose* of text from the *way it is rendered*.
+
+## 9.1 Standard subtitles
+
+Standard subtitles communicate the spoken narration.
+
+They should:
+
+* Preserve the approved spoken wording.
+* Remain legible.
+* Follow the actual audio timing.
+* Avoid unnecessary visual distraction.
+* Respect the available screen space.
+* Work alongside the primary visual rather than constantly competing with it.
+
+Example narration:
+
+“The mechanism was recovered from an ancient shipwreck.”
+
+A standard subtitle would display the spoken words in a stable, readable presentation.
+
+The exact line breaks and timing should be determined by the typography and audio-alignment systems.
+
+## 9.2 Kinetic text
+
+Kinetic text uses movement, sequencing, or other animation to make text part of the visual storytelling.
+
+For example, during an explanation of interlocking gears, a phrase might appear progressively as the narrator describes how the components work together.
+
+Kinetic presentation could involve:
+
+* Progressive word or phrase reveals.
+* Sequential appearance of labels.
+* Movement that corresponds to an explanation.
+* A phrase that builds as the narrator develops an idea.
+* Coordinated text and diagram changes.
+
+The movement should serve the content.
+
+Kinetic text does not mean that every subtitle word must bounce, fly, rotate, or animate.
+
+It is a presentation choice, not a universal default.
+
+## 9.3 Attention text
+
+Attention text highlights a word, phrase, number, or claim that deserves special focus.
+
+Examples:
+
+* “2,000 years.”
+* “Three interlocking systems.”
+* “The unexpected discovery.”
+* “A previously unknown mechanism.”
+
+The purpose is to direct the viewer's attention toward a particular piece of information.
+
+The exact phrase and presentation should be chosen according to the narrative moment.
+
+Attention text should be selective. If everything receives special emphasis, nothing receives special emphasis.
+
+## 9.4 Conceptual and explanatory text
+
+Not all useful text is a subtitle or dramatic emphasis.
+
+A production may also need:
+
+* Diagram labels.
+* Arrows and annotations.
+* Dates.
+* Names.
+* Measurements.
+* Definitions.
+* Comparative values.
+* Step labels.
+* Maps and location names.
+* Explanatory captions.
+
+For example, a diagram of the mechanism could label two gears and show how their movements relate.
+
+Those labels communicate information that may not be spoken word for word.
+
+The production model should eventually represent these explanatory graphics explicitly instead of forcing every piece of on-screen text into the subtitle model.
+
+## 9.5 The semantic-versus-rendering distinction
+
+The Director should decide the purpose of a text event.
+
+For example:
+
+> Highlight the phrase that reveals the mechanism's surprising sophistication.
+
+The downstream presentation system decides how to implement that intent.
+
+That may involve typography, animation, positioning, timing, or a combination of those features.
+
+The Director should not need to specify every font, color, coordinate, or animation parameter.
+
+## 9.6 Current implementation status
+
+The current Director prompt already asks the model to produce `TextEvent` entries containing:
+
+* `event_id`
+* `text`
+* `emphasis`
+* `presentation_intent`
+
+It provides examples of standard subtitles, kinetic emphasis, and attention emphasis.
+
+The current `TextEvent` model and `text/typography_engine.py` provide the beginnings of this architecture.
+
+The tree also contains `composition/visual_modes.py` and tests for visual modes and typography layout.
+
+This means the text-presentation idea is not purely theoretical.
+
+However, the complete relationship between semantic text intent, presentation-mode selection, actual animation, typography layout, audio timing, and final rendering still needs to be audited.
+
+The Director producing a `presentation_intent` does not by itself prove that the requested treatment will be rendered correctly.
+
+---
+
+# 10. COMPOSITION AND LAYOUT
+
+Composition is responsible for arranging visual elements into a coherent frame.
+
+It should consider more than simply whether every asset fits on the screen.
+
+A frame can contain all the requested elements and still be visually poor if the elements compete for attention.
+
+## 10.1 Relevant composition decisions
+
+A composition system may need to account for:
+
+* The main subject.
+* Supporting subjects.
+* Foreground and background.
+* Avatar placement.
+* Text placement.
+* Visual hierarchy.
+* Negative space.
+* Overlap and occlusion.
+* Relative scale.
+* Cropping.
+* Safe areas.
+* The relationship between diagrams and their labels.
+* The amount of the frame occupied by text.
+
+The Director may express semantic requirements such as:
+
+* The mechanism is the main subject.
+* The scientist is a secondary presenter.
+* The highlighted phrase should receive strong emphasis.
+* The surrounding space should remain visually quiet.
+
+The composition system must translate those requirements into a concrete layout.
+
+## 10.2 Semantic position hints versus coordinates
+
+The current Director prompt explicitly allows broad position hints such as:
+
+* Foreground.
+* Background.
+* Left side.
+* Right side.
+* Center.
+* Near the main subject.
+
+It explicitly prohibits pixel coordinates.
+
+That separation is intentional.
+
+A semantic instruction should remain meaningful across different output resolutions and composition modes.
+
+The layout engine can determine the actual placement using the dimensions and constraints of the rendered frame.
+
+## 10.3 Multiple composition modes
+
+Different visual moments may require different arrangements.
+
+Examples include:
+
+* A full-frame image.
+* A presenter beside a supporting visual.
+* A diagram with explanatory labels.
+* A split-screen comparison.
+* A main image with an attention-text overlay.
+* A multi-object composition.
+* A foreground avatar over a background image.
+
+The current tree contains modules for visual modes, composition policies, rules, and layout.
+
+Their actual capabilities and interfaces must be confirmed through the source code and existing tests.
+
+## 10.4 Composition must respect the media source
+
+A layout should not assume that every visual is a full-frame photograph.
+
+Some assets may be:
+
+* Flat illustrations.
+* Transparent character cutouts.
+* Diagrams.
+* Cropped details.
+* Background plates.
+* Layered images.
+* Other media types.
+
+Similarly, a canonical avatar cutout has different compositional requirements from a full-frame scene image.
+
+This is one reason asset metadata and composition contracts must be clear.
+
+---
+
+# 11. CURRENT AVATAR AND ASSET DIRECTORY
+
+The latest supplied file tree confirms that the project already has a substantial collection of avatar imagery.
+
+Each of the nine families generally contains:
+
+* `canonical/` — the principal reference images for characters.
+* `poses/` — alternative poses associated with each character.
+* `source/` — original or source images used in the asset workflow.
+
+Examples:
+
+`avatars/science/canonical/scientist_male_2.png`
+
+`avatars/science/poses/scientist_male_2/scientist_male_2_default.png`
+
+`avatars/science/poses/scientist_male_2/scientist_male_2_head_sideways.png`
+
+These names illustrate the distinction between character identity and an individual pose.
+
+The actual catalog and configuration should be treated as authoritative rather than deriving all relationships from filenames.
+
+## Existing supporting files
+
+`assets/avatars_config.json` appears to be the configuration entry point for the avatar catalog.
+
+`assets/avatar_pose_system.py` appears to manage pose-related operations.
+
+`assets/asset_manager.py` appears to handle asset management.
+
+`assets/asset_analyzer.py` appears to analyze assets.
+
+`assets/asset_geometry.py` appears to provide asset geometry utilities.
+
+These responsibilities are inferred from filenames and the surrounding architecture. Their precise public interfaces and behavior have not all been inspected in this handover.
+
+---
+
+# 12. THE CURRENT CODEBASE: FILE-BY-FILE ORIENTATION
+
+This section maps the latest supplied tree so the next development session has an initial orientation before inspecting individual files.
+
+**Important:** A filename establishes a likely responsibility, not proof that a feature is fully implemented. Where the exact source has not been reviewed, the descriptions below are explicitly provisional.
+
+## 12.1 Root
+
+### `__init__.py`
+
+Marks the root directory as a Python package.
+
+### `__pycache__/`
+
+Python-generated bytecode cache.
+
+It is not the authoritative source of the implementation.
+
+The tree contains several cached filenames that no longer have matching active modules in the displayed source tree. That can happen after files are renamed or removed.
+
+Do not treat a cached `.pyc` file as evidence that its corresponding feature remains active.
+
+---
+
+## 12.2 `agents/`
+
+This directory contains the current agent modules.
+
+### `agents/architect.py`
+
+The current Architect entry point.
+
+Its apparent responsibility is to develop the story plan from research and the available project context.
+
+It should be inspected alongside `core/models/story_plan.py` to establish the exact input/output contract.
+
+### `agents/director.py`
+
+The primary subject of the latest development work.
+
+It:
+
+* Receives research, story plan, script, channel, world, and character information.
+* Builds an LLM prompt.
+* Calls Ollama.
+* Parses JSON.
+* Constructs `Short`, `Scene`, `Beat`, `VisualSegment`, `TextEvent`, and `CharacterStaging` objects.
+* Produces a fallback plan if generation fails.
+* Marks timing as pending audio alignment.
+
+The detailed current behavior and remaining issues are covered in Section 13.
+
+### `agents/researcher.py`
+
+The current Researcher module.
+
+It should be responsible for producing the research information consumed by the downstream agents.
+
+The precise research sources, error handling, evidence model, and output-validation behavior need inspection.
+
+### `agents/script_refiner.py`
+
+The current Script Refiner module.
+
+Its role is to produce or refine spoken narration from the story plan while respecting the narrative direction.
+
+The precise constraints on length, wording, section boundaries, and character speech should be checked in the source.
+
+### `agents/legacy/`
+
+Contains older agent implementations:
+
+* `architect.py`
+* `proofreader.py`
+* `researcher.py`
+* `visualizer.py`
+
+These should be treated as legacy implementations unless an active import or migration path demonstrates otherwise.
+
+Before deleting or repurposing them, inspect imports and historical dependencies.
+
+### `agents/__init__.py`
+
+Package initialization for the agents directory.
+
+### `agents/__pycache__/`
+
+Generated Python bytecode cache.
+
+---
+
+## 12.3 `app/`
+
+### `app/orchestrator.py`
+
+Likely the central coordinator for the production workflow.
+
+This file is particularly important to inspect because it should establish:
+
+* Which agents run first.
+* How their outputs are passed forward.
+* How channel, world, and character configurations are selected.
+* Where assets are resolved.
+* When audio is generated.
+* When timing is aligned.
+* When rendering and review occur.
+* How failures are handled.
+
+The current tree alone does not establish how complete that integration is.
+
+### `app/__init__.py`
+
+Package initialization.
+
+---
+
+## 12.4 `assets/`
+
+### `assets/asset_manager.py`
+
+Likely the main interface for locating, registering, reusing, or managing media assets.
+
+Inspect it to establish how assets receive IDs and how those IDs map to actual files.
+
+### `assets/asset_analyzer.py`
+
+Likely analyzes asset properties and suitability.
+
+The exact supported metadata, image analysis, and validation behavior must be checked.
+
+### `assets/asset_geometry.py`
+
+Likely provides geometry or dimensional utilities for visual assets.
+
+This may be relevant to composition and layout, but its actual behavior must be confirmed.
+
+### `assets/avatars_config.json`
+
+Likely defines the avatar catalog and character-to-image relationships.
+
+It is an important configuration file for determining which canonical avatars and poses actually exist.
+
+### `assets/avatar_pose_system.py`
+
+Likely manages character poses and their resolution.
+
+It should be inspected together with the avatar configuration and `CharacterStaging` model.
+
+### `assets/__init__.py`
+
+Package initialization.
+
+### `assets/__pycache__/`
+
+Generated bytecode cache.
+
+---
+
+## 12.5 `avatars/`
+
+Contains the actual avatar assets.
+
+### `avatars/dragons/`
+
+Canonical and pose images for dragon characters.
+
+### `avatars/forge/`
+
+Canonical and pose images for the dwarf or craftsman-style character.
+
+### `avatars/genius/`
+
+Canonical and pose images for the male and female genius characters.
+
+### `avatars/guests/`
+
+Canonical and pose images for the boy and girl characters.
+
+### `avatars/history/`
+
+Canonical and pose images for the older historian characters.
+
+### `avatars/mystery/`
+
+Canonical and pose images for the detective characters.
+
+### `avatars/mythology/`
+
+Canonical and pose images for the witch-like characters.
+
+### `avatars/science/`
+
+Canonical and pose images for the scientist characters.
+
+### `avatars/survival/`
+
+Canonical and pose images for the explorer characters.
+
+The individual image files are media assets, not Python modules.
+
+The directory structure establishes an initial catalog organization, but the actual IDs and permitted poses should be taken from the authoritative configuration and catalog logic.
+
+---
+
+## 12.6 `composition/`
+
+### `composition/composition_engine.py`
+
+Likely coordinates the composition process.
+
+Inspect it to determine how it consumes production plans, assets, avatars, and layout information.
+
+### `composition/composition_policy.py`
+
+Likely provides composition policies or configurable rules.
+
+This is a possible location for channel- or mode-specific composition constraints, but the exact contract must be confirmed.
+
+### `composition/composition_rules.py`
+
+Likely contains individual rules for visual arrangement.
+
+The existing tests suggest that composition rules are a meaningful part of the project.
+
+### `composition/layout_engine.py`
+
+Likely performs layout calculations and determines concrete placements.
+
+This is the appropriate architectural area to investigate for the conversion from semantic position hints into actual geometry.
+
+### `composition/visual_modes.py`
+
+Likely defines or handles different visual presentation modes.
+
+This is relevant to the intended distinction between different types of visual composition and text treatment.
+
+### `composition/__init__.py`
+
+Package initialization.
+
+---
+
+## 12.7 `core/`
+
+### `core/config.py`
+
+The central configuration module.
+
+The Director retrieves settings such as the Ollama endpoint and model from this module, with defaults when values are unavailable.
+
+Other configuration responsibilities should be established by inspecting the file.
+
+### `core/__init__.py`
+
+Package initialization.
+
+### `core/__pycache__/`
+
+Generated bytecode cache.
+
+---
+
+## 12.8 `core/models/`
+
+This directory contains the production data models. It is one of the most important areas to audit before extending the Director.
+
+### `core/models/beat.py`
+
+Defines the `Beat` model.
+
+The Director currently constructs beats with fields including:
+
+* `beat_id`
+* `start_time`
+* `end_time`
+* `narration`
+* `speaker_character_id`
+* `transition`
+
+The model also supports adding visual segments, text events, and character-staging entries.
+
+The exact field types, validation, and serialization behavior should be confirmed in the source.
+
+### `core/models/channel.py`
+
+Defines the `Channel` model.
+
+The Director currently uses:
+
+* `channel_id`
+* `name`
+* `description`
+* `topic_focus`
+* `storytelling_style`
+* `visual_style`
+
+This is a natural location to investigate the existing channel identity contract.
+
+### `core/models/channel_character_access.py`
+
+Likely represents which characters are available or authorized for a channel.
+
+This is important for preventing the Director from selecting a character that is not available to the active channel.
+
+Its precise relationship to the `Character` model and avatar catalog must be confirmed.
+
+### `core/models/character.py`
+
+Defines the `Character` model.
+
+The Director currently consumes:
+
+* `character_id`
+* `display_name`
+* `personality`
+* `communication_style`
+
+The larger architecture may need additional structured fields for visual identity, behavioral constraints, biases, allowed poses, or other properties.
+
+Do not add these fields until the existing model and downstream uses have been audited.
+
+### `core/models/character_staging.py`
+
+Defines character-staging data.
+
+The Director currently produces staging entries with fields including:
+
+* `character_id`
+* `action`
+* `pose_id`
+* `visual_role`
+* `position_hint`
+* `emphasis`
+
+The action is parsed into `CharacterStageAction`.
+
+Unknown action values currently fall back to `PRESENT`, which is convenient for resilience but can conceal invalid LLM output.
+
+A stricter validation strategy should be considered.
+
+### `core/models/content_family.py`
+
+Likely models a category or family of content.
+
+This file is especially relevant to the distinction between a channel, a content family, and an avatar family.
+
+Inspect it before deciding whether the nine avatar folders should map directly to channels or whether those relationships should be configured separately.
+
+### `core/models/research_result.py`
+
+Defines the research-result contract consumed by downstream agents.
+
+The Director uses the topic, summary, findings, and uncertainties.
+
+Inspect the model to establish whether sources, citations, confidence, and evidence relationships are represented and validated.
+
+### `core/models/scene.py`
+
+Defines the `Scene` model.
+
+The Director currently supplies:
+
+* `scene_id`
+* `description`
+* `visual_context`
+
+It adds beats to the scene.
+
+The exact rules for scene metadata, serialization, and scene-to-beat relationships should be checked.
+
+### `core/models/script.py`
+
+Defines the script and its sections.
+
+The Director reads the script title and section IDs/text.
+
+Script section boundaries are important because the current fallback planner creates one beat per section.
+
+The script model should be inspected to determine whether it contains explicit narration timing, speaker assignments, or other useful metadata.
+
+### `core/models/short.py`
+
+Defines the top-level `Short` production object.
+
+The Director returns a `Short` containing the project/channel identifiers, title, scenes, and metadata.
+
+This model is a critical contract between the Director and the downstream production pipeline.
+
+### `core/models/story_plan.py`
+
+Defines the narrative story-plan model.
+
+The Director uses the title, premise, hook, narrative goal, story beats, and ending.
+
+The story plan must remain distinct from the production plan created by the Director.
+
+### `core/models/text_event.py`
+
+Defines the text-event model.
+
+The Director currently creates text events containing:
+
+* `event_id`
+* `text`
+* `start_time`
+* `end_time`
+* `emphasis`
+* `presentation_intent`
+
+This is the starting point for separating ordinary subtitles from text that requires special presentation.
+
+### `core/models/visual_segment.py`
+
+Defines the visual-segment model.
+
+The Director currently constructs segments containing:
+
+* `segment_id`
+* `start_time`
+* `end_time`
+* `visual_intent`
+* `asset_id`
+* `generation_required`
+* `transition`
+
+The model and its downstream consumers should eventually establish how visual intent becomes an actual asset and how asset continuity is maintained.
+
+### `core/models/voice_profile.py`
+
+Likely models voice-related settings or identity.
+
+Inspect it alongside `engines/voice_engine.py` to establish the current relationship between voice configuration, script speakers, and generated audio.
+
+### `core/models/world.py`
+
+Defines the `World` model.
+
+The Director currently consumes:
+
+* `world_id`
+* `name`
+* `description`
+* `visual_aesthetic`
+* `atmosphere`
+* `environmental_conventions`
+* `storytelling_conventions`
+
+The world model is an important part of the intended continuity system.
+
+### `core/models/__init__.py`
+
+Package initialization.
+
+### `core/models/__pycache__/`
+
+Generated bytecode cache.
+
+---
+
+## 12.9 `diagnostics/`
+
+The supplied tree contains several diagnostic runs.
+
+### `diagnostics/antikythera_20261009_125259/`
+
+Contains:
+
+* `director_output.json`
+* `research.json`
+* `review_report.json`
+* `run_summary.json`
+* `script.json`
+* `story_plan.json`
+* `test_fixtures.json`
+
+This is a particularly useful artifact collection for understanding a complete diagnostic run and its intermediate outputs.
+
+The presence of `review_report.json` does not, by itself, prove that a complete automated Reviewer agent has been implemented.
+
+### `diagnostics/director_isolated_20261009_183354/`
+
+Contains saved Director inputs, output, and test summary.
+
+### `diagnostics/director_isolated_20261009_183846/`
+
+Another isolated Director test run.
+
+### `diagnostics/director_isolated_20261009_194012/`
+
+The latest isolated Director diagnostic shown in the supplied tree.
+
+Its files are useful for comparing inputs and outputs between tests.
+
+**Recommended practice:** Treat diagnostic artifacts as reproducible evidence. Preserve the input, model/configuration information, output, and test summary whenever testing changes to the Director.
+
+---
+
+## 12.10 `docs/`
+
+### `docs/File Structure.txt`
+
+Intended to document the project's structure.
+
+It should be compared with the current tree to identify outdated descriptions and missing modules.
+
+### `docs/Kestrel Shorts Foundation.txt`
+
+A likely source of the original project's foundational principles and design decisions.
+
+This should be reviewed when recovering the complete project vision.
+
+### `docs/Summary 1.txt`
+
+Likely contains an earlier project summary.
+
+It should be checked for decisions that have been carried forward, superseded, or not yet implemented.
+
+### `docs/Workflow process blueprint.txt`
+
+Likely documents the intended workflow.
+
+This is especially important when auditing the actual orchestration and the order of the agents.
+
+These documents are named in the supplied local tree, but their full contents were not available for a complete line-by-line review during this handover. Their descriptions should therefore be treated as provisional until inspected.
+
+---
+
+## 12.11 `engines/`
+
+### `engines/comfyui_api.py`
+
+Likely provides an API integration for ComfyUI.
+
+It is relevant to image generation, but the actual generation workflow, input format, error handling, and asset registration need inspection.
+
+### `engines/pan_zoom_engine.py`
+
+Likely handles pan-and-zoom movement over visual media.
+
+It is relevant to the 2D/2.5D presentation approach.
+
+### `engines/video_stitcher.py`
+
+Likely assembles video components into a final output.
+
+Inspect it to establish the current video encoding, timing, transition, and audio-mixing behavior.
+
+### `engines/voice_engine.py`
+
+Likely handles voice or speech generation.
+
+Inspect it alongside the voice profile model and orchestrator.
+
+### `engines/whisper_sub.py`
+
+Likely provides a Whisper-based transcription or subtitle-related function.
+
+Its precise responsibilities and relationship to audio alignment must be confirmed.
+
+### `engines/motion/`
+
+A directory for motion-related engine modules.
+
+No Python source files were shown inside it in the supplied tree.
+
+### `engines/video/`
+
+A directory for video-related engine modules.
+
+No Python source files were shown inside it in the supplied tree.
+
+### `engines/visual/`
+
+A directory for visual-related engine modules.
+
+No Python source files were shown inside it in the supplied tree.
+
+### `engines/voice/`
+
+A directory for voice-related engine modules.
+
+No Python source files were shown inside it in the supplied tree.
+
+These directories may be organizational placeholders or future extension points.
+
+### `engines/__init__.py`
+
+Package initialization.
+
+### `engines/__pycache__/`
+
+Generated bytecode cache.
+
+---
+
+## 12.12 `rendering/`
+
+### `rendering/scene_renderer.py`
+
+Likely converts scene-level production information into rendered visual output.
+
+This module is critical to the relationship between the semantic production plan and the actual video frames.
+
+It should be inspected together with the composition engine, visual modes, typography engine, and video stitcher.
+
+### `rendering/__init__.py`
+
+Package initialization.
+
+---
+
+## 12.13 `text/`
+
+### `text/typography_engine.py`
+
+Likely handles typography layout and rendering.
+
+It is relevant to subtitle placement, text legibility, and the implementation of different text-presentation modes.
+
+The current test tree includes typography-layout tests, indicating that this area already has test coverage.
+
+### `text/__init__.py`
+
+Package initialization.
+
+---
+
+## 12.14 `tests/`
+
+The tests are important evidence of what has been attempted and which integration points already have some validation.
+
+### `tests/test_director_from_saved_artifacts.py`
+
+A test focused on running or checking the Director using saved artifacts.
+
+Its exact assertions need inspection.
+
+### `tests/test_end_to_end_diagnostic.py`
+
+A diagnostic end-to-end test.
+
+It is a useful place to understand the existing integrated workflow, although the exact stages exercised need to be confirmed.
+
+### `tests/agents/test_director.py`
+
+The principal test file used in the recent Director development.
+
+It includes configuration, Ollama, prompt construction, generation, and integration-oriented tests.
+
+Details appear in Section 13.
+
+### `tests/agents/test_ollama_context.py`
+
+Likely investigates Ollama context-related behavior.
+
+Its results may be useful when diagnosing long prompts or context limits.
+
+### `tests/agents/test_ollama_thinking.py`
+
+Likely tests thinking-related settings or behavior in the local model.
+
+The precise purpose and results need inspection.
+
+### `tests/assets/test_asset_geometry_integration.py`
+
+Tests asset geometry integration.
+
+### `tests/assets/test_avatar_catalog.py`
+
+Tests avatar catalog behavior.
+
+### `tests/assets/test_avatar_grid.py`
+
+Tests an avatar grid or related avatar-catalog visualization.
+
+### `tests/assets/test_avatar_pose_system.py`
+
+Tests the avatar pose system.
+
+These tests are important because the avatar system should use known identities and poses rather than invented names.
+
+### `tests/composition/test_composition_engine.py`
+
+Tests the composition engine.
+
+### `tests/composition/test_composition_layout.py`
+
+Tests composition layout behavior.
+
+### `tests/composition/test_composition_rules.py`
+
+Tests composition rules.
+
+### `tests/composition/test_multi_object_composition.py`
+
+Tests compositions involving multiple objects.
+
+This is relevant to combining main visuals, supporting visuals, text, and avatars.
+
+### `tests/integration/test_visual_modes.py`
+
+Tests visual modes at an integration level.
+
+This should be inspected to determine what the current visual modes actually mean and which modes are already supported.
+
+### `tests/rendering/test_scene_renderer.py`
+
+Tests the scene renderer.
+
+### `tests/text/test_typography_layout.py`
+
+Tests typography layout.
+
+These tests are relevant to the intended text-presentation system.
+
+### `tests/__init__.py` and nested `__init__.py` files
+
+Package initialization for the test directories.
+
+### `__pycache__` directories
+
+Generated bytecode cache.
+
+---
+
+# 13. THE DIRECTOR: WHAT WE BUILT AND TESTED
+
+This is the most important recent development milestone.
+
+## 13.1 The Director's intended role
+
+The Director is the creative visual-planning authority.
+
+It receives existing research, story, script, channel, world, and character information and converts that material into a semantic production plan.
+
+It is explicitly not supposed to:
+
+* Conduct the research itself.
+* Rewrite the narration.
+* Generate images directly.
+* Configure ComfyUI workflows.
+* Select model checkpoints or sampling parameters.
+* Calculate pixel coordinates.
+* Implement typography.
+* Render the final video.
+* Generate the voice.
+* Invent final audio-aligned timestamps.
+
+Its responsibility is to determine what the production needs to communicate visually.
+
+## 13.2 Current main entry point
+
+The current Director entry point is:
+
+`run_director(...)`
+
+Its inputs are:
+
+* `research: ResearchResult`
+* `story_plan: StoryPlan`
+* `script: Script`
+* `channel: Channel`
+* `world: World`
+* `characters: Optional[List[Character]]`
+
+The function performs input type checks and normalizes an omitted character list to an empty list.
+
+It then builds a prompt, queries Ollama, parses the result, and returns a `Short` object.
+
+The actual current source should be rechecked before further changes because earlier snippets and later test versions have not always contained identical implementations.
+
+## 13.3 Prompt construction
+
+The current prompt builder is:
+
+`_build_director_prompt(...)`
+
+It includes the following contextual information.
+
+### Research
+
+* Topic.
+* Summary.
+* Important findings.
+* Uncertainties.
+
+### Story plan
+
+* Title.
+* Premise.
+* Hook.
+* Narrative goal.
+* Story beats.
+* Ending.
+
+### Script
+
+* Script title.
+* Ordered script sections and their IDs/text.
+
+### Channel
+
+* ID.
+* Name.
+* Description.
+* Topic focus.
+* Storytelling style.
+* Visual style.
+
+### World
+
+* ID.
+* Name.
+* Description.
+* Visual aesthetic.
+* Atmosphere.
+* Environmental conventions.
+* Storytelling conventions.
+
+### Authorized characters
+
+* Character ID.
+* Display name.
+* Personality.
+* Communication style.
+
+The prompt then instructs the model to produce scenes containing beats, visual segments, text events, and character staging.
+
+## 13.4 The Director's existing creative rules
+
+The prompt already includes several important rules.
+
+### Visual continuity
+
+Recurring concepts should remain visually consistent.
+
+If a story introduces an ancient temple and returns to it later, the Director should prefer continuity rather than randomly redesigning the temple.
+
+A deliberate change should be explicit.
+
+### Asset strategy
+
+The Director may express intentions such as:
+
+* Reuse an existing asset.
+* Generate a new visual.
+* Continue a previous visual.
+* Introduce a new visual.
+* Use a character avatar.
+* Use a character pose.
+
+These are semantic decisions.
+
+The Director should not specify the technical image-generation workflow.
+
+### Character staging
+
+Staging should describe:
+
+* Who is present.
+* The character's semantic action.
+* The character's visual role.
+* A broad position hint.
+
+The Director should not provide pixel coordinates.
+
+### Text
+
+The Director should identify text events and select an appropriate semantic presentation intent.
+
+It can request a standard subtitle, kinetic emphasis, or attention emphasis.
+
+It should not specify exact fonts, colors, font sizes, coordinates, or animation parameters.
+
+### Pacing
+
+The prompt explicitly discourages creating a new visual for every sentence.
+
+It encourages longer visual moments when appropriate and rapid changes only when the narrative benefits from them.
+
+It also explicitly calls for visual breathing room.
+
+### Timing
+
+The Director must not invent final production timestamps.
+
+Final timing is to be established using actual voice/audio and speech alignment.
+
+### Script integrity
+
+The Director is instructed not to alter the spoken script.
+
+Narration assigned to a beat should come from the corresponding script content.
+
+### Identifier discipline
+
+The Director is instructed not to invent character IDs outside the supplied character list or asset IDs that are not explicitly known.
+
+These constraints are valuable, but prompt instructions alone are not sufficient. The parser and downstream stages must validate them.
+
+---
+
+# 14. DIRECTOR OUTPUT AND PARSING
+
+## 14.1 Expected JSON structure
+
+The Director is instructed to return JSON resembling:
+
+```json
+{
+  "title": "Example Short",
+  "scenes": [
+    {
+      "scene_id": "scene_1",
+      "description": "The recovered mechanism is introduced.",
+      "visual_context": "An archaeological examination setting.",
+      "beats": [
+        {
+          "beat_id": "beat_1",
+          "narration": "The device contained a series of interlocking bronze gears.",
+          "speaker_character_id": null,
+          "transition": null,
+          "visual_segments": [
+            {
+              "segment_id": "visual_1",
+              "visual_intent": "Show a detailed reconstruction of the mechanism's gears.",
+              "asset_id": null,
+              "generation_required": true,
+              "transition": null
+            }
+          ],
+          "text_events": [
+            {
+              "event_id": "text_1",
+              "text": "Interlocking bronze gears",
+              "emphasis": "conceptual emphasis",
+              "presentation_intent": "attention emphasis"
+            }
+          ],
+          "character_staging": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+This is an illustrative example of the intended structure, not a quotation of a saved production output.
+
+## 14.2 JSON cleanup
+
+`_clean_json_response(...)` removes common Markdown code-fence wrappers.
+
+This is a practical accommodation for models that return JSON inside a fenced block.
+
+## 14.3 Response parsing
+
+`_parse_director_response(...)` parses the JSON and constructs the production models.
+
+It currently:
+
+* Iterates through scenes.
+* Creates `Scene` objects.
+* Iterates through beats.
+* Creates `Beat` objects.
+* Validates speaker IDs against the supplied character IDs.
+* Creates visual segments.
+* Creates text events.
+* Creates character-staging entries.
+* Returns a `Short`.
+
+Unknown speaker IDs are replaced with `None`.
+
+Unknown staging character IDs are skipped.
+
+Invalid JSON triggers a fallback plan.
+
+A response containing no usable scenes also triggers a fallback plan.
+
+## 14.4 Important validation gaps
+
+The current parser does not establish complete production validity.
+
+The following need attention.
+
+### Asset IDs
+
+The prompt says not to invent asset IDs, but the parser does not validate every returned asset ID against an authoritative asset catalog.
+
+An unknown asset ID can therefore survive parsing.
+
+### Pose IDs
+
+The parser can accept a pose ID without proving that it belongs to the supplied character or exists in the avatar catalog.
+
+### Stage actions
+
+Unknown action values currently fall back to `PRESENT`.
+
+This prevents some errors from crashing the pipeline, but it can hide invalid model output.
+
+### Narration preservation
+
+The prompt says that narration must come from the corresponding script content.
+
+The parser does not currently provide a complete guarantee that the model has preserved every section, retained the correct wording, avoided duplication, and maintained the intended ordering.
+
+### Empty or incomplete structures
+
+The parser handles several malformed cases, but it needs a systematic definition of what makes a production plan valid.
+
+### Referential integrity
+
+The parser needs stronger guarantees that identifiers and references connect to real objects in the production system.
+
+**The next stage should be to formalize and enforce these constraints, not merely to make the prompt longer.**
+
+---
+
+# 15. FALLBACK BEHAVIOR
+
+The current fallback planner provides a basic production plan when the LLM response cannot be used.
+
+It creates a scene and then generates one beat for each script section.
+
+Each fallback beat receives:
+
+* The original section's narration.
+* A placeholder visual segment.
+* A standard subtitle text event.
+* Zero start and end times.
+
+The fallback visual intent is generic:
+
+“Create a visual that supports the current narration.”
+
+The fallback plan is marked in metadata with `fallback_used=True`.
+
+It also retains the relevant topic, story-plan title, script title, channel, and world identifiers.
+
+## What the fallback achieves
+
+It preserves a minimal production structure rather than returning nothing when the model fails.
+
+That is useful for resilience and debugging.
+
+## What it does not achieve
+
+It is not an adequate replacement for the intended creative plan.
+
+It does not provide detailed visual direction, sophisticated pacing, carefully staged characters, or a genuinely curated visual sequence.
+
+It should be treated as a degraded fallback, not as a successful Director result.
+
+A downstream pipeline should know whether it received a creative plan or a fallback plan.
+
+The system should not silently treat the two as equivalent.
+
+---
+
+# 16. DIRECTOR PERFORMANCE: WHAT WE FOUND
+
+The recent testing used a realistic fixture concerning the Antikythera Mechanism.
+
+The test inputs included a research result, a five-beat story plan, a script with four sections, a channel, a world, and a character.
+
+The tests were designed to distinguish prompt construction from the much more expensive model-generation stage.
+
+## 16.1 Test categories
+
+The Director test file contains tests covering:
+
+1. Configuration.
+2. A small Ollama request.
+3. Tiny Director generation.
+4. Full prompt construction.
+5. Full prompt with bounded diagnostic generation.
+6. Full `run_director()` integration.
+
+The exact assertions should be inspected in the current file before changing the test suite.
+
+## 16.2 Earlier production integration result
+
+One full production integration test completed successfully.
+
+Recorded observations:
+
+| Measurement                |                 Observed result |
+| -------------------------- | ------------------------------: |
+| Prompt length              |                8,907 characters |
+| Request duration           |                  239.06 seconds |
+| Prompt evaluation count    |                    1,801 tokens |
+| Prompt evaluation duration |      Approximately 2.18 seconds |
+| Output evaluation count    |                    1,650 tokens |
+| Output evaluation duration |    Approximately 236.62 seconds |
+| Output length              | Approximately 10,250 characters |
+| Scenes                     |                               5 |
+| Beats                      |                               5 |
+| Visual segments            |                               5 |
+| Text events                |                               5 |
+| Character-staging entries  |                               5 |
+| Fallback used              |                              No |
+| Final timing               |         Pending audio alignment |
+
+These are observations from the reported run, not a general benchmark of every run or every model.
+
+The run demonstrated that the Director could produce a structured production plan using realistic inputs.
+
+It did not demonstrate that every generated field was semantically correct or that every asset reference could be resolved downstream.
+
+## 16.3 The 300-second timeout problem
+
+A previous longer prompt, approximately 10,520 characters, hit a 300-second timeout and triggered the fallback path.
+
+That indicated that generation could exceed the configured request budget.
+
+The failure also showed why fallback behavior needs to remain available.
+
+## 16.4 The bounded generation test
+
+The latest bounded diagnostic test used a maximum generation budget of 400 tokens.
+
+The observed results were:
+
+| Measurement                |             Observed result |
+| -------------------------- | --------------------------: |
+| Prompt length              |            8,907 characters |
+| System prompt length       |              854 characters |
+| Request duration           |               45.95 seconds |
+| Model load duration        |  Approximately 5.93 seconds |
+| Prompt evaluation count    |                1,893 tokens |
+| Prompt evaluation duration |  Approximately 2.21 seconds |
+| Output evaluation count    |                  339 tokens |
+| Output evaluation duration | Approximately 37.76 seconds |
+| Response length            |            1,623 characters |
+| JSON valid                 |                         Yes |
+| Scenes returned            |                           1 |
+| Beats returned             |                           1 |
+| Visual segments returned   |                           1 |
+| Request outcome            |                     Success |
+
+The model returned a fuller structure than a minimal diagnostic response might have required.
+
+That was useful because it exercised more of the parser-facing output, but the test should not be confused with a production-length run.
+
+## 16.5 The primary performance finding
+
+The measurements show that prompt evaluation was relatively inexpensive compared with output generation.
+
+In the reported full run, approximately 236.62 seconds were spent evaluating the output tokens, compared with approximately 2.18 seconds for prompt evaluation.
+
+The bounded test showed the same broad pattern.
+
+The main performance issue is therefore not simply the number of characters in the prompt.
+
+The number of tokens generated and the model's output-generation rate matter greatly.
+
+The correct response is not automatically to raise the timeout or impose an arbitrary small token limit.
+
+Instead, Kestrel needs to determine:
+
+* How much detail the production schema actually requires.
+* How much explanatory prose is redundant.
+* Whether the model is generating unnecessary visual segments or staging entries.
+* Whether output fields can be represented more compactly.
+* Whether all contextual information is needed in every request.
+* Whether the model is returning unnecessary reasoning or repeated descriptions.
+* Whether the test and production generation budgets are appropriate.
+
+The production plan must remain rich enough to support the downstream pipeline.
+
+Optimizing the Director must not destroy the creative information that makes Kestrel useful.
+
+---
+
+# 17. TESTING THE DIRECTOR
+
+The most recently discussed test command was:
+
+```powershell
+cd C:\AI_Studio\Projects\Tools\shorts
+C:\AI_Studio\Projects\Tools\venv\Scripts\python.exe -m tests.agents.test_director 5
+```
+
+This runs the fifth test in the Director test module.
+
+The recent revision to the bounded diagnostic test was intended to ensure that it performs only one bounded Ollama request rather than accidentally calling the model twice.
+
+That change was made to the test function, not to the production architecture.
+
+## Testing principles to preserve
+
+1. Avoid accidental duplicate model calls.
+2. Separate cheap unit tests from expensive LLM integration tests.
+3. Save input and output artifacts for expensive runs.
+4. Measure prompt evaluation and output evaluation separately.
+5. Confirm that the parser produces the expected model hierarchy.
+6. Validate that generated references point to real assets and characters.
+7. Test failure behavior deliberately.
+8. Do not treat successful JSON parsing as proof of creative correctness.
+9. Keep test-only token limits separate from production defaults.
+10. Preserve regression tests when improving the prompt or schema.
+
+---
+
+# 18. WHAT HAS BEEN ACHIEVED SO FAR
+
+The project has made meaningful progress, but the degree of completion varies by subsystem.
+
+## 18.1 Architecture and models
+
+**Status: A substantial foundation exists.**
+
+The tree includes separate models for research, story planning, scripts, scenes, beats, visual segments, text events, character staging, worlds, channels, and Shorts.
+
+This is an important foundation for a modular production system.
+
+The outstanding task is to verify the contracts, validation, serialization, and actual connections between these models.
+
+## 18.2 Agents
+
+**Status: Several active agent modules exist.**
+
+The tree contains an Architect, Researcher, Script Refiner, and Director, plus older legacy implementations.
+
+The exact capabilities and integration of the non-Director agents need to be recovered from their current source.
+
+## 18.3 Director
+
+**Status: Working prototype with successful realistic-input tests.**
+
+The Director can call Ollama, generate structured JSON, parse it into the production model hierarchy, and fall back when generation fails.
+
+The performance tests also exposed a significant generation-time bottleneck.
+
+The major remaining work is validation, continuity, schema completeness, output efficiency, and downstream integration.
+
+## 18.4 Avatar assets
+
+**Status: Substantial asset foundation exists.**
+
+Nine avatar families have canonical images and at least some pose images.
+
+The project also contains a catalog configuration, pose system, and relevant tests.
+
+The outstanding work is to ensure that characters, poses, channel permissions, and visual staging resolve reliably.
+
+## 18.5 Composition and layout
+
+**Status: Modules and tests exist.**
+
+The composition engine, policy, rules, layout engine, and visual-mode modules provide a foundation.
+
+Their precise behavior and degree of integration with the Director remain to be verified.
+
+## 18.6 Typography and text presentation
+
+**Status: Modules and tests exist; full end-to-end behavior is not yet established.**
+
+The text-event model, typography engine, visual modes, and typography-layout tests provide a foundation.
+
+The outstanding task is to verify the entire route from semantic text intent through layout and rendering.
+
+## 18.7 Media generation and rendering
+
+**Status: Relevant modules exist; full production capability remains unverified.**
+
+The project includes a ComfyUI API module, pan-and-zoom engine, scene renderer, and video stitcher.
+
+The actual asset-generation, timing, composition, and rendering workflow needs inspection and end-to-end testing.
+
+## 18.8 Review
+
+**Status: Not established as a complete production capability.**
+
+A diagnostic run contains a review-report artifact, but the supplied tree does not contain an obvious current `agents/reviewer.py`.
+
+A Reviewer may exist in another form or may be part of an earlier implementation, but this cannot be assumed from the available evidence.
+
+---
+
+# 19. THE BIGGEST ARCHITECTURAL GAPS
+
+The most important gaps are not necessarily missing files.
+
+Several important responsibilities may already be partly implemented, but their contracts and integration have not yet been verified.
+
+## Gap 1 — No fully verified end-to-end contract
+
+We need to know exactly what each stage promises to produce and what the next stage expects to receive.
+
+A Director output can be valid JSON while still containing:
+
+* An unknown pose ID.
+* An unavailable asset ID.
+* An unsupported presentation mode.
+* An invalid staging action.
+* Narration that does not match the script.
+* Missing or duplicated production elements.
+
+The model boundaries should define what counts as a valid plan.
+
+## Gap 2 — Channel, world, character, and presentation profiles need a coherent relationship
+
+The current models already contain several relevant fields.
+
+The challenge is to establish a consistent hierarchy and avoid scattering overlapping definitions across prompts, JSON files, and rendering logic.
+
+A channel should not need to duplicate every world convention.
+
+A character should not need to define its own rendering engine.
+
+A visual mode should not be embedded as a collection of unrelated special cases throughout the code.
+
+## Gap 3 — Asset resolution is not fully validated by the Director
+
+The Director expresses asset intent, but it does not yet prove that every requested asset exists and is suitable.
+
+Asset selection, generation, and registration need clear contracts.
+
+## Gap 4 — Avatar staging is only one step in movement
+
+A staging entry can describe a character's action and position hint, but that does not guarantee the pose exists or that the requested screen movement can be executed.
+
+The production pipeline must resolve the semantic request into a supported pose and animation or transition.
+
+## Gap 5 — Text intent and actual rendering must be connected
+
+The Director can request kinetic emphasis, but a complete production requires the text system to implement that intent at the correct time and in the correct layout.
+
+The text model may also need to distinguish subtitles from labels, annotations, and other explanatory graphics.
+
+## Gap 6 — Timing and visual segmentation require a stable relationship
+
+The Director creates semantic units with pending timestamps.
+
+The audio-alignment stage must subsequently assign real timing.
+
+The project must decide how visual segments inherit or subdivide beat timing and how text and character actions align with the narration.
+
+## Gap 7 — Review and correction are not yet established as a complete loop
+
+A future Reviewer needs structured findings and a clear way to route problems to the appropriate stage.
+
+It should not require manually interpreting an arbitrary paragraph describing everything that went wrong.
+
+## Gap 8 — Production performance needs a deliberate budget
+
+The current LLM tests demonstrate that an expensive Director request can take several minutes.
+
+Production performance should be measured and improved using actual schema requirements rather than arbitrary token limits.
+
+---
+
+# 20. RECOMMENDED NEXT PHASE: AUDIT BEFORE EXPANDING
+
+The next step should not be to rewrite the Director prompt or add a large set of speculative fields.
+
+We should first establish what the current implementation already supports.
+
+## Phase A — Inspect the current contracts
+
+Start with these files:
+
+1. `core/models/short.py`
+2. `core/models/scene.py`
+3. `core/models/beat.py`
+4. `core/models/visual_segment.py`
+5. `core/models/text_event.py`
+6. `core/models/character_staging.py`
+7. `core/models/channel.py`
+8. `core/models/character.py`
+9. `core/models/world.py`
+10. `core/models/content_family.py`
+11. `core/models/channel_character_access.py`
+12. `assets/avatars_config.json`
+
+Then inspect:
+
+* `agents/director.py`
+* `tests/agents/test_director.py`
+* `app/orchestrator.py`
+
+These files establish the core data contracts and their integration.
+
+## Phase B — Trace the downstream consumers
+
+Inspect the modules that consume the Director's output:
+
+* `assets/asset_manager.py`
+* `assets/avatar_pose_system.py`
+* `composition/composition_engine.py`
+* `composition/composition_policy.py`
+* `composition/composition_rules.py`
+* `composition/layout_engine.py`
+* `composition/visual_modes.py`
+* `text/typography_engine.py`
+* `rendering/scene_renderer.py`
+* `engines/pan_zoom_engine.py`
+* `engines/comfyui_api.py`
+* `engines/video_stitcher.py`
+* `engines/voice_engine.py`
+* `engines/whisper_sub.py`
+
+The objective is to identify which Director fields are consumed, which are ignored, which are transformed, and which are currently unsupported.
+
+## Phase C — Write the production contract
+
+Create a concise internal document describing:
+
+* Each production object.
+* Its fields.
+* Its invariants.
+* Which stage creates it.
+* Which stages consume it.
+* Which stage may modify it.
+* How references are validated.
+* How timestamps are assigned.
+* How fallback outputs are marked.
+* How serialization works.
+
+This contract should become the reference point for subsequent changes.
+
+## Phase D — Add validation before adding complexity
+
+Prioritize:
+
+* Valid character IDs.
+* Valid pose IDs.
+* Valid asset IDs.
+* Valid staging actions.
+* Valid presentation intents.
+* Narration integrity.
+* Nonempty production structures.
+* Stable scene/beat/segment relationships.
+* Clear fallback status.
+
+The exact validation rules should be based on the actual model definitions and downstream capabilities.
+
+## Phase E — Improve Director performance
+
+Once the output contract is known, measure and optimize:
+
+* Prompt size.
+* Output token count.
+* Generation time.
+* Structural completeness.
+* Semantic quality.
+* Number of unnecessary visual segments.
+* Repeated visual descriptions.
+* Context fields that do not affect decisions.
+
+Keep a full-production test separate from bounded diagnostic tests.
+
+## Phase F — Integrate and test one complete production path
+
+After the contracts are clear, choose one representative Short and trace it through the entire pipeline.
+
+A successful end-to-end test should establish:
+
+1. Research is produced.
+2. The story plan is created.
+3. The script is generated.
+4. The Director returns a valid plan.
+5. Assets are resolved or generated.
+6. Avatars and poses are resolved.
+7. Composition is produced.
+8. Text is laid out.
+9. Voice audio is generated.
+10. Timing is aligned.
+11. The scene is rendered.
+12. The video is assembled.
+13. The resulting artifacts and any review findings are saved.
+
+Only the stages actually executed should be marked complete.
+
+---
+
+# 21. A PRACTICAL DEVELOPMENT ROADMAP
+
+The following roadmap is a recommendation based on the current architecture. It is not a claim that every listed stage has already been agreed upon or implemented.
+
+## Milestone 1 — Stabilize the Director contract
+
+* Audit all relevant models.
+* Document required fields and invariants.
+* Add parser and reference validation.
+* Verify narration preservation.
+* Preserve the fallback path.
+* Maintain saved diagnostic artifacts.
+* Establish baseline generation time and output quality.
+
+**Exit criterion:** A valid Director plan can be produced reliably, and invalid references or malformed output are detected rather than silently accepted.
+
+## Milestone 2 — Formalize configuration profiles
+
+* Audit the channel model.
+* Audit the world model.
+* Audit character definitions.
+* Audit content-family definitions.
+* Audit channel-character access.
+* Identify any existing visual-mode configuration.
+* Establish which profile owns each responsibility.
+
+**Exit criterion:** The system can determine which channel, world, characters, and presentation capabilities apply to a Short without hard-coding individual avatar families into the engines.
+
+## Milestone 3 — Complete avatar resolution and staging
+
+* Establish authoritative character and pose IDs.
+* Validate character-to-pose relationships.
+* Define the supported staging actions.
+* Define supported screen movements.
+* Handle unavailable poses safely.
+* Ensure that characters are only added when appropriate.
+
+**Exit criterion:** A semantic staging request resolves to an actual supported avatar state and a supported presentation operation.
+
+## Milestone 4 — Complete semantic text presentation
+
+* Verify standard subtitles.
+* Verify attention-text presentation.
+* Verify kinetic-text presentation.
+* Identify the need for explanatory labels and annotations.
+* Connect presentation intent to typography and rendering.
+* Align text with actual narration timing.
+* Test overlap and legibility.
+
+**Exit criterion:** Different text intents result in meaningfully different, legible, correctly timed presentations.
+
+## Milestone 5 — Complete asset resolution
+
+* Define how visual segments resolve to assets.
+* Validate asset IDs.
+* Establish reuse and generation behavior.
+* Record asset provenance.
+* Preserve recurring visual continuity.
+* Distinguish flat images from assets with genuine depth or geometry where relevant.
+
+**Exit criterion:** Every production visual resolves to a valid asset or an explicit, actionable generation request.
+
+## Milestone 6 — Integrate composition and rendering
+
+* Connect semantic positions to actual layout.
+* Verify visual modes.
+* Verify multiple-object composition.
+* Integrate avatar placement.
+* Integrate text placement.
+* Test transitions.
+* Test scene rendering and video assembly.
+
+**Exit criterion:** A valid production plan can be converted into a coherent rendered sequence without unsupported instructions silently disappearing.
+
+## Milestone 7 — Complete audio and timing integration
+
+* Generate or obtain the final narration.
+* Establish audio timing.
+* Align beats, visual segments, and text events.
+* Resolve duration and transitions.
+* Validate synchronization.
+
+**Exit criterion:** Production timing is based on actual audio and is consistently propagated through the rendering pipeline.
+
+## Milestone 8 — Build a structured Reviewer
+
+* Define review criteria.
+* Define structured findings.
+* Distinguish factual, visual, timing, layout, and continuity problems.
+* Route findings to the appropriate subsystem.
+* Establish whether corrections require a new Director plan, a new asset, a layout change, or a timing correction.
+
+**Exit criterion:** Review results are actionable and can be traced to specific production objects.
+
+## Milestone 9 — Expand genre coverage
+
+After the shared production engine is stable:
+
+* Formalize the nine avatar families' relationships to channels and content families.
+* Add channel-specific storytelling and visual conventions.
+* Establish world-specific continuity.
+* Test different genres using the same reusable production engine.
+* Add genre-specific review criteria where necessary.
+
+**Exit criterion:** Multiple content families can use the same pipeline while producing meaningfully different visual and narrative experiences.
+
+---
+
+# 22. RULES FOR FUTURE DEVELOPMENT
+
+The following principles should guide future code changes.
+
+### Rule 1 — Do not confuse a prompt instruction with an enforced constraint
+
+If a character ID must be valid, validate it in code.
+
+If narration must remain unchanged, compare it against the script.
+
+If a pose must exist, check the avatar catalog.
+
+### Rule 2 — Do not expand models without tracing their consumers
+
+Adding a field to a dataclass does not guarantee that the orchestrator, serializer, asset resolver, renderer, or tests understand it.
+
+Trace the field through the pipeline.
+
+### Rule 3 — Keep semantic decisions separate from implementation details
+
+The Director describes the desired production.
+
+The appropriate engine decides how to execute it.
+
+### Rule 4 — Preserve source-of-truth relationships
+
+The script owns spoken narration.
+
+The asset catalog owns known asset identities.
+
+The avatar catalog owns valid character and pose relationships.
+
+The audio-alignment stage owns final timing.
+
+The channel and world profiles own their respective conventions.
+
+### Rule 5 — Distinguish intended behavior from current capability
+
+A future feature should not be treated as implemented merely because a prompt can request it.
+
+### Rule 6 — Avoid solving performance by discarding required information
+
+Measure what the model actually generates.
+
+Reduce unnecessary output without sacrificing the production information needed by downstream systems.
+
+### Rule 7 — Keep the fallback path explicit
+
+A fallback production plan is useful for resilience, but its degraded quality must remain visible to downstream stages and diagnostics.
+
+### Rule 8 — Test the integrated system, not only individual modules
+
+A model may pass its own unit test and still be incompatible with the next stage.
+
+### Rule 9 — Reuse systems across genres
+
+Channel identity should influence reusable engines through configuration, not through scattered genre-specific branches.
+
+### Rule 10 — Update the documentation as architecture changes
+
+The foundation, workflow blueprint, file-structure document, and current handover should not contradict the implementation.
+
+---
+
+# 23. WHAT THE NEXT CHAT SHOULD DO FIRST
+
+The next conversation should begin with the following context:
+
+> We are continuing development of Kestrel Shorts, a modular, local-first AI-assisted short-video production studio. Do not redesign the system from scratch. First audit the existing source code and production contracts.
+>
+> The current project is at `C:\AI_Studio\Projects\Tools\shorts`, using `C:\AI_Studio\Projects\Tools\venv\Scripts\python.exe`, Ollama at `http://127.0.0.1:11434/api/generate`, and `qwen3:8b`.
+>
+> The current tree contains Architect, Researcher, Script Refiner, and Director agents; models for research, story plans, scripts, Shorts, scenes, beats, visual segments, text events, character staging, channels, worlds, and characters; nine avatar families; asset and avatar-pose systems; composition and layout modules; typography and visual-mode modules; voice, pan/zoom, ComfyUI, rendering, and video-stitching modules; and a test suite.
+>
+> The recent Director tests established that the model can produce a structured production plan, but long outputs can take several minutes. In the recorded full test, prompt evaluation took about 2.18 seconds and output evaluation took about 236.62 seconds. A bounded 400-token diagnostic test completed in 45.95 seconds. The primary optimization target is unnecessary output generation while preserving the required schema and creative information.
+>
+> The Director's intended role is semantic visual planning. It must preserve approved narration, maintain continuity, choose visual intentions, request appropriate text presentation, and stage characters semantically. It must not generate assets directly, calculate pixel coordinates, specify low-level rendering parameters, or invent final audio-aligned timing.
+>
+> The production hierarchy is Short → Scenes → Beats → Visual Segments, with text events and character staging associated with beats. A beat is a meaningful semantic production moment, not automatically a sentence, subtitle, image, or fixed-duration clip.
+>
+> The intended visual system distinguishes channel identity, world aesthetic, individual asset treatment, and composition/presentation mode. Avatars are recurring 2D/2.5D visual identities with canonical images and supported poses; screen movement should use the capabilities of the motion/composition system rather than assume fully rigged 3D characters. Generated images can look 2D, 2.5D, or 3D, but a 3D-looking flat image is not the same as an interactive 3D asset.
+>
+> Text should distinguish standard subtitles, kinetic presentation, attention emphasis, and eventually explanatory labels or annotations. The Director should express semantic intent while typography and rendering systems implement the treatment.
+>
+> Do not assume that a feature is fully implemented just because a corresponding file exists. Start by inspecting `core/models/short.py`, `scene.py`, `beat.py`, `visual_segment.py`, `text_event.py`, `character_staging.py`, `channel.py`, `character.py`, `world.py`, `content_family.py`, and `channel_character_access.py`, followed by `agents/director.py`, `assets/avatars_config.json`, and `app/orchestrator.py`.
+>
+> Trace the actual downstream consumers before changing the schema or prompt. The immediate goal is to document the production contract, identify missing validation, and then improve the Director and its integration without breaking future channel, avatar, text, asset, composition, timing, or Reviewer features.
+
+---
+
+# 24. FINAL STATUS ASSESSMENT
+
+Kestrel Shorts has progressed beyond a simple collection of ideas.
+
+The repository contains a meaningful modular structure, multiple agent modules, a diverse avatar asset collection, explicit production data models, composition and typography components, media-engine modules, and a growing test suite.
+
+The Director has moved from prompt design into real model execution and production-model construction.
+
+The latest tests also gave us useful empirical evidence about the local model's performance.
+
+The next challenge is **architectural consolidation**.
+
+We need to verify the contracts connecting the existing systems, ensure that creative intentions become executable production instructions, validate references and timing, and establish a reliable end-to-end production path.
+
+That work should come before a large expansion of the Director prompt or a proliferation of new configuration fields.
+
+Once those foundations are solid, the same engine can support the nine avatar families and a much wider range of genres without becoming nine separate video-generation systems.
+
+**The guiding principle remains: Kestrel should understand what a story needs, plan how to communicate it, and use reusable production systems to turn that plan into a coherent video.**

@@ -8,7 +8,7 @@
   "available_character_ids": ["old_man", "old_woman"],
   "audience": "General public with a mild interest in history; knows famous figures and basic ideas.",
   "reading_grade": 8,
-  "avatar_presence": "constant",
+  "avatar_presence": "cameo",
   "storytelling_style": ["accessible", "story-driven", "historically grounded"],
   "default_visual_style": "historical_reconstruction",
   "theme_id": "vox_history",

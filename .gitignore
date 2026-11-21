@@ -9,6 +9,12 @@ Launcher/
 Venvs/
 
 # =====================================
+# Other files
+# =====================================
+
+Projects/Tools/kestrel_quant/
+
+# =====================================
 # Python
 # =====================================
 
@@ -155,7 +161,6 @@ Projects/Tools/test_f5.py
 
 Projects/Tools/shorts/__pycache__/
 Projects/Tools/shorts/diagnostics/
-Projects/Tools/shorts/docs/
 Projects/Tools/shorts/runtime/
 Projects/Tools/shorts/tests/
 
@@ -205,7 +210,6 @@ Projects/Tools/shorts/rendering/visual_director_smoke_test/
 # =====================================
 
 Projects/Tools/shorts/diagnostics/
-Projects/Tools/shorts/docs/
 Projects/Tools/shorts/runtime/
 Projects/Tools/shorts/tests/
 

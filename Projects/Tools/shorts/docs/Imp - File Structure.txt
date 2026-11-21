@@ -1,0 +1,327 @@
+(venv) PS C:\AI_Studio\Projects\Tools\shorts> Get-ChildItem -Recurse |
+>> Where-Object {
+>>     $_.FullName -notmatch '\\(__pycache__|legacy|legacy_old|diagnostics|docs|runtime|tests)(\\|$)'
+>> } |
+>> Sort-Object FullName |
+>> ForEach-Object {
+>>     $relative = $_.FullName.Replace((Get-Location).Path, '').TrimStart('\')
+>>     $depth = ($relative -split '\\').Count - 1
+>>
+>>     if ($_.PSIsContainer) {
+>>         ('│   ' * $depth) + '📁 ' + $_.Name
+>>     }
+>>     else {
+>>         ('│   ' * $depth) + '📄 ' + $_.Name
+>>     }
+>> }
+📄 __init__.py
+📁 agents
+│   📄 __init__.py
+│   📄 _common.py
+│   📄 architect.py
+│   📄 frame_supervisor.py
+│   📄 image_prompter.py
+│   📄 researcher.py
+│   📄 reviewer.py
+│   📄 script_refiner.py
+│   📄 story_director.py
+│   📄 visual_director.py
+│   📄 voice_director.py
+📁 app
+│   📄 __init__.py
+│   📄 orchestrator.py
+│   📄 workflow_controller.py
+│   📄 workflow_runner.py
+📁 assets
+│   📄 __init__.py
+│   📄 asset_analyzer.py
+│   📄 asset_geometry.py
+│   📄 asset_manager.py
+│   📄 avatar_pose_system.py
+│   📄 avatars_config.json
+📁 avatars
+│   📄 __init__.py
+│   📁 dragons
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 dragon_child_1.png
+│   │   │   📄 dragon_parent_1.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 dragon_child_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 dragon_child_1_default.png
+│   │   │   📁 dragon_parent_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 dragon_parent_1_default.png
+│   │   📁 source
+│   │   │   📄 Dragon Child.png
+│   │   │   📄 Dragon Parent.png
+│   📁 forge
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 dwarf_man_1.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 dwarf_man_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 dwarf_man_1_default.png
+│   │   📁 source
+│   │   │   📄 Dwarf - Man.png
+│   📁 genius
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 genius_female.png
+│   │   │   📄 genius_male.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 genius_female
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 genius_female_confident_coffee.png
+│   │   │   │   📄 genius_female_default.png
+│   │   │   📁 genius_male
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 genius_male_coffee.png
+│   │   │   │   📄 genius_male_default.png
+│   │   📁 source
+│   │   │   📄 Barely Functional Genius - Female 1.png
+│   │   │   📄 Barely Functional Genius - Female 2.png
+│   │   │   📄 Barely Functional Genius - Male 2.png
+│   📁 guests
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 boy_1.png
+│   │   │   📄 girl_1.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 boy_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 boy_1_default.png
+│   │   │   📁 girl_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 girl_1_default.png
+│   │   📁 source
+│   │   │   📄 Young boy utility jacket.png
+│   │   │   📄 Young girl utility jacket.png
+│   📁 history
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 old_man.png
+│   │   │   📄 old_woman.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 old_man
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 old_man_book.png
+│   │   │   │   📄 old_man_default.png
+│   │   │   📁 old_woman
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 old_woman_default.png
+│   │   📁 source
+│   │   │   📄 Historian - Old Man.png
+│   │   │   📄 Historian - Old Woman.png
+│   📁 mystery
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 noir_detective_man_1.png
+│   │   │   📄 noir_detective_man_2.png
+│   │   │   📄 noir_detective_woman_1.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 noir_detective_man_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 noir_detective_man_1_default.png
+│   │   │   📁 noir_detective_man_2
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 noir_detective_man_2_default.png
+│   │   │   📁 noir_detective_woman_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 noir_detective_woman_1_default.png
+│   │   📁 source
+│   │   │   📄 Noir Detective 2.png
+│   │   │   📄 Noir Detective 3.png
+│   │   │   📄 Noir Detective Female.png
+│   📁 mythology
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 witch_female_1.png
+│   │   │   📄 witch_male_1.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 witch_female_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 witch_female_1_default.png
+│   │   │   📁 witch_male_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 witch_male_1_adult.png
+│   │   │   │   📄 witch_male_1_default.png
+│   │   📁 source
+│   │   │   📄 Witch - Female 2.png
+│   │   │   📄 Witch - Male 2.png
+│   │   │   📄 Witch - Male.png
+│   📁 science
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 scientist_female_1.png
+│   │   │   📄 scientist_female_2.png
+│   │   │   📄 scientist_male_1.png
+│   │   │   📄 scientist_male_2.png
+│   │   │   📄 scientist_male_3.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 scientist_female_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 scientist_female_1_default.png
+│   │   │   📁 scientist_female_2
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 scientist_female_2_default.png
+│   │   │   📁 scientist_male_1
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 scientist_male_1_default.png
+│   │   │   📁 scientist_male_2
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 scientist_male_2_default.png
+│   │   │   │   📄 scientist_male_2_head_sideways.png
+│   │   │   📁 scientist_male_3
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 scientist_male_3_default.png
+│   │   📁 source
+│   │   │   📄 Field Scientist - Female 1.png
+│   │   │   📄 Field Scientist - Female 2.png
+│   │   │   📄 Field Scientist - Male 1.png
+│   │   │   📄 Field Scientist - Male 2.png
+│   │   │   📄 Field Scientist - Male 3.png
+│   📁 survival
+│   │   📄 __init__.py
+│   │   📁 canonical
+│   │   │   📄 __init__.py
+│   │   │   📄 explorer_female.png
+│   │   │   📄 explorer_male.png
+│   │   📁 poses
+│   │   │   📄 __init__.py
+│   │   │   📁 explorer_female
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 explorer_female_default.png
+│   │   │   📁 explorer_male
+│   │   │   │   📄 __init__.py
+│   │   │   │   📄 explorer_male_default.png
+│   │   📁 source
+│   │   │   📄 Explorer - Adult Man.png
+│   │   │   📄 Explorer - Young Adult Woman.png
+📁 composition
+│   📄 __init__.py
+│   📄 composition_rules.py
+│   📄 layout_engine.py
+📁 core
+│   📄 __init__.py
+│   📄 config.py
+│   📄 geometry.py
+│   📄 llm.py
+│   📁 models
+│   │   📄 __init__.py
+│   │   📄 _serde.py
+│   │   📄 avatar.py
+│   │   📄 beat.py
+│   │   📄 channel.py
+│   │   📄 channel_character_access.py
+│   │   📄 character.py
+│   │   📄 character_staging.py
+│   │   📄 content_family.py
+│   │   📄 research_result.py
+│   │   📄 scene.py
+│   │   📄 script.py
+│   │   📄 short.py
+│   │   📄 story_plan.py
+│   │   📄 text_event.py
+│   │   📄 theme.py
+│   │   📄 visual_segment.py
+│   │   📄 voice_profile.py
+│   │   📄 world.py
+│   📁 registry
+│   │   📄 __init__.py
+│   │   📁 avatars
+│   │   │   📄 __init__.py
+│   │   │   📄 old_man_avatar.json
+│   │   │   📄 old_woman_avatar.json
+│   │   📁 channels
+│   │   │   📄 __init__.py
+│   │   │   📄 history.json
+│   │   📁 characters
+│   │   │   📄 __init__.py
+│   │   │   📄 New PY File.py
+│   │   │   📄 old_man.json
+│   │   │   📄 old_woman.json
+│   │   📁 themes
+│   │   │   📄 vox_history.json
+│   │   📁 voices
+│   │   │   📄 __init__.py
+│   │   │   📄 old_man_voice.json
+│   │   │   📄 old_woman_voice.json
+│   │   📁 worlds
+│   │   │   📄 __init__.py
+│   │   │   📄 ancient_history.json
+│   📄 registry_loader.py
+│   📄 run_context.py
+│   📄 search.py
+📁 creative
+│   📄 __init__.py
+│   📁 catalogs
+│   │   📄 __init__.py
+│   │   📄 asset_catalog.py
+│   │   📄 audio_catalog.py
+│   │   📄 beat_role_catalog.py
+│   │   📄 narrative_catalog.py
+│   │   📄 visual_catalog.py
+│   │   📄 visual_style_catalog.py
+│   │   📄 voice_catalog.py
+📄 diagnose_registry.py
+📁 engines
+│   📄 __init__.py
+│   📁 audio
+│   │   📄 audio_rules.py
+│   📁 image
+│   │   📄 __init__.py
+│   │   📄 comfyui_api.py
+│   │   📄 image_service.py
+│   │   📄 realism_lab.py
+│   📁 motion
+│   │   📄 __init__.py
+│   📁 video
+│   │   📄 __init__.py
+│   │   📄 scene_compiler.py
+│   📁 visual
+│   │   📄 __init__.py
+│   │   📄 asset_analyzer.py
+│   │   📄 asset_geometry.py
+│   │   📄 layout_spec.py
+│   │   📄 visual_rules.py
+│   📁 voice
+│   │   📄 __init__.py
+│   │   📄 alignment.py
+│   │   📄 f5_worker.py
+│   │   📄 probe.py
+│   │   📄 voice_engine.py
+│   │   📄 voice_placeholder_and_details.txt
+📄 ollama_context_diagnostic.py
+📄 ollama_larger_response_test.py
+📁 rendering
+│   📄 __init__.py
+│   📄 scene_renderer.py
+│   📁 visual_director_smoke_test
+│   │   📁 20261016_192228
+│   │   │   📄 visual_director_error.txt
+│   │   📁 20261016_193434
+│   │   │   📄 visual_director_error.txt
+📄 search_sample.json
+📁 text
+│   📄 __init__.py
+│   📄 typography_engine.py
+📄 visual_director_smoke_test.py

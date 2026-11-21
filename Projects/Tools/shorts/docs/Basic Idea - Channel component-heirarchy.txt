@@ -1,0 +1,9 @@
+Channel
+ ├── Worlds
+ └── Available Characters
+      └── Character
+           ├── Personality, behaviour, biases and relationships
+           ├── Voice Profile → Voice configuration
+           └── Main Avatar → Avatar configuration
+                            ├── Canonical image → Identity reference
+                            └── Pose/variant assets → Scene visuals

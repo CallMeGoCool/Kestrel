@@ -114,7 +114,7 @@ LLM_STAGES = {
     "reviewer":        {"num_ctx": 6144, "num_predict": 1000, "temperature": 0.2},
     "image_prompter":  {"num_ctx": 6144, "num_predict": 1600, "temperature": 0.35},
     "voice_director":   {"num_ctx": 6144, "num_predict": 1400, "temperature": 0.4},
-    "publisher":       {"num_ctx": 4096, "num_predict": 600,  "temperature": 0.8},
+    "frame_supervisor": {"num_ctx": 8192, "num_predict": 1400, "temperature": 0.3},
 }
 
 # With streaming, this is the longest silence allowed between tokens,

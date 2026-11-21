@@ -1,0 +1,1513 @@
+Yes. And I think your instinct is correct: **before we touch another Shorts file, we should re-establish the architectural history and decisions that led us here.**
+
+I went through the Studio-related material that is still available to me in this conversation/project context. I **cannot literally reopen every old chat turn that has fallen outside my available context**, so I won't fabricate a transcript. What I *can* do is reconstruct the detailed technical record from the Studio files, the discussions and decisions that are retained, and the architectural conclusions we explicitly carried forward into Shorts.
+
+This report is deliberately about **Studio only**. I am not mixing in what we have done in Shorts yet.
+
+---
+
+# KESTREL STUDIO — ARCHITECTURAL REVIEW & DISCUSSION REPORT
+
+## 1. What we were actually trying to accomplish
+
+The original Kestrel Studio system started as something much simpler:
+
+> Give the system a topic → research it → write a script → generate narration → generate visuals → add motion/subtitles → stitch everything into a video.
+
+But as we inspected each file, we discovered that the Studio code had gradually accumulated responsibilities that really belonged to **different architectural layers**.
+
+The recurring problem was:
+
+> **The files worked, but many of them were doing too much.**
+
+That became one of the biggest conclusions of the Studio review.
+
+The system was not necessarily "bad code." It was more like a prototype that had organically grown into a production system without its responsibilities being separated afterward.
+
+The important distinction we made was:
+
+```text
+Working ≠ architecturally clean
+```
+
+Studio could produce videos, but that didn't mean every responsibility was in the right place.
+
+---
+
+# 2. Original Studio pipeline
+
+The Studio architecture we reconstructed was approximately:
+
+```text
+OpenWebUI
+    ↓
+Orchestrator
+    ↓
+Researcher
+    ↓
+Architect
+    ↓
+Proofreader
+    ↓
+Voice Engine
+    ↓
+Visualizer
+    ↓
+ComfyUI / PanZoom
+    ↓
+Whisper subtitles
+    ↓
+Video Stitcher
+    ↓
+Final Video
+```
+
+And the important thing we discovered was that this looked cleaner **from the outside** than it actually was internally.
+
+Several components were simultaneously acting as:
+
+* planner
+* validator
+* formatter
+* asset resolver
+* renderer
+* filesystem manager
+* timing engine
+* policy engine
+* AI decision-maker
+
+That was the "overworked files" problem we kept coming back to.
+
+---
+
+# 3. `config.py`
+
+## What Studio config was doing
+
+The Studio configuration file had accumulated a lot of global assumptions.
+
+It contained things such as:
+
+* base directories
+* output directories
+* model directories
+* Ollama endpoint
+* ComfyUI endpoint
+* search service endpoint
+* image dimensions
+* voice defaults
+* voice profiles
+* subtitle settings
+* shot duration constraints
+* FPS
+* FFmpeg codec
+* NVENC settings
+* model/runtime defaults
+* content mode defaults
+
+The configuration itself wasn't inherently wrong.
+
+The issue was **how much application behavior was implicitly coupled to those constants**.
+
+For example, Studio had assumptions around:
+
+```text
+1024 × 576
+```
+
+and:
+
+```text
+shot duration
+```
+
+and:
+
+```text
+subtitle rendering
+```
+
+and:
+
+```text
+Studio output paths
+```
+
+Those assumptions are perfectly reasonable for Studio.
+
+They are **not universal Kestrel assumptions**.
+
+That became extremely important when we started designing Shorts.
+
+---
+
+# 4. The biggest config conclusion
+
+We eventually arrived at:
+
+> **Configuration should describe the runtime environment and application policy, not become a hidden dependency for every subsystem.**
+
+So things like:
+
+```text
+resolution
+FPS
+paths
+duration limits
+service endpoints
+codec
+model locations
+```
+
+belong in configuration.
+
+But things like:
+
+```text
+how a caption behaves
+how an avatar is positioned
+how composition is solved
+how a scene is rendered
+```
+
+do not belong there.
+
+That distinction is now directly influencing Shorts.
+
+---
+
+# 5. `orchestrator.py`
+
+The orchestrator was one of the clearest examples of an "overworked" component.
+
+Its intended job should have been:
+
+> **Control tower.**
+
+Something like:
+
+```text
+receive request
+    ↓
+create project state
+    ↓
+call agents
+    ↓
+pass outputs between stages
+    ↓
+track status
+    ↓
+handle failures
+    ↓
+produce final output
+```
+
+But as we examined the Studio architecture, we recognized the danger of putting too much logic into the orchestrator.
+
+An orchestrator should **coordinate**.
+
+It shouldn't become:
+
+```text
+researcher
++ script planner
++ renderer
++ filesystem manager
++ timing engine
++ asset resolver
++ video compositor
++ error recovery system
+```
+
+That would simply create a giant central file.
+
+---
+
+# 6. The orchestrator principle we established
+
+We eventually adopted:
+
+> **The orchestrator should know *who* should do something, not *how* that thing is done.**
+
+For example:
+
+Bad:
+
+```text
+orchestrator calculates image dimensions
+orchestrator builds subtitle coordinates
+orchestrator decides avatar placement
+orchestrator constructs FFmpeg commands
+```
+
+Better:
+
+```text
+orchestrator
+    ↓
+Director
+    ↓
+Composition Engine
+    ↓
+Layout Engine
+    ↓
+Renderer
+```
+
+This became one of the foundational principles for Shorts.
+
+---
+
+# 7. `researcher.py`
+
+The Researcher was one of the cleaner conceptual components.
+
+Its purpose was essentially:
+
+```text
+topic
+ ↓
+research
+ ↓
+sources
+ ↓
+facts/context
+ ↓
+structured research result
+```
+
+We recognized that the **research concept itself was reusable**.
+
+But we didn't want Shorts to simply import Studio's researcher forever.
+
+Why?
+
+Because Studio and Shorts are independent applications.
+
+So the conclusion became:
+
+```text
+Studio Researcher
+        │
+        │ conceptually reusable
+        ↓
+Shorts Researcher
+```
+
+rather than:
+
+```text
+Shorts
+   ↓
+Studio Researcher
+```
+
+The shared search service, however, was different.
+
+---
+
+# 8. Search service distinction
+
+We explicitly separated:
+
+### Application logic
+
+```text
+Studio Researcher
+Shorts Researcher
+```
+
+from:
+
+### Infrastructure
+
+```text
+search_service.py
+```
+
+The search service is a standalone service.
+
+So both applications can legitimately use:
+
+```text
+http://127.0.0.1:8000/search
+```
+
+without becoming dependent on each other's application code.
+
+This distinction became one of the most important architectural rules:
+
+> **Share infrastructure; don't casually share application logic.**
+
+---
+
+# 9. `architect.py`
+
+The Studio Architect was responsible for turning research/context into a narrative structure.
+
+Conceptually:
+
+```text
+research
+ ↓
+story/script
+ ↓
+scenes/shots
+```
+
+But this was another place where the boundaries started blurring.
+
+The Architect had to think about things such as:
+
+* narrative
+* scenes
+* visuals
+* pacing
+* shot structure
+* narration
+* sometimes visual requirements
+
+We concluded that the Architect should primarily answer:
+
+> **What should the story say and how should it be structured?**
+
+Not:
+
+> Exactly where should things appear on a 1920×1080 canvas?
+
+That latter question belongs much farther downstream.
+
+---
+
+# 10. Architect → Director separation
+
+This became extremely important for Shorts.
+
+We effectively evolved the concept into:
+
+```text
+Architect
+    ↓
+story / script / scene structure
+    ↓
+Director
+    ↓
+visual intent / beat intent
+    ↓
+Composition
+```
+
+The Director can decide:
+
+```text
+"Put emphasis on the scientist."
+"Show a telescope."
+"Use a centered avatar."
+"Make this phrase dominant."
+```
+
+But it shouldn't decide:
+
+```text
+x = 473
+y = 1287
+width = 632
+```
+
+That's not creative direction.
+
+That's geometry.
+
+---
+
+# 11. `proofreader.py`
+
+The Studio Proofreader was another interesting case.
+
+Initially, it looked like a simple:
+
+```text
+script
+ ↓
+proofread
+ ↓
+better script
+```
+
+But we discussed that "proofreading" and "script refinement" aren't always the same thing.
+
+A production system may need:
+
+### Mechanical correction
+
+```text
+grammar
+punctuation
+typos
+```
+
+### Narrative refinement
+
+```text
+clarity
+pacing
+word choice
+hook strength
+flow
+```
+
+### Voice/prosody preparation
+
+```text
+sentence rhythm
+pronunciation hints
+emphasis
+pause structure
+```
+
+These are different jobs.
+
+So for Shorts we eventually leaned toward something more like:
+
+```text
+Script Refiner
+```
+
+rather than blindly copying Studio's Proofreader.
+
+---
+
+# 12. The deeper lesson from the agents
+
+The agents shouldn't become giant AI "do everything" objects.
+
+Instead:
+
+```text
+Researcher
+    → information
+
+Architect
+    → story structure
+
+Script Refiner
+    → language/pacing quality
+
+Director
+    → visual storytelling intent
+
+Composition system
+    → physical arrangement
+
+Renderer
+    → pixels
+```
+
+That separation became the AI/non-AI boundary for Shorts.
+
+---
+
+# 13. `visualizer.py`
+
+This was probably one of the most important Studio files we analyzed.
+
+Studio's Visualizer was doing a lot.
+
+It was effectively responsible for things such as:
+
+* visual interpretation
+* image prompts
+* artistic direction
+* camera directions
+* negative prompts
+* deciding what visual should represent the narration
+* determining shot-level visual behavior
+
+The conceptual problem wasn't that these tasks were bad.
+
+It was that the Visualizer could become a **creative director + asset planner + rendering planner** simultaneously.
+
+---
+
+# 14. Visualizer → Shorts Director
+
+This led to one of the biggest architectural transformations.
+
+We decided that Shorts should have a proper:
+
+```text
+Director
+```
+
+rather than simply:
+
+```text
+Visualizer copied from Studio
+```
+
+The Shorts Director would decide semantic intent:
+
+```text
+visual mode
+avatar presence
+avatar state
+visual request
+caption emphasis
+composition intent
+transition
+attention
+```
+
+But it would not directly control the renderer.
+
+The intended chain became:
+
+```text
+Director
+    ↓
+structured scene/beat plan
+    ↓
+Composition Engine
+    ↓
+Renderer
+```
+
+That is much cleaner.
+
+---
+
+# 15. `voice_engine.py`
+
+Studio's Voice Engine was another file where a lot of responsibility naturally accumulated.
+
+Its job involved things like:
+
+* TTS generation
+* voice selection
+* audio output
+* duration
+* handling generated audio
+* potentially dealing with different engines
+
+The key thing we recognized was:
+
+> **Actual audio duration is production truth.**
+
+An LLM can estimate that a script is "about 60 seconds."
+
+But the TTS engine determines whether it actually becomes:
+
+```text
+57.2 sec
+61.8 sec
+64.4 sec
+```
+
+So the production pipeline must eventually trust:
+
+```text
+actual TTS duration
+```
+
+rather than an LLM estimate.
+
+This became the basis for the Shorts duration system.
+
+---
+
+# 16. F5-TTS / Kokoro decision
+
+For Shorts we later established:
+
+```text
+F5-TTS
+   ↓
+primary
+
+if recoverable failure
+   ↓
+Kokoro
+   ↓
+fallback
+```
+
+And importantly:
+
+```text
+voice_engine = "kokoro_fallback"
+```
+
+should be recorded rather than pretending the fallback is identical.
+
+That idea came from the broader Studio voice-engine analysis.
+
+---
+
+# 17. `comfyui_api.py`
+
+The Studio ComfyUI interface was conceptually a bridge:
+
+```text
+Kestrel
+   ↓
+ComfyUI
+```
+
+But we recognized that as the system became more sophisticated, the interface could potentially become responsible for too many things:
+
+* API communication
+* workflow construction
+* model selection
+* generation
+* LoRA decisions
+* image handling
+* output handling
+
+The cleaner future direction was:
+
+```text
+ComfyUI Client
+Workflow Builder
+Generation Logic
+Asset handling
+```
+
+as separate concerns where necessary.
+
+For Shorts, we decided to build a **separate Shorts ComfyUI interface**, even though it can talk to the same ComfyUI service.
+
+---
+
+# 18. `pan_zoom_engine.py`
+
+The Pan/Zoom engine contained a concept we liked a lot:
+
+> Use a static image and create motion through deterministic camera movement.
+
+This was especially useful for Shorts because the visual doesn't need to change every second.
+
+For example:
+
+```text
+0–6 sec
+same telescope image
+
+0–2 sec
+slow zoom out
+
+2–4 sec
+hold
+
+4–6 sec
+slow pan
+```
+
+That lets static/generated imagery feel much more alive without generating endless frames.
+
+The actual motion math was reusable conceptually.
+
+But again:
+
+```text
+Studio PanZoom implementation
+```
+
+shouldn't automatically become:
+
+```text
+Shorts dependency
+```
+
+---
+
+# 19. `whisper_sub.py`
+
+This one became **much more important** during the Shorts discussion.
+
+At first glance, Whisper subtitles seem simple:
+
+```text
+audio
+ ↓
+Whisper
+ ↓
+SRT/ASS
+```
+
+But we recognized that timing information can become much more powerful.
+
+Instead of treating captions as a final subtitle layer, we could use timing information to create a:
+
+```text
+Caption Timeline
+```
+
+For example:
+
+```text
+0–3 sec
+"Taxes are collected"
+
+3–6 sec
+"from millions of people"
+```
+
+over the same visual.
+
+This means the visual can remain static for six seconds while the text creates movement and rhythm.
+
+That was one of the biggest ideas we carried from the Studio subtitle system into Shorts.
+
+---
+
+# 20. The caption evolution
+
+Studio essentially thought of subtitles as:
+
+```text
+spoken words
+    ↓
+subtitle blocks
+    ↓
+ASS/SRT
+```
+
+Shorts evolves that into:
+
+```text
+spoken narration
+    ↓
+timing
+    ↓
+caption timeline
+    ↓
+caption states
+    ↓
+normal / keyword / kinetic
+    ↓
+Typography
+    ↓
+Layout
+    ↓
+Composition
+    ↓
+Renderer
+```
+
+This is much more powerful.
+
+---
+
+# 21. `video_stitcher.py`
+
+Studio's Video Stitcher was another file we considered "overworked" conceptually.
+
+It had to deal with things like:
+
+* FFmpeg
+* scene/shot files
+* timing
+* codecs
+* concatenation
+* audio
+* subtitles
+* hardware encoding
+* CPU fallback
+
+The important thing we retained was the **video assembly concept**, not necessarily the Studio implementation.
+
+For Shorts we want:
+
+```text
+Scene Renderer
+    ↓
+scene_01.mp4
+scene_02.mp4
+scene_03.mp4
+    ↓
+Shorts Video Composer
+    ↓
+final.mp4
+```
+
+rather than simply adapting Studio's stitcher and calling it done.
+
+---
+
+# 22. The fundamental Studio problem
+
+After looking across the whole system, we essentially arrived at this:
+
+```text
+Studio prototype architecture
+```
+
+had evolved into:
+
+```text
+Agent
+  ↓
+Agent
+  ↓
+Agent
+  ↓
+Huge engine
+  ↓
+Huge renderer
+  ↓
+Huge stitcher
+```
+
+where each component knew too much about neighboring components.
+
+The better architecture is:
+
+```text
+AI
+ ↓
+semantic plan
+ ↓
+typed model
+ ↓
+deterministic systems
+ ↓
+pixels/media
+```
+
+---
+
+# 23. The AI vs deterministic boundary
+
+This became one of our strongest rules.
+
+### AI decides:
+
+```text
+What would make this better?
+
+What should the story say?
+
+What visual would communicate this?
+
+Which avatar should appear?
+
+What pose fits?
+
+Which phrase deserves emphasis?
+
+Should this moment be dramatic?
+```
+
+### Deterministic systems decide:
+
+```text
+Where exactly does it go?
+
+Does it fit?
+
+Does it overlap?
+
+What is its visible geometry?
+
+What font size fits?
+
+What are its exact coordinates?
+
+How is the image composited?
+
+How is the MP4 encoded?
+```
+
+This distinction is basically the philosophical foundation of Shorts.
+
+---
+
+# 24. The "LLM shouldn't control pixels" conclusion
+
+We specifically moved away from ideas like:
+
+```json
+{
+  "x": 473,
+  "y": 1268,
+  "width": 612,
+  "height": 240
+}
+```
+
+being directly generated by the LLM.
+
+Instead:
+
+```json
+{
+  "role": "hero_caption",
+  "anchor": "center",
+  "emphasis": "dominant"
+}
+```
+
+Then:
+
+```text
+Director
+ ↓
+semantic intent
+
+Layout Engine
+ ↓
+geometry
+
+Composition Engine
+ ↓
+validation
+
+Renderer
+ ↓
+pixels
+```
+
+That is much more robust.
+
+---
+
+# 25. Why the original Studio files were called "overworked"
+
+This wasn't a criticism like:
+
+> "The Studio code is garbage."
+
+It was more:
+
+> **The code grew organically, so individual files became convenient homes for responsibilities that later deserved their own subsystem.**
+
+For example:
+
+### Visualizer
+
+```text
+creative director
++
+prompt engineer
++
+camera planner
++
+visual planner
+```
+
+### Video Stitcher
+
+```text
+timeline assembler
++
+FFmpeg controller
++
+encoding policy
++
+fallback system
+```
+
+### Whisper subtitle system
+
+```text
+transcription
++
+timing
++
+subtitle formatting
++
+visual caption logic
+```
+
+### Orchestrator
+
+```text
+workflow controller
++
+state manager
++
+error handler
++
+pipeline logic
+```
+
+That's what "overworked" meant.
+
+---
+
+# 26. What we did NOT conclude
+
+This is equally important.
+
+We did **not** conclude:
+
+> "Rewrite Studio from scratch."
+
+We also did not conclude:
+
+> "Everything in Studio is wrong."
+
+Instead:
+
+```text
+Studio
+ ↓
+existing production knowledge
+ ↓
+identify good concepts
+ ↓
+separate responsibilities
+ ↓
+Shorts gets a clean architecture
+```
+
+Studio remains the reference implementation/prototype from which we learn.
+
+---
+
+# 27. Why Shorts became a sibling application
+
+This eventually led directly to your very important decision:
+
+> **Studio and Shorts are independent applications.**
+
+Not:
+
+```text
+Studio
+ └── Shorts subclass
+```
+
+Not:
+
+```text
+Studio common library
+ └── Shorts
+```
+
+Not:
+
+```text
+Shorts imports Studio agents
+```
+
+Instead:
+
+```text
+                    Kestrel Platform
+                         │
+          ┌──────────────┴──────────────┐
+          │                             │
+      Studio App                    Shorts App
+          │                             │
+   Studio agents                  Shorts agents
+   Studio engines                 Shorts engines
+   Studio config                  Shorts config
+   Studio pipeline                Shorts pipeline
+          │                             │
+          └──────── shared services ────┘
+                    │
+          Search / Ollama / ComfyUI
+          Models / FFmpeg / hardware
+```
+
+That separation was intentional.
+
+---
+
+# 28. What could legitimately be shared
+
+We distinguished between **shared resources/services** and **shared application code**.
+
+### Good to share
+
+```text
+Models/
+Search service
+Ollama service
+ComfyUI service
+FFmpeg installation
+FFprobe
+GPU
+```
+
+### Not automatically shared
+
+```text
+agents
+orchestrators
+scene models
+renderers
+composition systems
+application config
+pipelines
+```
+
+This prevents Shorts from accidentally changing Studio behavior.
+
+---
+
+# 29. The architecture that emerged from Studio analysis
+
+The clean conceptual pipeline became:
+
+```text
+USER
+ ↓
+ORCHESTRATOR
+ ↓
+RESEARCH
+ ↓
+SCRIPT / STORY
+ ↓
+DIRECTOR
+ ↓
+STRUCTURED SCENE / BEAT PLAN
+ ↓
+ASSET RESOLUTION
+ ↓
+GEOMETRY
+ ↓
+TYPOGRAPHY
+ ↓
+LAYOUT
+ ↓
+COMPOSITION
+ ↓
+RENDERING
+ ↓
+MOTION
+ ↓
+VIDEO
+```
+
+And each stage has a much narrower responsibility.
+
+---
+
+# 30. The important "semantic intent" idea
+
+One of the biggest changes from Studio thinking was moving toward semantic instructions.
+
+Instead of:
+
+```text
+put text at x=700
+```
+
+we want:
+
+```text
+hero
+dominant
+center
+overlay
+supporting
+corner
+```
+
+Instead of:
+
+```text
+avatar x=20 y=1450
+```
+
+we want:
+
+```text
+avatar
+lower_left
+supporting
+```
+
+Then deterministic geometry calculates the actual placement.
+
+This became the basis of:
+
+```text
+CompositionIntent
+VisualIntent
+AvatarState
+CaptionMode
+```
+
+in Shorts.
+
+---
+
+# 31. Composition became its own system
+
+Studio tended to let visual decisions and rendering get intertwined.
+
+From the analysis we decided composition deserves its own layer:
+
+```text
+Composition
+├── Layout
+├── Rules
+├── Policy
+├── Modes
+└── Validation
+```
+
+So composition becomes responsible for answering:
+
+> Can these things coexist on the canvas?
+
+Not:
+
+> How do I render the PNG?
+
+---
+
+# 32. The Scene Reviewer idea
+
+Later, while building Shorts from these lessons, we extended this thinking.
+
+We discussed having an AI:
+
+```text
+Scene / Composition Reviewer
+```
+
+But we deliberately **didn't want two equal AI directors**.
+
+The final hierarchy was:
+
+```text
+Director
+    ↓
+authority
+    ↓
+Composition Preflight
+    ↓
+if questionable
+    ↓
+Reviewer
+    ↓
+suggestion
+    ↓
+Director final decision
+```
+
+So:
+
+> **Director = authority**
+
+> **Reviewer = critic**
+
+> **Composition Engine = geometric authority**
+
+> **Renderer = executor**
+
+This is directly descended from the Studio "too many responsibilities" problem.
+
+---
+
+# 33. The deeper design philosophy
+
+If I condense the entire Studio review into one sentence, it is:
+
+> **We don't want to make the code smaller; we want to make each component responsible for fewer kinds of decisions.**
+
+That's an important distinction.
+
+A production system can have more files and still be simpler to reason about.
+
+For example:
+
+```text
+TypographyEngine
+LayoutEngine
+CompositionEngine
+SceneRenderer
+```
+
+may look like more complexity than:
+
+```text
+Visualizer
+```
+
+But each piece has a clear job.
+
+---
+
+# 34. Why we started Shorts with deterministic foundations
+
+This also explains why we eventually stopped copying Studio agents and started building:
+
+```text
+core/models
+assets
+geometry
+text
+composition
+rendering
+```
+
+before rebuilding all the AI agents.
+
+Because otherwise we'd have:
+
+```text
+LLM generates structure
+        ↓
+but structure doesn't have a stable runtime model
+        ↓
+agent starts compensating
+        ↓
+renderer starts compensating
+        ↓
+orchestrator starts compensating
+```
+
+Which would recreate the exact Studio problem.
+
+---
+
+# 35. The final dependency direction we arrived at
+
+This is probably the single most useful diagram to preserve:
+
+```text
+                 CONFIG
+                   ↓
+              CORE MODELS
+                   ↓
+        ┌──────────┴──────────┐
+        ↓                     ↓
+      ASSETS                TEXT
+        ↓                     ↓
+     GEOMETRY           TYPOGRAPHY
+        └──────────┬──────────┘
+                   ↓
+              COMPOSITION
+                   ↓
+                RENDERING
+                   ↓
+             MEDIA ENGINES
+                   ↓
+               AI AGENTS
+                   ↓
+              ORCHESTRATOR
+```
+
+The exact order can evolve, but the **dependency direction** is the important part.
+
+---
+
+# 36. Studio → Shorts mapping
+
+Here's the cleanest record of what we took from each Studio component:
+
+| Studio               | What we learned                                       | Shorts direction                             |
+| -------------------- | ----------------------------------------------------- | -------------------------------------------- |
+| `config.py`          | Global settings had become broad                      | Dedicated Shorts runtime config              |
+| `orchestrator.py`    | Coordinator can become overworked                     | Thin Shorts orchestrator                     |
+| `researcher.py`      | Research role is valid                                | Independent Shorts Researcher                |
+| `architect.py`       | Story structure should be separated from rendering    | Independent Shorts Architect                 |
+| `proofreader.py`     | Language refinement ≠ every form of editing           | Shorts Script Refiner                        |
+| `visualizer.py`      | Visual planning is valuable but can become overloaded | Shorts Director                              |
+| `voice_engine.py`    | Actual TTS duration is production truth               | F5-TTS → Kokoro fallback                     |
+| `comfyui_api.py`     | Service interface should be isolated                  | Shorts ComfyUI interface                     |
+| `pan_zoom_engine.py` | Static imagery can gain motion deterministically      | Shorts motion subsystem                      |
+| `whisper_sub.py`     | Timing data is extremely valuable                     | Caption Timeline + kinetic captions          |
+| `video_stitcher.py`  | Assembly should be separate from scene rendering      | Shorts Video Composer                        |
+| Asset handling       | Runtime assets need clear identity                    | AssetManager + Catalog + Geometry            |
+| Rendering            | Renderer shouldn't decide composition                 | SceneRenderer executes validated composition |
+
+---
+
+# 37. And this is where the "overworked Studio" discussion really landed
+
+The Studio system is basically:
+
+```text
+A successful prototype that accumulated responsibilities.
+```
+
+Shorts is our opportunity to do:
+
+```text
+A production architecture where responsibilities are separated from day one.
+```
+
+That doesn't mean Shorts should be over-engineered either.
+
+We explicitly rejected the opposite extreme:
+
+```text
+one tiny class for every imaginable concept
+```
+
+We want **meaningful boundaries**, not bureaucracy.
+
+---
+
+# 38. The principles we should preserve going forward
+
+I would consider these the **Studio architectural lessons that must not get lost**:
+
+### 1. AI decides semantics, not pixels.
+
+### 2. Deterministic systems own geometry.
+
+### 3. Renderer executes; it doesn't invent composition.
+
+### 4. Orchestrator coordinates; it doesn't perform subsystem work.
+
+### 5. Agents should have narrow cognitive responsibilities.
+
+### 6. Shared services are okay; shared application logic is not automatically okay.
+
+### 7. Actual production measurements beat LLM estimates.
+
+Especially:
+
+```text
+TTS duration
+asset geometry
+canvas dimensions
+render results
+```
+
+### 8. Don't make every moment dynamic.
+
+Dynamic behavior should have meaning.
+
+### 9. Kinetic typography is an emphasis tool, not the default caption style.
+
+### 10. A visual can remain static while text changes.
+
+### 11. Scenes need internal beats.
+
+### 12. Semantic composition should be expressed through intent, not coordinates.
+
+### 13. Deterministic validation should happen before expensive AI review.
+
+### 14. Don't create two competing AI authorities.
+
+### 15. Don't let Shorts become a renamed copy of Studio.
+
+---
+
+# 39. Where this leaves us now
+
+And this is important for your next question.
+
+**This report intentionally stops at the Studio baseline.**
+
+I have **not** mixed in the current Shorts implementation status here beyond explaining why certain architectural decisions came from Studio.
+
+So we now have two separate things we can reconstruct:
+
+### Part A — this answer
+
+**What Studio originally contained, what we discussed about each component, what was overworked, and what architectural lessons came out of it.**
+
+### Part B — your next question
+
+**What we have actually done in Shorts so far, file by file, what has been tested, what is stable, what remains copied/placeholder code, and what the correct next development order is.**
+
+That second report is where we should reconcile the current filesystem, the files we've created/edited, the tests we've run, and the remaining work. That will give us a proper **Kestrel Shorts project state snapshot** instead of relying on my increasingly compressed conversational memory.

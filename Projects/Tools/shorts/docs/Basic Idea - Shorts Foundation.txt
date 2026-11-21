@@ -1,0 +1,1256 @@
+# Kestrel Shorts — Master Architecture Blueprint
+
+## 1. Purpose
+
+Kestrel Shorts is an independent vertical-video generation application.
+
+It is **not a lightweight version of Kestrel Studio**.
+
+It has its own:
+
+* agents
+* scene/beat model
+* composition system
+* caption system
+* rendering pipeline
+* voice system
+* visual generation system
+* orchestrator
+* configuration
+
+It may use shared platform infrastructure such as:
+
+* Ollama
+* ComfyUI
+* search service
+* model storage
+* FFmpeg
+* shared output root
+
+but application logic remains independent from Studio.
+
+---
+
+# 2. Core Design Philosophy
+
+Kestrel Shorts follows a simple division of responsibility:
+
+### AI decides:
+
+**What should happen?**
+
+Examples:
+
+* what the story should say
+* what information matters
+* where emphasis is needed
+* whether a moment deserves a kinetic caption
+* what visual would communicate the idea
+* which avatar pose makes sense
+* what the viewer should focus on
+* whether a composition feels semantically appropriate
+
+### Deterministic systems decide:
+
+**How should it physically happen?**
+
+Examples:
+
+* exact coordinates
+* bounding boxes
+* text wrapping
+* collision detection
+* safe areas
+* image scaling
+* animation interpolation
+* frame rendering
+* FFmpeg operations
+
+The AI should not calculate pixel coordinates.
+
+The deterministic systems should not try to understand narrative meaning.
+
+---
+
+# 3. Duration System
+
+Duration is a first-class production parameter.
+
+Example:
+
+```python
+TARGET_DURATION = 120
+MAX_DURATION = 120
+MIN_DURATION = 90
+```
+
+The user should not normally need to write:
+
+> "Create a 2-minute video."
+
+The system configuration already knows the intended duration.
+
+The Director receives the duration constraints and creates a script/scene structure that fits them.
+
+### Example
+
+```text
+TARGET_DURATION = 120 sec
+MAX_DURATION = 120 sec
+```
+
+Director aims for approximately 120 seconds while never intentionally exceeding 120 seconds.
+
+Later:
+
+```text
+TARGET_DURATION = 300 sec
+MAX_DURATION = 300 sec
+```
+
+The same production architecture can generate approximately five minutes.
+
+### Important distinction
+
+`TARGET_DURATION` is what we aim for.
+
+`MAX_DURATION` is the hard ceiling.
+
+The final renderer should still validate actual output duration.
+
+Therefore:
+
+```text
+Director target
+        ↓
+Narration duration estimate
+        ↓
+Beat timeline
+        ↓
+Voice generation
+        ↓
+Actual audio duration
+        ↓
+Scene timeline validation
+        ↓
+Final video duration validation
+```
+
+The system should never blindly trust an LLM's claim that a script is "two minutes long."
+
+---
+
+# 4. Application Structure
+
+```text
+shorts/
+│
+├── app/
+│   └── orchestrator.py
+│
+├── core/
+│   ├── config.py
+│   └── models/
+│
+├── agents/
+│   ├── researcher.py
+│   ├── architect.py
+│   ├── script_refiner.py
+│   ├── director.py
+│   └── composition_reviewer.py
+│
+├── assets/
+│   ├── asset_manager.py
+│   ├── asset_analyzer.py
+│   ├── asset_geometry.py
+│   └── avatar_pose_system.py
+│
+├── composition/
+│   ├── layout_engine.py
+│   ├── composition_engine.py
+│   ├── composition_rules.py
+│   ├── composition_policy.py
+│   └── visual_modes.py
+│
+├── text/
+│   ├── typography_engine.py
+│   └── caption_engine.py
+│
+├── rendering/
+│   └── scene_renderer.py
+│
+├── engines/
+│   ├── voice/
+│   │   ├── f5_tts_engine.py
+│   │   └── kokoro_fallback.py
+│   │
+│   ├── visual/
+│   │   ├── comfyui_client.py
+│   │   ├── workflows.py
+│   │   ├── image_generator.py
+│   │   └── lora_registry.py
+│   │
+│   ├── motion/
+│   │   └── motion_engine.py
+│   │
+│   └── video/
+│       └── video_engine.py
+│
+├── tests/
+│   ├── assets/
+│   ├── composition/
+│   ├── text/
+│   ├── rendering/
+│   ├── engines/
+│   └── integration/
+│
+├── avatars/
+│
+└── docs/
+```
+
+This is the **planned architecture**, not a command to blindly move everything immediately.
+
+---
+
+# 5. Core Models
+
+The model layer defines the language spoken between the different subsystems.
+
+Likely future models include:
+
+### Short
+
+The overall production request.
+
+Contains:
+
+* topic
+* target duration
+* maximum duration
+* style/profile
+* audience
+* scenes
+* metadata
+
+### Scene
+
+A major visual/narrative section.
+
+Contains:
+
+* scene ID
+* duration
+* beats
+* visual context
+* scene mode
+* assets
+* transitions
+
+### Beat
+
+The fundamental visual timing unit.
+
+Contains:
+
+* start time
+* end time
+* narration range
+* visual intent
+* avatar state
+* caption state
+* composition intent
+* transition
+* emphasis level
+
+A Beat is **not an MP4**.
+
+It is a description of what should happen during a section of the timeline.
+
+---
+
+# 6. Agent Architecture
+
+## Researcher
+
+Purpose:
+
+Research the topic and produce reliable material for the script.
+
+Responsibilities:
+
+* search
+* gather sources
+* extract useful facts
+* identify claims
+* provide context
+
+Does not:
+
+* design scenes
+* choose coordinates
+* render anything
+
+---
+
+## Architect
+
+Purpose:
+
+Turn research/topic information into a coherent short-form narrative.
+
+Responsibilities:
+
+* narrative structure
+* hook
+* progression
+* explanation
+* conclusion
+* rough scene/beat structure
+* duration awareness
+
+The Architect should know the production target:
+
+```text
+TARGET_DURATION
+MAX_DURATION
+```
+
+It should therefore generate enough narration to fit the requested duration.
+
+It should not be responsible for:
+
+* pixel layout
+* rendering
+* exact typography
+* image coordinates
+
+---
+
+## Script Refiner
+
+Evolution of Studio's Proofreader concept.
+
+Purpose:
+
+Take the Architect's content and make it suitable for actual spoken delivery.
+
+Responsibilities:
+
+* grammar
+* clarity
+* conversational flow
+* spoken rhythm
+* brevity
+* audience adaptation
+* prosody
+* preserve narrative structure
+* ensure the script still fits duration constraints
+
+It acts as a second opinion to the Architect without requiring the Architect to solve everything perfectly.
+
+---
+
+# 7. Director
+
+The Director is the primary visual decision-maker.
+
+Input:
+
+```text
+refined narration
++
+scene structure
++
+available assets
++
+avatar capabilities
++
+visual modes
++
+duration constraints
+```
+
+Output:
+
+```text
+scene + beat plan
+```
+
+The Director decides:
+
+* what should be shown
+* which visual mode to use
+* when an avatar appears
+* which avatar pose to use
+* what visual assets are needed
+* what captions should say
+* which captions are normal
+* which captions deserve kinetic treatment
+* where semantic emphasis should occur
+* what visual elements should overlap
+* what should remain visually simple
+* transitions
+* emphasis hierarchy
+
+The Director does **not** decide exact pixels.
+
+---
+
+# 8. Kinetic Caption System
+
+Most captions should remain normal.
+
+For example:
+
+```text
+bottom-centered
+small/moderate typography
+restrained animation
+```
+
+Kinetic captions are reserved for meaningful moments.
+
+Examples:
+
+* major hook
+* reveal
+* punchline
+* statistic
+* dramatic drop
+* key concept
+* conclusion
+* major emotional emphasis
+
+Example:
+
+```text
+Beat 01:
+"My name is"
+mode = normal
+anchor = bottom
+
+Beat 02:
+"R S Gokul Krishnan"
+mode = hero
+anchor = center
+
+Beat 03:
+"and I'm here to deliver a"
+mode = normal
+anchor = bottom
+
+Beat 04:
+"VERDICT!"
+mode = hero
+anchor = center
+```
+
+The important principle is:
+
+> **Not everything gets kinetic treatment.**
+
+Normal text establishes visual calm.
+
+Kinetic text creates contrast.
+
+This creates a visual rhythm:
+
+```text
+normal
+normal
+normal
+    HERO
+normal
+normal
+    HERO
+normal
+```
+
+rather than making every sentence scream for attention.
+
+---
+
+# 9. Caption Architecture
+
+Captions are treated as timed text objects.
+
+Modes may include:
+
+```text
+normal
+keyword
+hero
+overlay
+diagonal
+vertical
+impact
+```
+
+A caption may change:
+
+* position
+* size
+* weight
+* emphasis
+* color
+* anchor
+* animation
+* z-index
+* relationship with visual/avatar
+
+A caption may therefore temporarily behave like an attention element.
+
+However, independent `AttentionText` remains available for things that are **not narration captions**, such as:
+
+* diagram labels
+* chart annotations
+* statistics
+* callouts
+* arrows
+* explanatory labels
+
+Thus:
+
+```text
+TEXT
+├── Caption
+│   ├── Normal
+│   ├── Keyword
+│   └── Kinetic
+│
+└── AttentionText
+    ├── Callout
+    ├── Statistic
+    ├── Label
+    └── Annotation
+```
+
+---
+
+# 10. Composition System
+
+The Director expresses semantic intent.
+
+Example:
+
+```text
+caption:
+    mode = hero
+    anchor = center
+
+avatar:
+    position = lower_right
+
+visual:
+    role = supporting
+```
+
+The composition system converts that into actual geometry.
+
+## LayoutEngine
+
+Responsible for:
+
+* anchors
+* rectangles
+* scaling
+* placement
+* geometry
+* safe areas
+* collision detection
+
+## CompositionEngine
+
+Responsible for:
+
+* evaluating relationships
+* checking constraints
+* validating composition
+* resolving deterministic layout problems
+
+## Composition Rules
+
+Examples:
+
+```text
+avoid
+allow_overlap
+minimum_spacing
+safe_area
+```
+
+## Composition Policy
+
+Defines semantic priorities for modes:
+
+```text
+CORNER
+CENTER
+FULL
+```
+
+---
+
+# 11. Composition Reviewer
+
+This is an optional AI critic.
+
+It is **not another equal Director**.
+
+Hierarchy:
+
+```text
+Director
+   ↓
+Scene Plan
+   ↓
+Deterministic Preflight
+   ↓
+optional Composition Review
+   ↓
+Director final decision
+```
+
+The reviewer is only invoked when there is a meaningful semantic concern.
+
+For example:
+
+```text
+Composition:
+technically valid
+
+but:
+
+hero caption obscures
+primary subject of image
+```
+
+The reviewer may suggest:
+
+```text
+Move hero caption to lower-center.
+```
+
+It should speak semantically:
+
+```text
+lower-center
+hero
+keyword
+overlay
+```
+
+not:
+
+```text
+x=217
+y=1482
+width=721
+```
+
+The LayoutEngine remains responsible for coordinates.
+
+### Director has final authority.
+
+The Director can accept or reject the reviewer.
+
+This can be recorded as a "Director's Cut" decision:
+
+```text
+reviewer:
+    recommendation = lower_center
+
+director:
+    decision = rejected
+
+reason:
+    intentional dramatic overlap
+```
+
+This provides explainability without allowing multiple AI agents to endlessly argue.
+
+---
+
+# 12. Conditional AI Review
+
+The Composition Reviewer should NOT run on every scene.
+
+Instead:
+
+```text
+Director
+    ↓
+Composition Preflight
+    ↓
+    ├── clean
+    │     ↓
+    │   render
+    │
+    └── questionable
+          ↓
+      Composition Reviewer
+          ↓
+        suggestion
+          ↓
+        Director
+          ↓
+        render
+```
+
+This preserves compute.
+
+Most scenes should never require the extra LLM call.
+
+---
+
+# 13. Asset System
+
+## AssetManager
+
+Single source of truth for assets.
+
+Handles:
+
+* discovery
+* resolution
+* asset metadata
+* avatar discovery
+* pose discovery
+* visual asset discovery
+
+## AssetAnalyzer
+
+Determines properties such as:
+
+* dimensions
+* transparency
+* alpha bounds
+* visible content
+
+## AssetGeometry
+
+Converts actual image content into usable geometry.
+
+Important distinction:
+
+```text
+canvas size
+≠
+visible content bounds
+≠
+desired display size
+```
+
+This prevents padded transparent avatar PNGs from breaking composition calculations.
+
+## AvatarPoseSystem
+
+Semantic layer over AssetManager.
+
+Example:
+
+```text
+scientist_male_2
+    ├── default
+    └── head_sideways
+```
+
+The Director requests a semantic pose.
+
+The system resolves the actual asset.
+
+---
+
+# 14. Visual Generation Engines
+
+Shorts gets its own ComfyUI subsystem.
+
+It should eventually separate:
+
+### ComfyUI Client
+
+Communication with ComfyUI.
+
+### Workflow Builder
+
+Builds workflows.
+
+### LoRA Registry
+
+Discovers and validates LoRAs.
+
+### Image Generator
+
+High-level generation interface.
+
+This prevents one giant `comfyui_api.py` from becoming another Studio-style super-file.
+
+Generated visuals are **not restricted to the avatar art style**.
+
+They may be:
+
+* 2D
+* 2.5D
+* 3D
+* photorealistic
+* cinematic
+* illustrative
+* stylized
+
+The avatar remains visually consistent with its own style, while supporting visuals can use whatever style best communicates the idea.
+
+---
+
+# 15. Voice System
+
+Primary:
+
+```text
+F5-TTS
+```
+
+Fallback:
+
+```text
+Kokoro
+```
+
+Flow:
+
+```text
+Voice Request
+      ↓
+   F5-TTS
+      │
+ ┌────┴────┐
+ │         │
+success   failure
+ │         │
+ ▼         ▼
+F5 audio  Kokoro
+             │
+             ▼
+          continue
+```
+
+A fallback should be recorded in metadata.
+
+Example:
+
+```text
+voice_engine = "kokoro_fallback"
+```
+
+The system should not pretend the fallback voice is identical to the requested F5-TTS voice.
+
+---
+
+# 16. Motion System
+
+The MotionEngine owns:
+
+* zoom
+* pan
+* rotation
+* easing
+* shake
+* transitions
+* camera movement
+
+It operates on timeline instructions.
+
+The Director says:
+
+```text
+slow_zoom_in
+```
+
+The MotionEngine calculates:
+
+```text
+frames
+positions
+scale
+interpolation
+```
+
+---
+
+# 17. Scene Renderer
+
+The SceneRenderer is the deterministic executor.
+
+Input:
+
+```text
+scene
++
+resolved assets
++
+layout
++
+caption timeline
++
+motion
++
+avatar states
+```
+
+Output:
+
+```text
+scene_01.mp4
+```
+
+A Scene should be rendered as one timeline rather than generating a tiny MP4 for every beat.
+
+---
+
+# 18. Video Engine
+
+Responsible for:
+
+* FFmpeg
+* audio/video muxing
+* scene concatenation
+* encoding
+* subtitles where appropriate
+* final output
+* duration validation
+
+It should also verify:
+
+```text
+actual_duration <= MAX_DURATION
+```
+
+If the final result exceeds the hard limit, the pipeline should fail safely or enter a correction path rather than silently producing an invalid result.
+
+---
+
+# 19. End-to-End Workflow
+
+The complete system becomes:
+
+```text
+                    OPENWEBUI
+                        │
+                        ▼
+                     PROMPT
+                        │
+                        ▼
+                  ORCHESTRATOR
+                        │
+                        ▼
+                    RESEARCHER
+                        │
+                        ▼
+                    ARCHITECT
+                        │
+                        │
+                narrative + structure
+                        │
+                        ▼
+                 SCRIPT REFINER
+                        │
+                        │
+                 polished narration
+                        │
+                        ▼
+                     DIRECTOR
+                        │
+          ┌─────────────┼─────────────┐
+          │             │             │
+       Scenes         Beats       Emphasis
+          │             │             │
+          └─────────────┼─────────────┘
+                        │
+                        ▼
+               ASSET RESOLUTION
+                        │
+                        ▼
+             COMPOSITION PREFLIGHT
+                        │
+                ┌───────┴────────┐
+                │                │
+              clean          questionable
+                │                │
+                │                ▼
+                │       COMPOSITION REVIEWER
+                │                │
+                │                ▼
+                │             DIRECTOR
+                │                │
+                └───────┬────────┘
+                        │
+                        ▼
+                VOICE GENERATION
+                  F5-TTS
+                    │
+               failure?
+                │       │
+               no      yes
+                │       │
+                │    Kokoro
+                │       │
+                └───┬───┘
+                    │
+                    ▼
+              CAPTION TIMELINE
+                    │
+                    ▼
+              VISUAL GENERATION
+                    │
+                    ▼
+                 MOTION
+                    │
+                    ▼
+              SCENE RENDERER
+                    │
+                    ▼
+              SCENE VIDEOS
+                    │
+                    ▼
+               VIDEO ENGINE
+                    │
+                    ▼
+              FINAL DURATION CHECK
+                    │
+                    ▼
+                FINAL VIDEO
+```
+
+---
+
+# 20. Duration-Aware Production
+
+The Director receives:
+
+```text
+TARGET_DURATION = 120
+MAX_DURATION = 120
+```
+
+It should reason about narration length before the expensive media-generation stage.
+
+The eventual pipeline should also use actual generated audio duration as the authoritative timing source.
+
+Therefore:
+
+```text
+LLM estimated duration
+        ↓
+planning estimate
+
+actual TTS duration
+        ↓
+production truth
+```
+
+This distinction prevents the common problem where an LLM says:
+
+> "This script should be approximately two minutes."
+
+and the generated voice ends up being 2:27.
+
+---
+
+# 21. Adjustable Production Profiles
+
+The duration system should eventually support profiles.
+
+Example:
+
+```text
+SHORTS_DEFAULT
+
+target_duration = 120
+max_duration = 120
+aspect_ratio = 9:16
+width = 1080
+height = 1920
+fps = 30
+```
+
+Future:
+
+```text
+EXTENDED
+
+target_duration = 300
+max_duration = 300
+aspect_ratio = 9:16
+```
+
+Or another future profile:
+
+```text
+LONG_FORM
+
+target_duration = 600
+max_duration = 600
+aspect_ratio = 16:9
+```
+
+The production architecture should not hard-code "120 seconds" throughout the codebase.
+
+Only the profile/configuration should know the target.
+
+---
+
+# 22. Output Isolation
+
+Studio and Shorts share the platform output root but use independent namespaces.
+
+Example:
+
+```text
+Outputs/
+├── Studio/
+│   ├── ...
+│
+└── Shorts/
+    ├── ...
+```
+
+Temporary files must also be application-specific.
+
+Shorts must never clean or overwrite Studio's files.
+
+---
+
+# 23. Development Order
+
+We should build Shorts dependency-first rather than starting with the AI agents.
+
+### Phase 1 — Filesystem and package boundaries
+
+Clean the current Shorts directory.
+
+Move existing deterministic files into responsibility-based folders.
+
+Repair imports and tests.
+
+Do not change behavior unnecessarily.
+
+---
+
+### Phase 2 — Core models
+
+Build:
+
+* Short
+* Scene
+* Beat
+* Caption
+* VisualIntent
+* AvatarState
+* CompositionIntent
+* timeline models
+* duration configuration
+
+This becomes the contract everything else follows.
+
+---
+
+### Phase 3 — Caption timeline
+
+Build:
+
+* normal captions
+* keyword captions
+* kinetic captions
+* caption timing
+* typography integration
+
+This is one of the defining features of Shorts.
+
+---
+
+### Phase 4 — Voice
+
+Build:
+
+* F5-TTS interface
+* Kokoro fallback
+* duration extraction
+* voice metadata
+
+---
+
+### Phase 5 — Visual generation
+
+Build the independent Shorts ComfyUI layer.
+
+---
+
+### Phase 6 — Motion and rendering
+
+Build:
+
+* timeline rendering
+* motion
+* scene rendering
+* audio integration
+* video encoding
+
+---
+
+### Phase 7 — AI agents
+
+Implement:
+
+```text
+Researcher
+Architect
+Script Refiner
+Director
+Composition Reviewer
+```
+
+only after the deterministic system has a stable contract.
+
+---
+
+### Phase 8 — Orchestrator
+
+Finally connect everything.
+
+The Orchestrator should remain thin.
+
+It coordinates.
+
+It should not become another giant "do everything" file.
+
+---
+
+# 24. Guiding Principle
+
+The architecture should always answer:
+
+### AI:
+
+> "What would make this better?"
+
+### Director:
+
+> "What should happen?"
+
+### Composition system:
+
+> "Can this arrangement work?"
+
+### Layout engine:
+
+> "Where exactly does it go?"
+
+### Renderer:
+
+> "How do I draw it?"
+
+### Video engine:
+
+> "How do I turn all of this into the final video?"
+
+That separation is the foundation of Kestrel Shorts.

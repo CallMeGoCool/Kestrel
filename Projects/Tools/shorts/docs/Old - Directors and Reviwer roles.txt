@@ -1,0 +1,641 @@
+Okay, now I have a much clearer picture of what we were building toward with Kestrel Shorts. And honestly, the important distinction is that **these aren't three independent AI agents that simply generate content and pass it along. They're a collaborative creative system with a review gate, shared context, and clear authority over the final output.**
+
+I want to organize your explanation into a working model so we can discuss the design without prematurely locking ourselves into implementation details.
+
+# 1. The overall architecture
+
+The pipeline we've been discussing looks like this:
+
+```text
+ORCHESTRATOR
+     │
+     ▼
+RESEARCHER
+     │
+     ▼
+ARCHITECT
+     │
+     ▼
+SCRIPT REFINER
+     │
+     ▼
+┌─────────────────────────────────────────────┐
+│            DIRECTOR WORKFLOW                │
+│                                             │
+│  Story Director ◄──────► Visual Director    │
+│        │                       │            │
+│        └──────────┬────────────┘            │
+│                   ▼                         │
+│               REVIEWER                      │
+│                   │                         │
+│       ┌───────────┼───────────┐             │
+│       ▼           ▼           ▼             │
+│    CLEARED    SUGGESTIONS   GRAVE ERROR     │
+│       │           │           │             │
+│       │           │           └── Restart   │
+│       │           │               drafts    │
+│       │           ▼                         │
+│       │     Directors decide                │
+│       │     which suggestions               │
+│       │     to incorporate                  │
+│       │           │                         │
+│       └───────────┴─────────────┐            │
+│                                 ▼            │
+│                      DIRECTOR DELIBERATION   │
+│                                 │            │
+│                                 ▼            │
+│                        FINAL DIRECTOR        │
+│                           VERSIONS           │
+│                                 │            │
+│                                 ▼            │
+│                       FINAL REVIEWER GATE    │
+│                                 │            │
+│                    ┌────────────┴─────────┐  │
+│                    ▼                      ▼  │
+│                 CLEARED               GRAVE   │
+│                    │                  ERROR  │
+│                    ▼                      │
+│               PRODUCTION                 ▼   │
+│                                    Rework and │
+│                                    re-review  │
+└─────────────────────────────────────────────┘
+```
+
+One important nuance: the reviewer is not the creative director. It checks the work, identifies problems, and offers suggestions, but the directors retain creative control over how to implement non-blocking feedback.
+
+Let's break down the three roles.
+
+---
+
+# 2. Story Director — the narrative architect
+
+The Story Director takes the Script Refiner's output and the accumulated context, then turns the proposed story into a properly structured, character-aware narration script.
+
+It should do considerably more than rewrite paragraphs.
+
+## A. Decide how the story should be told
+
+The Story Director determines:
+
+* The number of characters required.
+* Which characters participate in the story.
+* Which character narrates each section or beat.
+* Whether characters speak to one another or address the audience.
+* The personalities and relationships reflected in their dialogue.
+* The emotional progression of the story.
+* The order in which the beats unfold.
+* The narration style, delivery, and prosody appropriate to each line.
+
+It must take into account the selected channel, world, character definitions, research findings, original user prompt, and Script Refiner's output.
+
+For example, a history video could use a knowledgeable older narrator to introduce a mystery, another character to challenge an assumption, and a final exchange to explain what the historical evidence actually supports.
+
+But the character personalities should shape *how* information is delivered, not give characters permission to invent historical facts.
+
+## B. Use character profiles intelligently
+
+Your proposed character structure gives the Story Director the information it needs:
+
+```text
+Channel
+ ├── Worlds
+ └── Available Characters
+      └── Character
+           ├── Personality
+           ├── Behaviour
+           ├── Biases
+           ├── Relationships
+           ├── Voice Profile
+           │    └── Voice Configuration
+           └── Main Avatar
+                └── Avatar Configuration
+                     ├── Canonical Image
+                     └── Pose / Variant Assets
+```
+
+The Story Director should use the character's personality, behaviour, biases, and relationships when constructing dialogue.
+
+The Voice Profile should inform how the line is delivered, including its emotional quality and intended prosody.
+
+For example:
+
+**Beat 1**
+
+* Old Man: Introduces a historical mystery with curiosity.
+* Old Woman: Responds skeptically and challenges his assumption.
+* Old Man: Clarifies what is known and what remains uncertain.
+
+The point isn't to force every character into every scene. The Story Director should decide whether additional characters improve the storytelling or merely add unnecessary dialogue.
+
+## C. Determine narration and prosody
+
+Each spoken line should have a clear delivery intention.
+
+A conceptual narration entry could look like this:
+
+```json
+{
+  "beat_id": "beat_01",
+  "character_id": "old_man",
+  "narration": "But who actually organized the work?",
+  "delivery": {
+    "emotion": "curious",
+    "intensity": "moderate",
+    "pace": "measured",
+    "prosody_intent": "build curiosity before revealing the central question"
+  },
+  "reasoning": {
+    "narrative_purpose": "Introduce the central mystery.",
+    "beat_placement": "Establish the question before presenting the evidence."
+  }
+}
+```
+
+This is an illustrative structure, not a finalized schema.
+
+One technical distinction matters here: **the Story Director should specify the intended delivery, while the voice-generation layer should translate that intention into the controls supported by the selected TTS engine.**
+
+For F5-TTS, we shouldn't assume that arbitrary labels such as `curious` or `moderate` are direct, universally supported controls. We'll need to determine the exact inference interface and conditioning capabilities used by Kestrel's voice-generation component.
+
+That separation lets the Story Director think creatively without tying its output to one specific TTS implementation.
+
+## D. Explain why each narration belongs there
+
+This is a particularly important part of your design.
+
+The Story Director should provide brief reasoning for each narration and beat, explaining:
+
+* Why the line is spoken at that point.
+* What purpose it serves.
+* Why that character delivers it.
+* How the beat connects to the preceding and following beats.
+* What emotional or informational transition it creates.
+
+That reasoning is not simply documentation. It becomes useful input for the Visual Director and Reviewer.
+
+If the Visual Director understands *why* a line is spoken, it can make a better decision about what the audience should see while hearing it.
+
+---
+
+# 3. Visual Director — the visual storyteller
+
+The Visual Director receives the narration script, character information, beat structure, and narrative reasoning.
+
+Its responsibility is to determine how the story should appear on screen.
+
+It should not merely attach an image to every line. It should design the visual presentation around the narration's purpose.
+
+## A. Decide how the scene should be presented
+
+For each beat or visual scene, the Visual Director determines such things as:
+
+* The presentation mode.
+* Which characters or avatars should appear.
+* Their poses and visual variants.
+* Whether an avatar should be central, secondary, or absent.
+* The background and environment.
+* Which image assets should be used.
+* Whether a new image is needed.
+* How the narration and visual elements should be composed on screen.
+* Whether subtitles, kinetic text, attention text, or explanatory text are appropriate.
+* How the visual scene connects to the next scene.
+
+You mentioned several presentation modes, including an avatar-central mode and an avatar-side mode. I don't want to invent the names or exact definitions of the other modes before we've checked the existing project files.
+
+We can recover those from the current visual configuration, schemas, or deterministic rendering components when we reach that part of the implementation.
+
+## B. Make decisions based on narrative intent
+
+Suppose the Story Director produces this exchange:
+
+**Beat 3 — The central question**
+
+* Old Man: "But how did they coordinate such an enormous undertaking?"
+* Old Woman: "The evidence gives us some clues, but not every answer."
+
+The Story Director's reasoning might explain that the first line introduces the logistical puzzle, while the second acknowledges the uncertainty in the evidence.
+
+The Visual Director can then reason about what the audience needs to see.
+
+For example:
+
+* During the question, it could use a character-led composition.
+* During the response, it could transition to a reconstruction of the worksite.
+* It could introduce explanatory text highlighting the evidence.
+* It could use a restrained visual treatment for the uncertain parts rather than presenting speculation as fact.
+
+Those are creative options, not mandatory rules.
+
+The key is that **the Visual Director can interpret the narration and its reasoning, rather than being limited to following a fixed mapping from dialogue to visuals.**
+
+## C. Understand the character and avatar relationship
+
+The Story Director might specify:
+
+```text
+Old Man: speaks with curiosity.
+Old Woman: responds skeptically.
+```
+
+The Visual Director decides how that exchange should appear visually.
+
+It can consult the character's personality and relationships, voice profile, avatar configuration, canonical identity reference, and available pose assets.
+
+That allows it to choose a suitable pose or composition while maintaining the character's visual identity.
+
+The canonical image serves as an identity reference; pose and variant assets provide scene-specific visual options. These should not be treated as interchangeable assets without considering identity consistency.
+
+## D. Make image-generation decisions
+
+You've also identified an important responsibility: the Visual Director prepares prompts for the ComfyUI image-generation component.
+
+That means it needs to decide:
+
+1. Whether existing assets are sufficient.
+2. Whether a new image is needed.
+3. What the image should depict.
+4. Which character and environment references should be supplied.
+5. Whether image-to-image generation is appropriate for consistency.
+6. What composition and visual constraints the generated image must satisfy.
+
+The Visual Director should define the intended image and its constraints. The ComfyUI component should execute the image-generation workflow.
+
+Keeping those responsibilities separate will make the system easier to change and test.
+
+---
+
+# 4. The two directors must be able to collaborate
+
+This is arguably the most important part of your description.
+
+The Story Director and Visual Director should not behave like isolated stages in a one-way pipeline.
+
+They should be able to exchange feedback and revise their work before declaring it final.
+
+Consider this scenario.
+
+### Step 1: The Story Director proposes a beat
+
+The Story Director writes a long, information-dense narration explaining the organization of a historical worksite.
+
+Its reasoning says the beat must communicate several related ideas before the story moves forward.
+
+### Step 2: The Visual Director evaluates the narration
+
+The Visual Director determines that the proposed narration would be difficult to present effectively in the current visual composition.
+
+It could return feedback such as:
+
+> This beat contains several distinct informational ideas. A character-centred presentation may not leave enough room for the supporting material. Consider splitting the narration or using a more explanatory composition.
+
+It should explain the problem and propose possible solutions rather than simply rejecting the narration.
+
+### Step 3: The Story Director evaluates the feedback
+
+The Story Director can then:
+
+* Accept the recommendation and revise the narration.
+* Split the beat into smaller beats.
+* Change the information order.
+* Retain the narration and explain why its current structure is necessary.
+* Ask for a different visual approach.
+
+The Story Director retains authority over the narrative.
+
+### Step 4: The Visual Director revises its plan
+
+If the narration changes, the Visual Director should reassess the relevant visual decisions.
+
+If the Story Director retains its narration, the Visual Director should work out whether a different composition can accommodate it.
+
+### Step 5: They agree on the result
+
+They continue until both directors consider the narration and visual plan compatible and ready for review.
+
+We should eventually define a bounded deliberation process so the two agents don't loop indefinitely. For example, each feedback exchange could identify the specific beat, the issue, the proposed change, and the decision made.
+
+**The goal is not to make the directors agree on everything. It is to make them resolve conflicts that materially affect the final video.**
+
+---
+
+# 5. Reviewer — the quality gate and continuity guardian
+
+The Reviewer has a different role from either director.
+
+It examines the work produced by both directors against the accumulated project context.
+
+That includes:
+
+* The original user prompt.
+* Research findings and their limitations.
+* The Script Refiner's output.
+* Character definitions and relationships.
+* The Story Director's narration and reasoning.
+* The Visual Director's scene plans, assets, and image-generation instructions.
+* Feedback exchanged between the directors.
+* Relevant previous revisions.
+
+It checks that the output remains grounded, coherent, internally consistent, and suitable for production.
+
+The Reviewer can identify issues and make suggestions, but it should not take over creative decisions that belong to the directors.
+
+## A. First review: three possible verdicts
+
+After the initial drafts have been prepared, the Reviewer can return one of three verdicts.
+
+| Verdict                      | Meaning                                                                              | Workflow effect                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| **Cleared**                  | The drafts have no identified material issue requiring revision.                     | The directors may proceed to detailed development and finalization.                    |
+| **Cleared with Suggestions** | The drafts are acceptable, but there are worthwhile non-blocking improvements.       | Suggestions go to the directors, who decide which to accept, modify, or reject.        |
+| **Grave Error**              | A material problem makes the drafts unsuitable to continue from their current state. | The current drafts are invalidated, and the workflow restarts from the Story Director. |
+
+### Cleared
+
+Suppose the narration is coherent, the visuals support the story, the claims are appropriately qualified, and the characters behave consistently.
+
+The Reviewer clears the drafts.
+
+The directors can proceed to their detailed scripts and visual plans.
+
+### Cleared with Suggestions
+
+Suppose the story works, but the Reviewer notices that two consecutive scenes use nearly identical compositions.
+
+Or perhaps a visual could communicate a complicated concept more clearly.
+
+The Reviewer records the suggestion and explains its rationale.
+
+The directors then decide whether to incorporate it.
+
+The important distinction is that **a suggestion is not a command**. The Reviewer does not have final creative authority.
+
+### Grave Error
+
+Suppose the narration invents a major historical event, directly contradicts the supplied research, or ignores a critical requirement in the original prompt.
+
+Alternatively, the Story Director might propose a scene whose visual plan depicts something materially different from the narration.
+
+If the problem is sufficiently serious that the existing draft should not be developed further, the Reviewer raises a Grave Error.
+
+The current draft cycle is invalidated, and the process returns to the Story Director.
+
+The directors must create a new draft rather than merely treating the invalid draft as approved.
+
+One implementation detail we'll need to settle is what gets purged. I would distinguish between **invalidating the current draft artifacts** and **deleting all prior records**. The former fits your workflow; the latter would destroy useful diagnostic history. We can preserve the failed draft and review report for traceability while ensuring neither can enter production.
+
+---
+
+# 6. The Reviewer also mediates between the directors
+
+Your ancient-temple example illustrates a second responsibility beyond factual checking.
+
+Imagine the Visual Director proposes two images:
+
+* Image A: a frontal view of an ancient temple.
+* Image B: a side view of what is supposed to be the same temple.
+
+The Reviewer notices that the temple's appearance may differ between the two images, creating a continuity problem.
+
+It might suggest:
+
+> These scenes appear to depict the same location. Consider using image-to-image generation with the first image as a reference for the second, unless the narrative requires a different temple.
+
+That is a suggestion, not an automatic instruction to regenerate the image.
+
+The Visual Director can evaluate it and decide:
+
+* To use image-to-image generation.
+* To use the existing image because the scenes depict different locations.
+* To revise the prompt to explain the architectural differences.
+* To reject the suggestion with a reason.
+
+The Story Director might also need to become involved if the continuity problem originates in the narration—for example, if the story unintentionally implies that two different locations are the same place.
+
+This means the Reviewer should be able to distinguish between:
+
+1. A narrative problem.
+2. A visual-planning problem.
+3. A mismatch between narrative and visuals.
+4. A continuity problem across scenes.
+5. A factual or contextual problem.
+
+That classification helps direct the feedback to the right agent.
+
+---
+
+# 7. After the initial review: the directors create the final versions
+
+This phase differs from the first draft cycle.
+
+The initial drafts are approximately 90% complete in the sense that they should already establish the story, characters, beats, and intended visuals.
+
+They are substantial working drafts, not empty outlines.
+
+After receiving the initial Reviewer verdict, the directors develop them into detailed production-ready plans.
+
+## Story Director's final version
+
+The Story Director prepares the detailed narration for each character and beat.
+
+It finalizes:
+
+* The spoken lines.
+* Beat and scene ordering.
+* Character assignments.
+* Delivery intentions and prosody.
+* Narrative transitions.
+* Reasoning that explains why each line and beat is structured as it is.
+
+## Visual Director's final version
+
+The Visual Director then builds the detailed visual plan corresponding to that narration.
+
+It finalizes:
+
+* The presentation mode.
+* Avatar and pose choices.
+* Backgrounds and scene imagery.
+* Text and subtitle treatment.
+* Image-generation prompts and references.
+* Continuity between related images and scenes.
+* Any other visual configuration required by downstream production components.
+
+The directors can still send feedback to one another at this stage.
+
+For example, if the Story Director changes a line, the Visual Director must be able to reconsider the visual composition. Likewise, if the Visual Director identifies an important visual limitation, the Story Director can determine whether a narration change would improve the overall result.
+
+Once both directors declare their outputs finalized, the combined candidate goes to the Reviewer again.
+
+---
+
+# 8. Final review: only Cleared or Grave Error
+
+This is an important distinction in your design.
+
+The Reviewer has only two possible outcomes for the final director versions:
+
+* **Cleared**
+* **Grave Error**
+
+There is no *Cleared with Suggestions* verdict at this stage.
+
+Why?
+
+Because the final versions have already gone through the creative deliberation process. The Reviewer is now acting as a final quality and safety gate, not opening another round of optional creative improvements.
+
+### Final Cleared
+
+The Reviewer confirms that the finalized narration and visual plan are coherent, sufficiently supported by the available context, and suitable for production.
+
+Only then can the workflow proceed to image generation, voice generation, video assembly, and the other production steps.
+
+### Final Grave Error
+
+The Reviewer identifies a blocking problem.
+
+For example:
+
+* The final narration introduces a serious factual error.
+* A required section of the original prompt has been lost.
+* The visual plan contradicts the narration.
+* A character is assigned a line or behaviour that violates a critical constraint.
+* A previously corrected problem has reappeared.
+* The final output contains a serious continuity failure.
+
+The candidate cannot enter production.
+
+The directors must correct the problem, and the corrected candidate must go through the final review again.
+
+**A previously cleared candidate must not remain approved after material changes.** The approval needs to apply to the exact versions that were reviewed.
+
+---
+
+# 9. How Reviewer feedback should work
+
+I'd make feedback a structured part of the workflow rather than leaving it as untracked conversational text.
+
+Each finding should contain enough information for the directors to understand and act on it.
+
+For example:
+
+```json
+{
+  "feedback_id": "feedback_014",
+  "source": "reviewer",
+  "target_agent": "visual_director",
+  "target_location": {
+    "beat_id": "beat_04",
+    "scene_id": "scene_02"
+  },
+  "category": "visual_continuity",
+  "severity": "suggestion",
+  "observation": "The two images appear to depict the same temple, but their architectural features differ.",
+  "reasoning": "The difference may be interpreted as an unintended continuity error.",
+  "suggested_action": "Consider using image-to-image generation with the earlier image as a reference.",
+  "status": "pending"
+}
+```
+
+This is an example schema, not a claim about the existing code.
+
+The receiving director should be able to record one of several decisions:
+
+* Accepted.
+* Accepted with modifications.
+* Rejected with reasoning.
+* Superseded because the relevant scene changed.
+* Deferred, if the issue is not relevant to the current revision.
+
+The Reviewer should be able to see the resulting decision when reviewing the next candidate.
+
+This prevents an endless cycle in which the same suggestion is repeatedly raised without anyone recording what happened to it.
+
+## Suggestions must retain their original meaning
+
+The directors should not blindly follow every Reviewer suggestion.
+
+They should assess it against the original prompt, research evidence, their creative goals, and the other director's needs.
+
+However, rejecting a suggestion should not mean ignoring a genuine blocking issue.
+
+For example, a stylistic recommendation about a camera composition may be rejected. A demonstrated contradiction with the original prompt or an unsupported historical claim cannot be made acceptable simply by recording a rejection.
+
+That distinction is essential to preserving creative freedom without weakening quality control.
+
+---
+
+# 10. The complete workflow, with the responsibilities separated
+
+Putting all of this together, I would describe the intended system as follows.
+
+### Phase 1 — Draft creation
+
+1. The Story Director receives the Script Refiner's output and relevant context.
+2. It creates the initial narration draft, characters, beats, and reasoning.
+3. The Visual Director evaluates the draft and creates the initial visual plan.
+4. The directors exchange feedback where necessary.
+5. They produce a coherent draft package.
+
+### Phase 2 — Initial review
+
+6. The Reviewer examines the combined draft against the project context.
+7. It returns **Cleared**, **Cleared with Suggestions**, or **Grave Error**.
+8. If Cleared, the directors proceed.
+9. If Cleared with Suggestions, the directors decide which suggestions to incorporate.
+10. If Grave Error, the current drafts are invalidated and the draft cycle restarts from the Story Director.
+
+### Phase 3 — Finalization
+
+11. The Story Director produces the detailed final narration.
+12. The Visual Director produces the detailed final visual plan.
+13. The directors exchange feedback and revise their work as needed.
+14. Both directors declare their versions finalized.
+
+### Phase 4 — Final review
+
+15. The Reviewer examines the finalized combined candidate.
+16. It returns **Cleared** or **Grave Error**.
+17. If Grave Error, the directors correct the candidate and submit it for final review again.
+18. If Cleared, the exact reviewed candidate is approved for production.
+
+### Phase 5 — Production
+
+19. The production components consume the approved narration and visual plans.
+20. Image generation, voice generation, video assembly, and other downstream work can begin.
+
+The final review should be tied to a specific version of the combined candidate, so the production stage cannot accidentally consume a different or partially modified version.
+
+---
+
+# 11. Three architectural details I'd like us to settle before coding
+
+I think your overall division of responsibility is clear. The remaining questions are mostly about how we make it reliable.
+
+**1. How should the two directors communicate?**
+
+My preference would be to let them exchange structured feedback through shared workflow state, with explicit revision requests and recorded decisions. That is more robust than allowing agents to pass arbitrarily long conversations back and forth without a defined stopping point.
+
+**2. What exactly triggers a Grave Error?**
+
+We should distinguish a serious factual or constraint violation from a normal creative disagreement. The Reviewer should not invalidate a draft merely because it would have made a different artistic choice.
+
+**3. What is the unit of approval?**
+
+My recommendation is to approve the combined narration-and-visual package as a specific version. If either director makes a material change after approval, the package becomes a new candidate and needs to be reviewed again.
+
+These are design recommendations based on the workflow you've described, not recovered decisions from the earlier chat.
+
+---
+
+## My main takeaway
+
+The system you're describing has a deliberate separation of authority:
+
+* **Story Director:** Owns the narrative, character dialogue, beat structure, and narration delivery intentions.
+* **Visual Director:** Owns the visual interpretation, composition, avatar presentation, imagery, and visual-generation instructions.
+* **Reviewer:** Protects factual grounding, continuity, coherence, and compliance with the project context, while offering non-binding suggestions during the initial review.
+* **Production components:** Execute the approved plans rather than independently redesigning the story.
+
+The directors collaborate and retain creative control. The Reviewer safeguards the quality of their work. The final review determines whether the combined result is allowed into production.
+
+That is the working model I would use as the basis for our next discussion. I would **not start implementing the files just yet**; first, we should make sure we've captured your intended behaviour accurately, especially the exact presentation modes and the rules governing the directors' feedback and revision cycles.

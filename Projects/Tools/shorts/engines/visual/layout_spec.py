@@ -49,8 +49,8 @@ CANVAS = Rect(0, 0, config.VIDEO_WIDTH, config.VIDEO_HEIGHT)
 SAFE = {"top": 200, "bottom": 520, "left": 140, "right": 140}
 # Images, posters and graphics may use more of the screen (a button may cover a corner of them).
 MEDIA = {"top": 120, "left": 60, "right": 60}
-SUBTITLE_PREFERRED_HEIGHT = 280     # where regular subtitles like to sit: the lowest strip of the safe area
-SUBTITLE_MIN_HEIGHT = 180           # the least a regular subtitle needs (about two lines)
+SUBTITLE_PREFERRED_HEIGHT = 190     # where regular subtitles like to sit: the lowest strip of the safe area
+SUBTITLE_MIN_HEIGHT = 140           # the least a regular subtitle needs (about two lines)
 GUTTER = 24                         # space between neighbouring items
 MIN_IMAGE_SIDE = 220                # an image smaller than this is too small to recognise
 LINE_HEIGHT = 1.22

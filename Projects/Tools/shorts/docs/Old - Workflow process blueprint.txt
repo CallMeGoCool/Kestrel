@@ -1,0 +1,671 @@
+Yeah — and this is actually the right moment to step back and look at the **whole Shorts architecture**, because we don't want to accidentally build a pile of useful little scripts that later become difficult to connect.
+
+The short version is:
+
+> **Kestrel Shorts will be a sibling system to Kestrel Studio, not a modified Studio.**
+>
+> It will eventually have its own orchestrator, agents, engines, config, asset system, composition system, and video composer. We can reuse *ideas and selected code*, but Shorts should not depend on Studio at runtime.
+
+## The overall picture
+
+Your Studio is essentially:
+
+```text
+USER
+ │
+ ▼
+OpenWebUI
+ │
+ ▼
+Studio Orchestrator
+ │
+ ├── Researcher
+ ├── Architect
+ ├── Proofreader
+ ├── Voice Engine
+ ├── Visualizer
+ ├── ComfyUI
+ ├── Whisper
+ └── Video Stitcher
+        │
+        ▼
+   LONG-FORM VIDEO
+```
+
+Shorts should eventually become:
+
+```text
+USER
+ │
+ ▼
+OpenWebUI
+ │
+ ▼
+SHORTS Orchestrator
+ │
+ ├── Researcher
+ │
+ ├── Shorts Architect
+ │
+ ├── Shorts Proofreader
+ │
+ ├── Voice Engine
+ │
+ ├── Shorts Director
+ │       │
+ │       ├── beat planning
+ │       ├── avatar casting
+ │       ├── pose selection
+ │       ├── typography intent
+ │       ├── visual mode
+ │       └── ComfyUI image/image-to-image
+ │
+ ├── Asset / Geometry System
+ │
+ ├── Composition Engine
+ │       │
+ │       ├── Layout
+ │       ├── Typography
+ │       ├── Avatar
+ │       └── Visuals
+ │
+ ├── Whisper / Timing
+ │
+ └── Shorts Video Composer
+        │
+        ▼
+   9:16 SHORT
+```
+
+And that's deliberately **not** just Studio with `aspect_ratio = 9:16`.
+
+---
+
+# How I want us to build it
+
+I see this as roughly **five layers**.
+
+### Layer 1 — Foundation
+
+We're here right now.
+
+```text
+shorts/
+├── config.py
+├── avatars_config.json
+├── asset_analyzer.py
+├── layout_engine.py
+└── ...
+```
+
+This layer knows things like:
+
+* 1080×1920 canvas
+* grid
+* anchors
+* safe areas
+* asset geometry
+* avatar bounds
+* collision detection
+* fonts
+* output paths
+* hardware
+* FFmpeg
+* ComfyUI endpoint
+
+This should be boring and reliable. 😄
+
+---
+
+# Layer 2 — Visual composition
+
+This is what we're entering next.
+
+```text
+Composition
+├── layout_engine.py
+├── typography_engine.py
+├── avatar_renderer.py
+├── visual_renderer.py
+└── composition_templates.py
+```
+
+This is where Shorts becomes fundamentally different from Studio.
+
+Studio mostly thinks:
+
+> "Generate an image for this scene."
+
+Shorts needs to think:
+
+> "What should occupy the viewer's screen at this exact moment?"
+
+For example:
+
+```text
+0–3 sec
+    HUGE HOOK
+    avatar appears
+
+3–8 sec
+    avatar shifts
+    supporting text appears
+
+8–18 sec
+    keyword emphasis
+    diagram/image
+    avatar pose changes
+
+18–25 sec
+    visual twist
+    typography changes
+
+25–32 sec
+    payoff
+    final composition
+```
+
+That is much more like **directing a vertical visual performance**.
+
+---
+
+# Layer 3 — Intelligence / agents
+
+This is where the duplicated Studio agents become relevant.
+
+Right now Shorts contains copies of:
+
+```text
+agents/
+    architect.py
+    proofreader.py
+    researcher.py
+    visualizer.py
+```
+
+But **we should NOT immediately start editing all of them.**
+
+Instead, we'll study what each Studio agent actually does.
+
+Then we'll decide:
+
+### Reuse directly
+
+If something is completely generic:
+
+```text
+Researcher
+```
+
+and it doesn't care whether the final video is 16:9 or 9:16, we may eventually reuse the implementation.
+
+### Adapt
+
+Something like:
+
+```text
+Architect
+```
+
+will probably need substantial Shorts-specific changes.
+
+Studio's architect thinks in terms of:
+
+```text
+scene 1
+scene 2
+scene 3
+...
+```
+
+Shorts needs something more like:
+
+```text
+hook
+beat
+beat
+twist
+payoff
+```
+
+### Replace
+
+The Studio `Visualizer` is probably the biggest candidate.
+
+Studio's visualizer is oriented around:
+
+```text
+scene → visual prompt → generated visual
+```
+
+Shorts needs:
+
+```text
+beat
+ ↓
+visual intent
+ ↓
+composition
+ ↓
+avatar/text/image
+ ↓
+transition
+```
+
+So eventually we may have:
+
+```text
+shorts/agents/
+    researcher.py
+    architect.py
+    proofreader.py
+    director.py
+```
+
+rather than simply copying Studio's agent structure forever.
+
+---
+
+# Layer 4 — Media generation
+
+This is where your newer systems come in.
+
+Shorts will eventually have:
+
+```text
+voice
+ │
+ ├── Kokoro
+ └── F5-TTS
+```
+
+and:
+
+```text
+visual generation
+ │
+ └── ComfyUI
+       ├── text → image
+       └── image → image
+```
+
+The important part is that Shorts gets its **own interface** to these systems.
+
+For example:
+
+```text
+shorts/engines/
+    voice_engine.py
+    comfyui_api.py
+    image_engine.py
+    whisper_sub.py
+    video_composer.py
+```
+
+Even if the underlying ComfyUI server is the same, Shorts should have its own orchestration logic.
+
+---
+
+# Layer 5 — Final composition
+
+This is probably the biggest difference from Studio.
+
+Studio can do:
+
+```text
+image
++
+audio
++
+subtitles
+=
+video
+```
+
+Shorts needs more like:
+
+```text
+background
++
+avatar
++
+text
++
+generated visual
++
+shapes
++
+emphasis
++
+timing
++
+audio
++
+optional subtitles
+=
+frame
+```
+
+Then:
+
+```text
+frames
++
+audio
++
+timing
+=
+final 9:16 video
+```
+
+So our future `video_composer.py` won't just be a renamed Studio stitcher.
+
+It will be a proper **Shorts compositor**.
+
+---
+
+# Now, the important question: Studio → Shorts
+
+This is where I want to be very careful.
+
+You asked:
+
+> When will we edit the duplicated Studio files?
+
+### Not yet.
+
+We're currently doing:
+
+```text
+Shorts foundation
+        ↓
+composition
+        ↓
+asset system
+        ↓
+then intelligence
+```
+
+Before modifying the copied Studio agents, I want us to understand exactly what they contain.
+
+So the process should be:
+
+```text
+Studio original
+       │
+       │ READ / UNDERSTAND
+       ▼
+Shorts copy
+       │
+       │ ADAPT
+       ▼
+Shorts-specific implementation
+```
+
+**Never:**
+
+```text
+Studio original
+       │
+       └── modify it for Shorts
+```
+
+That protects your working Studio.
+
+---
+
+# What about shared code?
+
+There are actually three levels.
+
+### Level A — Completely independent
+
+Shorts owns:
+
+```text
+shorts/orchestrator.py
+shorts/config.py
+shorts/agents/
+shorts/engines/
+shorts/layout_engine.py
+shorts/typography_engine.py
+```
+
+No Studio import.
+
+That's the safest starting point.
+
+### Level B — Shared external service
+
+Both systems can talk to:
+
+```text
+Ollama
+ComfyUI
+FFmpeg
+Whisper
+```
+
+That's fine.
+
+They are services/tools, not Studio dependencies.
+
+### Level C — Future shared libraries
+
+Later, if we discover:
+
+```text
+Studio X
+Shorts X
+```
+
+are genuinely identical and stable, we could extract a common library:
+
+```text
+Tools/
+    shared/
+        ffmpeg_utils.py
+        comfyui_client.py
+        audio_utils.py
+```
+
+and then:
+
+```text
+studio/
+    ...
+    imports shared
+
+shorts/
+    ...
+    imports shared
+```
+
+But **I would not do this now.**
+
+Premature abstraction is one of those things that looks clever on Monday and makes you question your life choices on Friday. 😂
+
+---
+
+# What I think our final folder should look like
+
+Eventually something along these lines:
+
+```text
+C:\AI_Studio\
+│
+├── Models\
+├── Outputs\
+│
+└── Projects\
+    │
+    └── Tools\
+        │
+        ├── studio\
+        │   ├── agents\
+        │   ├── engines\
+        │   ├── config.py
+        │   └── orchestrator.py
+        │
+        ├── shorts\
+        │   │
+        │   ├── agents\
+        │   │   ├── researcher.py
+        │   │   ├── architect.py
+        │   │   ├── proofreader.py
+        │   │   └── director.py
+        │   │
+        │   ├── engines\
+        │   │   ├── voice_engine.py
+        │   │   ├── comfyui_api.py
+        │   │   ├── image_engine.py
+        │   │   ├── whisper_sub.py
+        │   │   └── video_composer.py
+        │   │
+        │   ├── avatars\
+        │   │
+        │   ├── asset_analyzer.py
+        │   ├── layout_engine.py
+        │   ├── typography_engine.py
+        │   ├── composition_engine.py
+        │   │
+        │   ├── avatars_config.json
+        │   ├── config.py
+        │   └── orchestrator.py
+        │
+        ├── shared\              ← FUTURE, if justified
+        │
+        └── venv\
+```
+
+The exact final structure can change as we learn more.
+
+---
+
+# And here's the really important part
+
+I don't want the **LLM to directly control the renderer**.
+
+Instead:
+
+```text
+LLM
+ │
+ │ "I want this"
+ ▼
+Structured visual plan
+ │
+ ▼
+Shorts Director
+ │
+ ▼
+Composition Engine
+ │
+ ├── Layout Engine
+ ├── Typography Engine
+ ├── Avatar System
+ └── Visual System
+ │
+ ▼
+Pixels
+```
+
+For example, the LLM might produce:
+
+```json
+{
+  "mode": "avatar_text",
+  "avatar": {
+    "id": "scientist_female_1",
+    "anchor": "bottom_right",
+    "size": "large"
+  },
+  "text": {
+    "style": "hero_keyword",
+    "anchor": "upper_left",
+    "content": [
+      {
+        "text": "MONEY",
+        "emphasis": "hero"
+      },
+      {
+        "text": "is life",
+        "emphasis": "supporting"
+      }
+    ]
+  }
+}
+```
+
+The LLM **doesn't say**:
+
+```text
+x=807
+y=1160
+font_size=147
+```
+
+That's our renderer's job.
+
+This separation is what will let us eventually generate hundreds of Shorts without the LLM randomly destroying the composition.
+
+---
+
+# So where are we right now?
+
+We're actually progressing in a very deliberate order:
+
+```text
+                     KESTREL SHORTS
+
+1. Asset system                    ✅
+   └── avatar organization
+
+2. Asset geometry                  ✅
+   └── actual visible bounds
+
+3. Spatial layout                  ✅
+   └── grid + anchors + collision
+
+4. Typography                     ← NEXT
+   └── text hierarchy/layout
+
+5. Composition
+   └── avatar + text + visual
+
+6. Visual modes
+   ├── Corner/Text-heavy
+   └── Center/Narration-heavy
+
+7. Avatar pose system
+   └── beat-based state changes
+
+8. ComfyUI image generation
+   └── text→image + image→image
+
+9. Shorts-specific agents
+   ├── Architect
+   ├── Director
+   └── etc.
+
+10. Voice integration
+    └── Kokoro/F5-TTS
+
+11. Timing / Whisper
+
+12. Shorts compositor
+
+13. Shorts orchestrator
+
+14. OpenWebUI integration
+
+15. Full autonomous Shorts pipeline
+```
+
+And **only around steps 9–13** will we start heavily modifying the duplicated Studio files.
+
+At that point, we'll take each copied file one at a time, compare it with its Studio original, understand what it does, and deliberately turn the Shorts copy into its own implementation.
+
+So yes: **the copied Studio files are our starting material, not our final architecture.**
+
+And I think that's the safest way to get you to a genuinely independent Kestrel Shorts system without accidentally turning your working Studio into a science experiment. 😄
