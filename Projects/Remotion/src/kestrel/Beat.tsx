@@ -4,7 +4,7 @@ import { BackdropView, OverlaysView, ScrimView } from "./Backdrop";
 import { AvatarLayerView, ElementLayerView, ImageLayerView, TextLayerView } from "./Layers";
 import { SubtitleView } from "./Subtitles";
 import type { Scene, SceneAudio, Shot, Theme } from "./types";
-import { clamp01, dbToGain, ramp } from "./util";
+import { clamp01, dbToGain, easingOf, lerp, ramp } from "./util";
 
 const FONT_DIR = "fonts/static/";
 
@@ -26,45 +26,109 @@ const useFonts = (theme: Theme): void => {
   }, [handle, theme]);
 };
 
-/** One shot. It starts `transition_in.frames` early so it can slide, wipe or fade in over the shot before it. */
+/** A repeatable pseudo-random number from 0 to 1 for this frame (glitch jitter; the same every render). */
+const noise = (frame: number, seed: number): number => {
+  const x = Math.sin((frame + 1) * 12.9898 + seed * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * How a shot arrives over the shot before it (the shot starts `frames` early, so the old one is still underneath).
+ * Returns the style of the arriving shot, and how strong a white flash laid over both should be (0 for most).
+ * Unknown names arrive as a plain cut. Every name here is in creative/catalogs/visual_catalog.TRANSITIONS.
+ */
+const arrival = (kind: string, frame: number, frames: number): { style: React.CSSProperties; flash: number } => {
+  const style: React.CSSProperties = {};
+  if (frames <= 0) {
+    return { style, flash: 0 };
+  }
+  const p = ramp(frame, 0, frames);
+  let flash = 0;
+  switch (kind) {
+    case "fade":
+      style.opacity = p;
+      break;
+    case "slide":
+      style.transform = `translateX(${(1 - p) * 100}%)`;
+      break;
+    case "wipe":
+      style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
+      break;
+    case "whip_pan": {
+      const q = ramp(frame, 0, frames, easingOf("snap"));
+      style.transform = `translateX(${(1 - q) * 100}%)`;
+      style.filter = `blur(${(1 - q) * 28}px)`;
+      break;
+    }
+    case "zoom_through":
+      style.opacity = clamp01(p * 1.6);
+      style.transform = `scale(${lerp(1.7, 1, p)})`;
+      break;
+    case "flip":
+      style.transformOrigin = "100% 50%";
+      style.transform = `perspective(1600px) rotateY(${(1 - p) * 90}deg)`;
+      style.opacity = clamp01(p * 2.2);
+      break;
+    case "iris":
+      style.clipPath = `circle(${p * 75}% at 50% 50%)`;
+      break;
+    case "clock_wipe": {
+      const mask = `conic-gradient(from 0deg at 50% 50%, #000 ${p * 360}deg, transparent ${p * 360}deg)`;
+      style.maskImage = mask;
+      style.WebkitMaskImage = mask;
+      break;
+    }
+    case "flash":
+      style.opacity = p < 0.5 ? 0 : 1;
+      flash = 1 - Math.abs(p * 2 - 1);
+      break;
+    case "glitch": {
+      const amount = 1 - p;
+      style.transform = `translateX(${(noise(frame, 1) - 0.5) * 90 * amount}px)`;
+      style.filter = `hue-rotate(${(noise(frame, 2) - 0.5) * 180 * amount}deg) saturate(${1 + amount})`;
+      style.clipPath = `inset(${noise(frame, 4) * 45 * amount}% 0 ${noise(frame, 5) * 25 * amount}% 0)`;
+      style.opacity = p < 0.25 ? (noise(frame, 3) > 0.45 ? 1 : 0) : 1;
+      break;
+    }
+    default:
+      break;
+  }
+  return { style, flash };
+};
+
+/** One shot. It starts `transition_in.frames` early so it can slide, wipe, flip or fade in over the shot before it. */
 const ShotView: React.FC<{ shot: Shot; theme: Theme }> = ({ shot, theme }) => {
   const frame = useCurrentFrame();
   const tin = shot.transition_in.frames;
-  const kind = shot.transition_in.type;
-  const p = tin > 0 ? ramp(frame, 0, tin) : 1;
-  const style: React.CSSProperties = {};
-  if (tin > 0 && kind === "fade") {
-    style.opacity = p;
-  } else if (tin > 0 && kind === "slide") {
-    style.transform = `translateX(${(1 - p) * 100}%)`;
-  } else if (tin > 0 && kind === "wipe") {
-    style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
-  }
+  const { style, flash } = arrival(shot.transition_in.type, frame, tin);
   return (
-    <AbsoluteFill style={style}>
-      <BackdropView backdrop={shot.backdrop} />
-      <Sequence from={tin} layout="none">
-        {shot.layers.map((layer, i) =>
-          layer.type === "image" ? (
-            <Sequence key={i} from={layer.from} durationInFrames={Math.max(1, layer.frames)} layout="none">
-              <ImageLayerView layer={layer} />
-            </Sequence>
-          ) : null,
-        )}
-        {shot.scrim && <ScrimView top={shot.scrim.top} bottom={shot.scrim.bottom} />}
-        {shot.layers.map((layer, i) =>
-          layer.type === "image" ? null : (
-            <Sequence key={i} from={layer.from} durationInFrames={Math.max(1, layer.frames)} layout="none">
-              {layer.type === "text" && <TextLayerView layer={layer} theme={theme} />}
-              {layer.type === "element" && <ElementLayerView layer={layer} theme={theme} />}
-              {layer.type === "avatar" && <AvatarLayerView layer={layer} />}
-            </Sequence>
-          ),
-        )}
-        <SubtitleView subtitles={shot.subtitles} theme={theme} />
-      </Sequence>
-      <OverlaysView names={shot.overlays} />
-    </AbsoluteFill>
+    <>
+      <AbsoluteFill style={style}>
+        <BackdropView backdrop={shot.backdrop} />
+        <Sequence from={tin} layout="none">
+          {shot.layers.map((layer, i) =>
+            layer.type === "image" ? (
+              <Sequence key={i} from={layer.from} durationInFrames={Math.max(1, layer.frames)} layout="none">
+                <ImageLayerView layer={layer} />
+              </Sequence>
+            ) : null,
+          )}
+          {shot.scrim && <ScrimView top={shot.scrim.top} bottom={shot.scrim.bottom} />}
+          {shot.layers.map((layer, i) =>
+            layer.type === "image" ? null : (
+              <Sequence key={i} from={layer.from} durationInFrames={Math.max(1, layer.frames)} layout="none">
+                {layer.type === "text" && <TextLayerView layer={layer} theme={theme} />}
+                {layer.type === "element" && <ElementLayerView layer={layer} theme={theme} />}
+                {layer.type === "avatar" && <AvatarLayerView layer={layer} />}
+              </Sequence>
+            ),
+          )}
+          <SubtitleView subtitles={shot.subtitles} theme={theme} />
+        </Sequence>
+        <OverlaysView names={shot.overlays} />
+      </AbsoluteFill>
+      {flash > 0 && <AbsoluteFill style={{ background: "#FFFFFF", opacity: flash * 0.95, pointerEvents: "none" }} />}
+    </>
   );
 };
 
@@ -116,16 +180,24 @@ const AudioTracks: React.FC<{ audio: SceneAudio; fps: number; total: number }> =
   </>
 );
 
-export const Beat: React.FC<Scene> = (scene) => {
+/**
+ * One beat. `lead` is used by the master video: the first shot starts `lead` frames before the beat's own start so it can
+ * transition in over the end of the previous beat. Everything inside is shifted by `lead`, so the beat's own timeline
+ * (its voice, its cues) is unchanged. Alone (lead 0) the beat behaves exactly as before.
+ */
+export const Beat: React.FC<Scene & { lead?: number }> = (scene) => {
   useFonts(scene.theme);
+  const lead = scene.lead ?? 0;
   return (
-    <AbsoluteFill style={{ backgroundColor: scene.theme.palette.background }}>
+    <AbsoluteFill style={{ backgroundColor: lead > 0 ? undefined : scene.theme.palette.background }}>
       {scene.shots.map((shot) => (
-        <Sequence key={shot.shot_id} from={shot.from - shot.transition_in.frames} durationInFrames={shot.frames + shot.transition_in.frames} layout="none">
+        <Sequence key={shot.shot_id} from={shot.from - shot.transition_in.frames + lead} durationInFrames={shot.frames + shot.transition_in.frames} layout="none">
           <ShotView shot={shot} theme={scene.theme} />
         </Sequence>
       ))}
-      <AudioTracks audio={scene.audio} fps={scene.fps} total={scene.frames} />
+      <Sequence from={lead} layout="none">
+        <AudioTracks audio={scene.audio} fps={scene.fps} total={scene.frames} />
+      </Sequence>
     </AbsoluteFill>
   );
 };

@@ -40,7 +40,9 @@ from engines.visual import layout_spec as ls
 FPS = 30
 MIN_SHOT_SECONDS = 1.2
 TRANSITION_FRAMES = {"cut": 0, "fade": 10, "slide": 12, "wipe": 12}
-TRANSITION_FALLBACK = {"zoom_through": "fade", "page_tear": "wipe"}          # not drawn yet
+TRANSITION_FALLBACK = {"page_tear": "wipe"}                                # not drawn yet
+MOTION_TRANSITION_FRAMES = {"zoom_through": 14, "flip": 16, "clock_wipe": 18, "whip_pan": 10, "flash": 10, "iris": 18, "glitch": 12}
+TRANSITION_TIMING = {**TRANSITION_FRAMES, **MOTION_TRANSITION_FRAMES}      # frames of every transition Remotion draws
 CARD_MAX_WORDS, CARD_MAX_CHARS, KINETIC_MAX_WORDS = 3, 18, 2
 CARD_TAIL_FRAMES = 6                                                       # a card stays a moment after its last word
 TEXT_DELAY_S = {"attention": 0.15, "explanatory": 0.7}                     # appears this long after the shot starts
@@ -98,14 +100,15 @@ def _deep_merge(target: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]
     return target
 
 
-def load_overrides(scenes_dir: Path, beat_id: str, include_supervisor: bool = True) -> Dict[str, Any]:
+def load_overrides(scenes_dir: Path, beat_id: str, include_supervisor: bool = True, include_motion: bool = True) -> Dict[str, Any]:
     """The changes laid over the plan for one beat. overrides_<beat>.json is the supervisor's; overrides_<beat>.human.json is
     yours (the review page writes it) and is read last, so a human choice always wins and a new supervisor run never erases it.
     Shape: {"shots": {shot_id: {transition, subtitles, avatar, start_word, shift_frames,
                                text: {drop: [i], edit: {i: "new text"}, zone},
                                pictures: {media_id: {zoom, focus, motion, src}}}}}"""
     merged: Dict[str, Any] = {"shots": {}}
-    names = ([f"overrides_{beat_id}.json"] if include_supervisor else []) + [f"overrides_{beat_id}.human.json"]
+    names = ([f"overrides_{beat_id}.json"] if include_supervisor else []) + \
+            ([f"overrides_{beat_id}.motion.json"] if include_supervisor and include_motion else []) + [f"overrides_{beat_id}.human.json"]
     for name in names:
         path = Path(scenes_dir) / name
         if not path.exists():
@@ -133,9 +136,33 @@ def _apply_shot_overrides(shot: Dict[str, Any], ov: Dict[str, Any]) -> Dict[str,
     for index, content in (text_ov.get("edit") or {}).items():
         if 0 <= int(index) < len(items):
             items[int(index)]["content"] = content
+    for kind, motion in (text_ov.get("motion_by_kind") or {}).items():       # the Motion Director's choice, by kind of text
+        for item in items:
+            if item.get("kind") == kind or (kind == "explanatory" and item.get("kind") != "attention"):
+                item["motion"] = motion
     dropped = {int(i) for i in (text_ov.get("drop") or [])}
     shot["text"] = [t for i, t in enumerate(items) if i not in dropped]
     shot["_zone"] = text_ov.get("zone")
+    shot["_fast"] = bool(ov.get("fast"))
+    shot["_nudges"] = ov.get("layers") or {}
+    if ov.get("backdrop"):
+        shot["backdrop"] = dict(ov["backdrop"])
+    if ov.get("overlays") is not None:
+        shot["overlays"] = list(ov["overlays"])
+    element_ov = ov.get("element") or {}                  # from the pacing pass or from you: drop it, or keep only some steps
+    if element_ov.get("drop"):
+        shot["elements"] = []
+    elif element_ov.get("keep") is not None:
+        trimmed = []
+        for element in shot.get("elements") or []:
+            element = dict(element)
+            body = dict(element.get("content") or {})
+            for key in ("steps", "items"):
+                if isinstance(body.get(key), list):
+                    body[key] = [x for i, x in enumerate(body[key]) if i in element_ov["keep"]]
+            element["content"] = body
+            trimmed.append(element)
+        shot["elements"] = trimmed
     pictures = ov.get("pictures") or {}
     media = []
     for m in shot.get("media") or []:
@@ -328,6 +355,53 @@ def make_cards(words: List[Dict[str, Any]], shot_from: int, shot_frames: int, be
 # One shot
 # ----------------------------------------------------------------------
 
+def _nudge_rect(rect: Dict[str, float], n: Dict[str, Any], pivot: Tuple[float, float]) -> None:
+    """Scale a rectangle about a point, then move it. Rectangles are {x, y, w, h} in canvas pixels."""
+    scale = float(n.get("scale") or 1.0)
+    px, py = pivot
+    rect["x"] = round(px + (rect["x"] - px) * scale + float(n.get("dx") or 0.0), 1)
+    rect["y"] = round(py + (rect["y"] - py) * scale + float(n.get("dy") or 0.0), 1)
+    rect["w"] = round(rect["w"] * scale, 1)
+    rect["h"] = round(rect["h"] * scale, 1)
+
+
+def _apply_nudges(sid: str, layers: List[Dict[str, Any]], subtitles: Dict[str, Any], nudges: Dict[str, Any]) -> None:
+    """Gives every layer of a shot a stable `uid` (what a click in the review page names) and applies the human nudges
+    {uid: {dx, dy, scale, hidden}}: move by pixels, scale about the layer's own centre, or hide. Changes the lists in place."""
+    seen: Dict[str, int] = {}
+    for layer in layers:
+        if layer["type"] == "image":
+            uid = f"{sid}/{layer['id']}"
+        elif layer["type"] == "text":
+            uid = f"{sid}/text:{layer['kind']}"
+        elif layer["type"] == "element":
+            uid = f"{sid}/element:{layer.get('id')}"
+        else:
+            uid = f"{sid}/avatar"
+        seen[uid] = seen.get(uid, 0) + 1
+        layer["uid"] = uid if seen[uid] == 1 else f"{uid}#{seen[uid]}"
+    subtitles["uid"] = f"{sid}/subtitles"
+    kept = []
+    for layer in layers:
+        n = nudges.get(layer["uid"]) or {}
+        if n.get("hidden"):
+            continue
+        if n.get("dx") or n.get("dy") or (n.get("scale") and float(n["scale"]) != 1.0):
+            r = layer["rect"]
+            pivot = (r["x"] + r["w"] / 2, r["y"] + r["h"] / 2)
+            _nudge_rect(r, n, pivot)
+            if layer.get("visible"):                                       # an avatar: its visible pixels move with the picture
+                _nudge_rect(layer["visible"], n, pivot)
+            if layer.get("font_px"):
+                layer["font_px"] = round(layer["font_px"] * float(n.get("scale") or 1.0))
+        kept.append(layer)
+    layers[:] = kept
+    n = nudges.get(subtitles["uid"]) or {}
+    if n.get("dx") or n.get("dy"):
+        subtitles["rect"]["x"] = round(subtitles["rect"]["x"] + float(n.get("dx") or 0.0), 1)
+        subtitles["rect"]["y"] = round(subtitles["rect"]["y"] + float(n.get("dy") or 0.0), 1)
+
+
 def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[str, Any], words: List[Dict[str, Any]],
                  beat_start_s: float, notes: List[str]) -> Dict[str, Any]:
     palette, plan_by_id, images_dir = ctx["palette"], ctx["media_by_id"], ctx["images_dir"]
@@ -346,7 +420,7 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
         backdrop = {"type": "gradient" if number % 2 else "spotlight", "color": "surface"} if not shot.get("media") else \
                    {"type": "flat", "color": "background"}
     color_name = backdrop.get("color", "background")
-    shot_backdrop = {"type": backdrop.get("type", "flat"), "color": palette.get(color_name, palette["background"]),
+    shot_backdrop = {"type": backdrop.get("type") or backdrop.get("kind", "flat"), "color": palette.get(color_name, palette["background"]),
                      "color_alt": palette.get("accent_alt", palette.get("accent", "#E3A93B"))}
 
     # ---- text, measured and placed from the top of the content area
@@ -362,7 +436,7 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
         box = ls.anchor_rect("top_center", width, min(region.height, fit["height"] + 2 * TEXT_PAD), region)
         if not fit["fits"]:
             notes.append(f"{sid}: the {tkind} text does not fit at its smallest size")
-        delay = round(TEXT_DELAY_S[tkind] * FPS)
+        delay = round((0.05 if shot.get("_fast") else TEXT_DELAY_S[tkind]) * FPS)
         text_layers.append({"type": "text", "kind": tkind, "content": str(item["content"]).strip(), "lines": fit["lines"],
                             "font_px": fit["font_px"], "rect": _rect(box), "from": min(delay, max(0, frames - 6)),
                             "frames": min(round(TEXT_HOLD_S[tkind] * FPS), frames), "motion": item.get("motion") or "fade",
@@ -422,7 +496,7 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
     for element in shot.get("elements") or []:
         region = Rect(content.x, cursor_y, content.width, max(MIN_ELEMENT_HEIGHT, bottom_limit - cursor_y))
         entry = {"type": "element", "kind": element.get("kind"), "id": element.get("element_id") or element.get("id"),
-                 "content": element.get("content") or {}, "rect": _rect(region), "from": round(0.3 * FPS), "frames": frames,
+                 "content": element.get("content") or {}, "rect": _rect(region), "from": round((0.1 if shot.get("_fast") else 0.3) * FPS), "frames": frames,
                  "easing": easing}
         body = entry["content"]
         items = body.get("steps") or body.get("items") or []
@@ -502,7 +576,7 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
                 if change.get("focus") not in FOCUS_ANCHORS:
                     layer["focus"] = aa.analyze(change["src"])["focus"]
             picture_layers.append(layer)
-    fill_path = ctx.get("fill_for", {}).get(sid)
+    fill_path = None if ctx.get("style", {}).get("no_picture_fill") else ctx.get("fill_for", {}).get(sid)
     if not any(not l["cutout"] for l in picture_layers) and fill_path is not None:   # only a cut-out or nothing: never a blank screen
         fill = aa.analyze(fill_path)
         picture_layers.insert(0, {"type": "image", "id": f"{sid}_fill", "src": str(fill_path), "rect": _rect(ls.CANVAS), "rotation": 0.0,
@@ -521,10 +595,11 @@ def compile_shot(shot: Dict[str, Any], frames: int, from_frame: int, ctx: Dict[s
     in_shot = [w for w in words if from_frame <= round((w["start"] - beat_start_s) * FPS) < from_frame + frames]
     subtitles = {"style": style, "rect": _rect(slot), "cards": make_cards(in_shot, from_frame, frames, beat_start_s, style)}
 
+    _apply_nudges(sid, layers, subtitles, shot.get("_nudges") or {})
     transition = shot.get("transition_in") or "cut"
     transition = TRANSITION_FALLBACK.get(transition, transition)
     return {"shot_id": sid, "from": from_frame, "frames": frames, "layout": layout, "intent": shot.get("intent", ""),
-            "transition_in": {"type": transition, "frames": min(TRANSITION_FRAMES.get(transition, 10), frames // 3)},
+            "transition_in": {"type": transition, "frames": min(TRANSITION_TIMING.get(transition, 10), frames // 3)},
             "backdrop": shot_backdrop, "layers": layers, "subtitles": subtitles, "overlays": list(shot.get("overlays") or []),
             "easing": easing,
             "scrim": SCRIM if any(l["type"] == "image" and not l["cutout"] and not l.get("blur") for l in layers) else None}
@@ -585,7 +660,7 @@ def compile_beat(beat_id: str, plan: Dict[str, Any], timing: Dict[str, Any], voi
     start_s, end_s = beat["start"], beat["end"]
     total = round((end_s - start_s) * FPS)
     notes: List[str] = []
-    changes = load_overrides(Path(ctx["run_dir"]) / "scenes", beat_id, ctx.get("use_supervisor", True))["shots"]
+    changes = load_overrides(Path(ctx["run_dir"]) / "scenes", beat_id, ctx.get("use_supervisor", True), ctx.get("use_motion", True))["shots"]
     ctx["shot_overrides"] = changes
     forced = {i: int(changes[str(sh.get("shot_id"))]["start_word"]) for i, sh in enumerate(shots)
               if "start_word" in changes.get(str(sh.get("shot_id")), {})}
@@ -597,6 +672,9 @@ def compile_beat(beat_id: str, plan: Dict[str, Any], timing: Dict[str, Any], voi
             lower = froms[i - 1] + round(MIN_SHOT_SECONDS * FPS)
             upper = (froms[i + 1] if i + 1 < len(froms) else total) - round(MIN_SHOT_SECONDS * FPS)
             froms[i] = max(lower, min(upper, froms[i] + nudge))
+    if ctx.get("pacing", True):
+        from engines.video import pacing
+        shots, froms = pacing.plan_beat(shots, froms, total, changes, words, start_s, notes, _apply_shot_overrides)
     pictures: List[Optional[Path]] = []
     for shot in shots:
         found = None
@@ -790,6 +868,8 @@ def prepare(from_run: str, use_supervisor: bool = True) -> Dict[str, Any]:
            "beat_order": list(timing["beats"]),
            "theme_subset": {k: theme.get(k) for k in ("palette", "typography", "motion", "subtitles", "image_treatment", "overlays") if k in theme}}
     ctx["theme_subset"]["palette"] = palette
+    from engines.video import styles
+    ctx["style"] = styles.resolve(channel_id)
     return {"run": run, "plan": plan, "timing": timing, "voice_plan": voice_plan, "ctx": ctx, "theme": theme, "info": info}
 
 
@@ -816,9 +896,11 @@ def main() -> None:
     parser.add_argument("--beat", default="")
     parser.add_argument("--no-stage", action="store_true", help="do not copy files into Remotion's public folder")
     parser.add_argument("--no-supervisor", action="store_true", help="ignore the supervisor's overrides (yours still apply)")
+    parser.add_argument("--no-pacing", action="store_true", help="skip the pacing pass (no merges, cuts or timing moves)")
     args = parser.parse_args()
     loaded = prepare(args.from_run, use_supervisor=not args.no_supervisor)
     ctx = loaded["ctx"]
+    ctx["pacing"] = not args.no_pacing
     scenes = compile_run(loaded["plan"], loaded["timing"], loaded["voice_plan"], ctx, args.beat or None)
     out_dir = write_scenes(scenes, ctx, stage=not args.no_stage)
     for scene in scenes.values():

@@ -12,6 +12,7 @@
   "storytelling_style": ["accessible", "story-driven", "historically grounded"],
   "default_visual_style": "historical_reconstruction",
   "theme_id": "vox_history",
+  "production_style": "narrative_story",
   "visual_identity": "Grounded, documentary-feel reconstructions of the past: natural light, earthy muted colours, weathered stone, wood, cloth and metal, period-accurate objects. Serious and curious; never cartoonish, never fantasy, no modern objects.",
   "metadata": {"prototype": true}
 }

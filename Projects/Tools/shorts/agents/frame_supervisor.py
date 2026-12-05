@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 STAGE = "frame_supervisor"
 SUBTITLE_STYLES = ("regular", "kinetic")
+PRIORITIES = ("auto", "protect", "expendable")           # how the pacing pass treats a shot's content
 KINETIC_MIN_SHOT_S = 1.5
 DEFAULT_KINETIC_SHARE = 0.2
 MAX_CANDIDATES = 14
@@ -91,7 +92,8 @@ def build_brief(beat_id: str, scene: Dict[str, Any], plan: Dict[str, Any], words
                              "focus": layer["focus"], "motion": layer["motion"]["name"]})
         texts = [{"kind": t.get("kind"), "content": str(t.get("content", ""))[:70],
                   "repeats_narration": round(_overlap(str(t.get("content", "")), narration), 2)} for t in (original.get("text") or [])]
-        elements = [{"kind": l["kind"], "items": len(l["content"].get("steps") or l["content"].get("items") or [])}
+        elements = [{"kind": l["kind"], "items": len(l["content"].get("steps") or l["content"].get("items") or []),
+                     "peek": " | ".join(str(x)[:36] for x in (l["content"].get("steps") or l["content"].get("items") or [])[:6]) or str(l["content"])[:160]}
                     for l in shot["layers"] if l["type"] == "element"]
         shots.append({"id": sid, "index": index, "seconds": round(shot["frames"] / sc.FPS, 1), "layout": shot["layout"],
                       "intent": str(original.get("intent", ""))[:90], "says": narration[:140], "transition": shot["transition_in"]["type"],
@@ -118,11 +120,11 @@ def build_schema(brief: Dict[str, Any]) -> Dict[str, Any]:
         "required": ["id", "zoom", "focus", "motion"]}
     item = {"type": "object", "properties": {
         "shot_id": _enum([s["id"] for s in brief["shots"]]), "transition": _enum(sc.TRANSITIONS),
-        "subtitles": _enum(SUBTITLE_STYLES), "avatar": {"type": "boolean"},
+        "subtitles": _enum(SUBTITLE_STYLES), "avatar": {"type": "boolean"}, "priority": _enum(PRIORITIES),
         "text_keep": {"type": "array", "items": {"type": "boolean"}}, "text_zone": _enum(sc.TEXT_ZONES),
         "pictures": {"type": "array", "items": picture}, "start_word": {"type": "integer", "enum": candidate_ids},
         "why": {"type": "string"}},
-        "required": ["shot_id", "transition", "subtitles", "why"]}
+        "required": ["shot_id", "transition", "subtitles", "priority", "why"]}
     return {"type": "object", "properties": {"shots": {"type": "array", "items": item, "minItems": len(brief["shots"]),
                                                        "maxItems": len(brief["shots"])}}, "required": ["shots"]}
 
@@ -143,7 +145,9 @@ def build_prompt(brief: Dict[str, Any], info: Dict[str, Any], theme: Dict[str, A
             repeat = str(round(t["repeats_narration"] * 100))
             lines.append(f"  text {i} ({t['kind']}): \"{t['content']}\"  repeats the narration: {repeat}%")
         for e in s["elements"]:
-            lines.append(f"  element: {e['kind']} with {e['items']} item(s)")
+            lines.append(f"  element: {e['kind']} with {e['items']} item(s): {e['peek']}")
+        for note in s.get("pacing", []):
+            lines.append(f"  AUTOMATIC PACING: {note}")
         if s["cue_missing"]:
             lines.append("  START NOT FOUND: choose start_word (a clause below) where this shot's idea begins, or -1 to keep the even spacing")
         shots.append("\n".join(lines))
@@ -165,6 +169,7 @@ Options per shot:
 - text_zone: top | middle | lower, where the kept text sits. Leave it at top unless another zone has clearly more calm space for the picture; not used when the shot has an element.
 - pictures: for each picture, zoom 1.0 | 1.1 | 1.2 | 1.3 (zoom more when the picture is soft, or the subject is small; 1.0 when the crop already loses a lot or it is a cut-out), focus auto | top | upper | center | lower | left | right (auto uses the measured point; choose another only when the subject is clearly somewhere else), and motion from the list (vary it between neighbouring shots; short shots stay still).
 - start_word: only where it says START NOT FOUND, otherwise -1.
+- priority: auto | protect | expendable. The lines marked AUTOMATIC PACING show what the program will do when a shot holds more than a viewer can read in its time (merge it into a neighbour, drop a text, trim or drop a list). protect: this shot's element, number or text IS the point of this part of the story (the narration talks about it, or it carries data), so it is kept and given time instead of being cut; use it sparingly. expendable: a list or flow that only decorates and the narration does not mention. Otherwise auto (the default).
 - why: at most 12 words.
 Every shot gets an entry, in order. Return JSON only."""
 
@@ -180,10 +185,11 @@ def to_overrides(data: Dict[str, Any], brief: Dict[str, Any], scene: Dict[str, A
     shots: Dict[str, Dict[str, Any]] = {}
     decisions: List[Dict[str, Any]] = []
     previous_transition, previous_kinetic = "cut", False
+    protects_left = max(1, len(brief["shots"]) * 2 // 5)               # at most 40% of the shots may be protected
     start_of = {s["shot_id"]: s["from"] for s in scene["shots"]}
     for index, shot in enumerate(brief["shots"]):
         sid = shot["id"]
-        a = answers.get(sid)
+        a = None if sid in brief.get("merged", []) else answers.get(sid)           # no choices are spent on a shot that disappears
         change: Dict[str, Any] = {}
         fixes: List[str] = []
         current_transition = shot["transition"]
@@ -212,6 +218,15 @@ def to_overrides(data: Dict[str, Any], brief: Dict[str, Any], scene: Dict[str, A
             # avatar
             if a.get("avatar") is False and shot["avatar"]:
                 change["avatar"] = False
+            # priority: how the pacing pass treats this shot's content
+            kinds = [e["kind"] for e in shot["elements"]]
+            if a.get("priority") == "protect" and (kinds or shot["texts"]) and protects_left > 0:
+                change["pacing"] = "protect"
+                protects_left -= 1
+            elif a.get("priority") == "expendable" and kinds and all(k in ("flow", "list", "labels") for k in kinds):
+                change["pacing"] = "expendable"
+            elif a.get("priority") in ("protect", "expendable"):
+                fixes.append("priority left as auto")
             # text
             keep = a.get("text_keep") or []
             text_change: Dict[str, Any] = {}
@@ -278,10 +293,18 @@ def _check_answer(data: Dict[str, Any], brief: Dict[str, Any]) -> Dict[str, Any]
 def supervise_beat(beat_id: str, loaded: Dict[str, Any], use_llm: bool = True, num_predict: Optional[int] = None) -> Dict[str, Any]:
     plan, timing, voice_plan, ctx, theme, info = (loaded[k] for k in ("plan", "timing", "voice_plan", "ctx", "theme", "info"))
     ctx["use_supervisor"] = False                                       # the baseline: the plan plus only YOUR overrides
+    ctx["pacing"] = False                                               # the facts of every shot, before any pacing merge or cut
     scene = sc.compile_beat(beat_id, plan, timing, voice_plan, ctx)
+    ctx["pacing"] = True                                                # what the pacing pass would do to it
+    paced_notes = [n for n in sc.compile_beat(beat_id, plan, timing, voice_plan, ctx)["notes"] if n.startswith("pacing:")]
     lines = {l["unit_id"]: l for l in voice_plan.get("lines", [])}
     words = sc.beat_words(timing, lines, beat_id)
     brief = build_brief(beat_id, scene, plan, words, ctx)
+    brief["merged"] = [n.split()[1] for n in paced_notes if " merged into " in n]       # shots the pacing pass will remove
+    for entry in brief["shots"]:
+        sid = entry["id"]
+        entry["pacing"] = [n[len("pacing: "):] for n in paced_notes
+                           if n.startswith((f"pacing: {sid} ", f"pacing: {sid}:")) or f"into {sid} " in n or f"into {sid}:" in n]
     result: Dict[str, Any] = {"brief": brief, "overrides": {"version": 1, "beat_id": beat_id, "source": "supervisor", "shots": {}}, "decisions": []}
     if use_llm:
         data = llm.generate_json(STAGE, build_prompt(brief, info, theme), schema=build_schema(brief),

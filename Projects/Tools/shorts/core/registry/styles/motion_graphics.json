@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "style_id": "motion_graphics",
+  "name": "Motion graphics",
+  "description": "Generated pictures plus a playful animation layer: animated backdrops, kinetic text, charts and big numbers, energetic transitions that follow the voice's energy.",
+  "motion_level": "playful",
+  "no_picture_fill": true,
+  "agents": ["frame_supervisor", "motion_director"],
+  "loud_transitions": ["flash", "glitch", "whip_pan", "flip"],
+  "max_loud_per_beat": 2,
+  "kinetic": {"max_share": 0.3, "max_run": 2},
+  "tiers": {
+    "calm": {
+      "transitions": ["fade", "slide", "zoom_through", "wipe"],
+      "backdrops": ["gradient", "spotlight", "noise", "waves", "flat"],
+      "text_motions": ["pop", "slide_up", "fade", "highlight_sweep", "typewriter"],
+      "overlays": ["dust"]
+    },
+    "steady": {
+      "transitions": ["slide", "wipe", "zoom_through", "iris", "clock_wipe", "fade", "flip"],
+      "backdrops": ["gradient", "dots", "grid", "circle", "waves", "stripes", "spotlight"],
+      "text_motions": ["pop", "slide_up", "word_by_word", "highlight_sweep", "scale_up", "count_up", "typewriter"],
+      "overlays": ["dust", "light_leak", "paper_texture"]
+    },
+    "high": {
+      "transitions": ["whip_pan", "flip", "iris", "clock_wipe", "zoom_through", "flash", "glitch", "slide", "wipe"],
+      "backdrops": ["dots", "stripes", "grid", "blueprint", "circle", "waves", "noise"],
+      "text_motions": ["pop", "word_by_word", "highlight_sweep", "scale_up", "count_up", "shake", "slide_up"],
+      "overlays": ["light_leak", "dust"]
+    }
+  }
+}

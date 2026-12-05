@@ -110,6 +110,7 @@ Models/blobs/
 Models/Kokoro/
 Models/manifests/
 Models/metadata/
+Models/Ananya/
 
 # =====================================
 # Remotion
@@ -224,3 +225,4 @@ Outputs/readme.txt
 Outputs/webui.db
 Outputs/webui.db-shm
 Outputs/webui.db-wal
+Outputs/Shorts

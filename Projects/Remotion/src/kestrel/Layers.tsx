@@ -1,6 +1,7 @@
 import { Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { AvatarLayer, ElementLayer, ImageLayer, TextLayer, Theme } from "./types";
 import { FONT_BODY, FONT_HEADING, asStrings, clamp01, easingOf, lerp, ramp, withAlpha } from "./util";
+import { ChartView, ComparisonView, CounterView, StatView, TableView, TimelineView } from "./Elements";
 
 const box = (r: { x: number; y: number; w: number; h: number }): React.CSSProperties => ({
   position: "absolute",
@@ -68,7 +69,7 @@ export const ImageLayerView: React.FC<{ layer: ImageLayer }> = ({ layer }) => {
   );
 };
 
-export const TextLayerView: React.FC<{ layer: TextLayer; theme: Theme }> = ({ layer, theme }) => {
+export const LegacyTextLayerView: React.FC<{ layer: TextLayer; theme: Theme }> = ({ layer, theme }) => {
   const frame = useCurrentFrame();
   const p = theme.palette;
   const attention = layer.kind === "attention";
@@ -127,6 +128,8 @@ export const TextLayerView: React.FC<{ layer: TextLayer; theme: Theme }> = ({ la
   );
 };
 
+export { TextLayerView } from "./TextMotion";
+
 const FlowElement: React.FC<{ layer: ElementLayer; theme: Theme; steps: string[]; numbered: boolean }> = ({ layer, theme, steps, numbered }) => {
   const frame = useCurrentFrame();
   const p = theme.palette;
@@ -184,6 +187,20 @@ const FlowElement: React.FC<{ layer: ElementLayer; theme: Theme; steps: string[]
 
 /** Elements the renderer knows: flow (numbered cards) and list. Anything else shows its content as plain cards for now. */
 export const ElementLayerView: React.FC<{ layer: ElementLayer; theme: Theme }> = ({ layer, theme }) => {
+  switch (layer.kind) {
+    case "stat":
+      return <StatView layer={layer} theme={theme} />;
+    case "counter":
+      return <CounterView layer={layer} theme={theme} />;
+    case "comparison":
+      return <ComparisonView layer={layer} theme={theme} />;
+    case "chart":
+      return <ChartView layer={layer} theme={theme} />;
+    case "table":
+      return <TableView layer={layer} theme={theme} />;
+    case "timeline":
+      return <TimelineView layer={layer} theme={theme} />;
+  }
   const steps = asStrings(layer.content.steps ?? layer.content.items);
   if (layer.kind === "flow") {
     return <FlowElement layer={layer} theme={theme} steps={steps} numbered />;

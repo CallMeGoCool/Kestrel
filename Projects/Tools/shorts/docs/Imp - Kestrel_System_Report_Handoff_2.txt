@@ -54,7 +54,7 @@ The GPU is shared by every heavy tool, so work is PHASED: LLM phase -> unload Ol
 
 | Tool | Role | Where / how |
 |---|---|---|
-| Ollama, `qwen3:8b` | every LLM stage | port 11434; env `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`; per-stage options in `core/config.py` `LLM_STAGES` |
+| Ollama, `qwen3:8b` | every LLM stage | port 11434 (flash-attention / KV-cache settings were configured earlier, see `docs\Commands for activating stuff.md`); per-stage options in `core/config.py` `LLM_STAGES` |
 | ComfyUI | pictures, cut-outs | `D:\AI Tools\ComfyUI_windows_portable`, API port 8188 (must be running for image work). Custom nodes: ComfyUI-Manager, comfyui-inspyrenet-rembg, comfyui_ipadapter_plus |
 | Checkpoint + LoRAs | look of pictures | `CyberRealisticXLPlay_V9.0_FP16.safetensors` (NSFW-capable "Play" variant: see safety); LoRAs `Touch_of_Realism_SDXL_V2` (0.75), `add-detail-xl` (0.8); two adult LoRAs exist but are gated in code and never used by default |
 | IP-Adapter | image-to-image consistency (not used yet) | `ip-adapter-plus_sdxl_vit-h` + `clip_vision_vit_h` installed; workflow export skipped, plain img2img is used |
@@ -68,8 +68,8 @@ The GPU is shared by every heavy tool, so work is PHASED: LLM phase -> unload Ol
 | Open WebUI | planned chat front end | not integrated; the plan changed to a small custom local page (see part 9) |
 
 Python environments: the shorts code uses `C:\AI_Studio\Projects\Tools\venv` (Python 3.11; PIL, numpy, scipy, librosa, soundfile,
-kokoro-onnx, faster-whisper). It has NO torch. Torch lives only in ComfyUI's Python. The search service uses
-`C:\AI_Studio\Venvs\openwebui311-env`.
+kokoro-onnx, faster-whisper). It has NO torch. Torch lives only in ComfyUI's Python. The search service uses its own
+Python environment (the Open WebUI one), not this venv.
 
 Paths: project root `C:\AI_Studio\Projects\Tools\shorts`; models `C:\AI_Studio\Models`; outputs `C:\AI_Studio\Outputs\Shorts\...`;
 runs `shorts\runtime\runs\<date>_<topic-slug>_<id>\`; Remotion `C:\AI_Studio\Projects\Remotion` (components `src\kestrel\`,
@@ -142,12 +142,12 @@ Stage files and their shapes (the stage names are the RunContext keys):
 
 | Stage name | Written by | Shape (essential fields) |
 |---|---|---|
-| `researcher` (+ `researcher_trace`) | researcher | ResearchResult: summary, findings[], claims[{claim, source_urls, strength}], hook_candidates[{fact, source_urls, why}], essentials[], uncertainties[], sources[], status, warnings, queries_executed, researched_at, freshness_window |
-| `architect` | architect | StoryPlan: title, premise, hook, hook_style, hook_fact, narrative_goal, ending, beats[{beat_id, summary, purpose, key_points, link}], conclusion_beat_id, glossary[], assumed_knowledge[], duration{target_seconds, depth, reason}, factual_caveats[], research_requests[] |
+| `researcher` (+ `researcher_trace`) | researcher | ResearchResult (main fields): summary, findings[], claims[{claim, source_urls, strength}], hook_candidates[{fact, source_urls, why}], essentials[], uncertainties[], sources[], status, warnings, queries_executed, researched_at, freshness_window |
+| `architect` | architect | StoryPlan (main fields): title, premise, hook, hook_style, hook_fact, narrative_goal, ending, beats[{beat_id, summary, purpose, key_points, link}], conclusion_beat_id, glossary[], assumed_knowledge[], duration{target_seconds, depth, reason}, factual_caveats[], research_requests[] |
 | `script_refiner` | script_refiner | Script (neutral sketch): metadata{world_id, word_budget, word_count, length_status, unsupported_numbers}, sections[] |
-| `story_director` | story_director | Script (final): sections[{section_id e.g. `beat_2a`, beat_id, beat_title, beat_role, speaker_character_id, text, emphasis, voice_direction{pace,pause_after} (now ignored), narrative_purpose (the beat's intent), setting_context, atmosphere, continuity_from_previous, metadata{closing_style}}], metadata{cast_plan, speakers, estimated_seconds, feedback_decisions}. `Script.beats` is a computed grouping by beat_id. |
+| `story_director` | story_director | Script (final): sections[{section_id e.g. `beat_2a`, beat_id, beat_title, beat_role, speaker_character_id, text, emphasis, voice_direction{pace,pause_after} (now ignored), narrative_purpose (the beat's intent), setting_context, atmosphere, continuity_from_previous, metadata{closing_style}}], typical metadata: cast plan, speakers, estimated seconds, feedback decisions. `Script.beats` is a computed grouping by beat_id. |
 | `review_draft`, `review_final` | reviewer | {stage, verdict (cleared / cleared_with_suggestions / grave_error), issues[{id, severity grave|suggestion|note, check, problem, beat_id, suggestion, target story_director|visual_director|both, source code|llm}], summary, metadata} |
-| `visual_plan` | visual_director | {version, style, avatar_level, shots[...], script_requests[], metadata}. Shot: {shot_id `beat_2_s1`, beat_id, cue (a phrase from the narration where the shot starts), intent, layout (single|stack|grid|sequence|text_only|inset|scatter), media[{media_id `m7`, source generate|reuse|variation, ref, change, brief, framing, cutout, motion}], text[{kind attention|explanatory, content, motion}], elements[{element_id, kind, content (typed per kind)}], avatar{character_id, pose_id}|null, backdrop{type, color}, subtitle_style regular|kinetic, transition_in, easing, overlays[]} |
+| `visual_plan` | visual_director | {version, style, avatar level, shots[...], the requests it wants to send to the Story Director, metadata}. Shot: {shot_id `beat_2_s1`, beat_id, cue (a phrase from the narration where the shot starts), intent, layout (single|stack|grid|sequence|text_only|inset|scatter), media[{media_id `m7`, source generate|reuse|variation, ref, change, brief, framing, cutout, motion}], text[{kind attention|explanatory, content, motion}], elements[{element_id, kind, content (typed per kind)}], avatar{character_id, pose_id}|null, backdrop{type, color}, subtitle_style regular|kinetic, transition_in, easing, overlays[]} |
 | `image_look` | image_prompter | the single "look" sentence of the video |
 | `image_prompts` | image_prompter | {media_id: {positive, negative, loras[], subject, brief (the brief it was written for), concern?, blocked?}} |
 | `voice_plan` | voice_director | {version, script_hash, arc[{beat_id, role, energy, tempo, music, ambience, note}], moments[], lines[ONE PER SENTENCE ("unit", id `beat_1a.2`): section_id, beat_id, index, start, end (char span in the script line), speaker, energy, pace, tone, pause_after, emphasis[], why, speed, pause_seconds, music_db, tone_supported], music[], ambience[], sfx[{asset, unit_id, anchor start|end|words, words, level, db}], dynamics[{type dip|drop_out|swell, unit_id, anchor, seconds, db}], mix{}, voice_wishes[], metadata{estimated_seconds, repairs[], issues[]}} |
@@ -178,7 +178,7 @@ Only the `history` family is registered; the art for other families exists as fi
 
 | File | Holds |
 |---|---|
-| `channels/history.json` | channel_id `history`, family_id `history`, theme_id `vox_history`, audience ("General public with mild interest"), reading_grade 8, `avatar_presence` (constant now; set `cameo` or `none` to make avatars rare/absent), default_visual_style `historical_reconstruction`, visual_identity, content rating rules |
+| `channels/history.json` | channel_id `history`, family_id `history`, theme_id `vox_history`, audience ("General public with mild interest"), reading_grade 8, `avatar_presence` (constant now; set `cameo` or `none` to make avatars rare/absent), default_visual_style `historical_reconstruction`, visual_identity |
 | `worlds/ancient_history.json` | setting for narration/visual mood; `visual_identity` (only mood words reach image briefs, never the backdrop text) |
 | `characters/old_man.json`, `old_woman.json` | persona, relationship to each other, `avatar_id`, `voice_profile_id`. (`characters/New PY File.py` is an empty stray: delete) |
 | `avatars/old_man_avatar.json`, `old_woman_avatar.json` | explicit poses (`old_man_default`, `old_man_book`, `old_woman_default`), `default_pose`, file paths under `avatars/history/poses/...` |
@@ -303,3 +303,273 @@ The two human gates (the user's rule: "a human sits at the major steps"):
  (An "image gate" also exists in the design: the user selects a picture and writes a note; the prompter revises that prompt, same beat and seed, the picture is regenerated in about 30-45 s as `m4_v2.png` and the scene swaps the file.)
 
 The planned local page (not Open WebUI): a small local server + simple web page started by a `.bat`: chat box with a web-search toggle, script panel, video players, approve/suggest/reject buttons, a progress list of stages, the image gate, a link/embed of Remotion Studio for per-beat editing, voice tuning (speed etc.). The chat model turns the user's words into overrides; the page only writes files and calls the commands in part 12.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 10. Capabilities and skills: what the system can do today
+
+Proven on this machine with the "parts of the human eye" test run (4 beats, 6 sentences, 14 pictures, 38 s of voice, 14 shots):
+ - Understand a free-text request (length, freshness, audience, style, avatar preference, 18+ flag) and pick the channel; ask a clarification question.
+ - Research a topic through the search service, keep claims with strength and hook facts, refuse numbers that are not in the findings.
+ - Plan a story (hook, beats, glossary, caveats), write a script to a word budget, cast characters as a conversation, and review it with code checks plus one LLM proof-read.
+ - Plan visuals shot by shot (pictures, cut-outs, photo sets, sequences, elements, text, avatar, motion, transitions) with typed element content and many automatic repairs.
+ - Generate pictures with ComfyUI (text-to-image, image-to-image variations, cut-outs), with resume, safety negatives and per-picture guidance.
+ - Plan the SOUND of the video (energy arc, per-sentence delivery, pauses as expression, music and ambience beds, effects, dynamics, wishlists) without touching a word.
+ - Speak it with cloned voices (F5-TTS, Kokoro fallback), per sentence, cached, with real word timings, per-beat audio and one-sentence regeneration.
+ - Measure pictures (focus, calm zones, colours), compile deterministic per-beat scene files in frames from the REAL voice clock, draw wireframes of the layout, and stage assets for Remotion.
+ - Let an LLM editor (frame supervisor) refine the scenes through validated overrides, and let the human override everything through a second file.
+ - Render a beat in Remotion with image motion, grain/vignette, text, flow/list elements, avatar, word-lit subtitles, transitions and audio.
+ - Report what the renderer does not yet draw (`renderer_check`), and what assets/voices the plans wanted but the library lacks (wishlists).
+
+Not possible yet: run the whole chain from one command; resume or restart a stage; the two review gates and the page; the master video with a full audio mix; charts/tables/stat/timeline/comparison/etc. elements; real music/effects (the library is empty); other channels/families (only `history` is registered); tone-specific voice clips; image revision with a note; automatic NSFW/quality checks of generated pictures; real (public-domain) image sourcing; the code_animation style; Kestrel Studio.
+
+Time budget of the test video on this machine (LLM speed 10-14 tok/s): orchestrator..script about 5-8 min (not re-measured this chat); visual director about 5.5 min (about 21 small calls); image prompter 2-3 min (8 min when every prompt is rewritten); pictures about 10 min for 14 (35-50 s each); voice director about 3 min; voice engine about 2 min (F5 model load 25-80 s, then 4-7 s per sentence); scene compile seconds; frame supervisor about 3.5 min (30-55 s per beat); Remotion about 17 s per 15 s beat at half size. Total about 30-40 minutes per short, dominated by serial LLM and GPU phases.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 11. Tools and calls: the interfaces that connect everything
+
+Python call surfaces (what other modules import):
+ - `core.llm`: `generate_json(stage, prompt, schema, validate, retries, num_predict)`, `unload_model()`; `core.config`: paths, `LLM_STAGES`, `WORDS_PER_SECOND`, `MAX_VIDEO_SECONDS`, `word_budget(seconds)`, `now_stamp()`, `MAX_GENERATED_IMAGES` (100), `F5_TTS_MODEL_DIR`, `KOKORO_MODEL_DIR`, `MODELS_DIR`, `SHORTS_ROOT`, `RUNS_DIR`, optional `COMFYUI_PYTHON`, `FFMPEG_SHARED_DIR`, `REMOTION_PUBLIC_DIR`, `REMOTION_DIR`, `WHISPER_MODEL`, `F5_MODEL`, `F5_NFE_STEPS`.
+ - `core.run_context.RunContext`: `RunContext.load(path)`, `.run_directory`, `.run_id`, `.read_stage_output(name)`, `.write_stage_output(name, data)`, `.save()`, `.word_budget`, `.interpretation`, `.duration`, `.original_prompt` (plus stage-status tracking and section updates used by the old runner: open the file for the full API).
+ - `core.registry_loader.RegistryLoader`: menus and getters (part 5.1).
+ - `agents._common.read_brief(context)`.
+ - `engines.visual.layout_spec`, `visual_rules`, `asset_geometry`, `asset_analyzer`; `engines.audio.audio_rules`; `creative.catalogs.*`; `engines.video.scene_compiler` (`prepare`, `compile_*`, `write_scenes`); `engines.image.image_service` (`collect`, `build_jobs`, `run`, `image_files`); `engines.voice.voice_engine` (`build_jobs`, `speak`, `assemble`).
+External calls: Ollama HTTP :11434 (`/api/generate` with structured `format`; unload by a request with `keep_alive: 0`), ComfyUI HTTP :8188 (prompt queue, history, file upload for image-to-image, `/free`), search service HTTP :8000, F5 worker (subprocess: job JSON in, `@@RESULT` lines out), faster-whisper in process (CPU), Remotion CLI (`npx remotion render|studio`), FFmpeg for muxing in the Remotion render.
+Every agent/engine has a CLI that takes `--from-run <shared_context.json>` and works on a finished earlier stage: that is how each stage is tested alone, and the future runner should call the same functions (not shell out).
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 12. Workflow
+
+### 12.1 Today (manual, on the test run; `$old` = the run's shared_context.json)
+```
+python -m app.orchestrator "prompt"          (research -> architect -> script_refiner -> story_director were run by the OLD runner/ad-hoc commands)
+python -m agents.reviewer --from-run $old [--no-llm]
+python -m agents.visual_director --from-run $old
+python -m agents.image_prompter --from-run $old
+python -m agents.voice_director --from-run $old
+python -m engines.voice.voice_engine --from-run $old --go
+python -m engines.image.image_service --from-run $old --go        (ComfyUI running)
+python -m engines.video.scene_compiler --from-run $old
+python -m agents.frame_supervisor --from-run $old
+cd C:\AI_Studio\Projects\Remotion ; npx remotion render src/index.ts KestrelBeat out\beat_1.mp4 --props="<scene json>" --scale=0.5
+```
+### 12.2 Target (what the runner/controller must do)
+Stages in order: orchestrator -> researcher -> architect -> script_refiner -> story_director -> visual_director -> reviewer(draft) -> creative negotiation loop
+(at most 3 rounds: reviewer/visual `script_requests` go to the Story Director as `revision_feedback`; reviewer `feedback_for("visual_director")` goes to the Visual Director; an "overloaded shot"
+request becomes a beat split) -> SCRIPT GATE -> reviewer(final) -> voice_director -> voice engine -> image_prompter -> pause before image generation (optional gate) -> image_service
+-> scene compiler -> frame supervisor -> PER-BEAT GATE (render beat, approve/change, loop) -> master stitch -> final report. Engines run only after a final `cleared`.
+Requirements collected from the earlier analysis of the OLD `app/workflow_runner.py` / `app/workflow_controller.py` (they are still the old versions):
+ - add `orchestrator` as the first stage (`run_orchestrator(context)`), honour `requires_clarification` (a clarification answer re-runs the orchestrator); after each stage call that module's `apply_to_context`;
+ - `_run_script_refiner` simply calls `run_script_refiner(story_plan, research, context=...)` (it picks the world); the Story Director adapter works as is (it ignores the old `voice_catalog` argument);
+ - `_determine_stage_status` trusts `result["status"]` (completed / completed_with_warnings);
+ - KeyboardInterrupt must become status `interrupted` (not an exception) and `interrupted` counts as failed for resume; fix `recover_interrupted_stage` (it leaves a state `resume_after_failure` rejects);
+ - add `reset_from(stage)` (re-run a completed stage and invalidate everything after it), a stage-order check, and store large stage outputs with `ctx.write_stage_output` (keep only summaries in `shared_context.json`);
+ - loop the Architect's `research_requests` back to the Researcher for at most one extra round;
+ - handlers for the NEW stages, with GPU phasing (unload Ollama before ComfyUI/voice, `free()` after) and the engines' own resume (picture/sentence signatures);
+ - a thin local API (FastAPI) around the runner for the page: start run, stage status, pending question/gate, approve/suggest/reject, per-beat render and overrides;
+ - (superseded) the old plan of an Open WebUI Pipe function is replaced by the custom page of part 9.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 13. Decisions already settled (do not reopen without a reason)
+
+Architecture
+ - Agents choose names; code owns numbers; every agent answer is validated and repaired in code. Local model is text-only: give it measured facts, never pixels.
+ - Registry = what exists, catalog = what may be chosen, shared context = what was decided; big outputs are stage files; unknown registry fields only warn.
+ - One mechanism for all later changes: overrides (supervisor file + human file, human wins; scenes rebuilt from plan + overrides). Voice changes via the sentence cache overrides.
+ - The supervisor/agents never write React. Remotion implements the names in the catalogs; `renderer_check` keeps them aligned. (A separate code_animation style will use an LLM-written JSON spec drawn by a deterministic renderer.)
+ - Audio first: the Voice Director decides delivery and sound after the script is final and before pictures; the real voice length is the clock the visuals are cut to. Everything (music, pauses, emphasis) is the Voice Director's; the Story Director no longer owns pace/pause.
+ - Engines (voice, pictures, render) run only after the Reviewer's final clearance; GPU work is phased and Ollama is unloaded first.
+Script and review
+ - Reviewer: code checks are the gate; LLM findings are suggestions only (a small model may not veto); coverage is judged against the Architect's chosen beats; the planned word budget is kept separately from the final estimate (user-set length: bands 15%/30%; default 25%/50%).
+ - Two human gates: after the script (approve/suggest/reject) and per rendered beat (approve or change via chat/overrides).
+ - Characters speak as a conversation (hook and conclusion beats, questions); reading grade 8 for the history channel; no jargon without a plain-word bridge.
+Pictures
+ - One checkpoint (CyberRealistic Play); general LoRAs only by default; adult LoRAs are code-gated (explicit "18+" in the user's prompt, never on children's channels). Safety negatives are mandatory for every non-18+ video (the checkpoint can draw bodies for anatomy prompts). Whether to keep the adult LoRAs at all is deferred to the very end of the project.
+ - Guidance: 4.5 for objects/places/illustrations, 6.5 for people (realism lab). Sampler stays euler_ancestral/normal, 25 steps. R2-R5 recipes (dpmpp_2m_sde, realism LoRA, photo words) improve skin but break objects: rejected. The "plastic" look is handled in Remotion (grain, grade, vignette).
+ - Biology/anatomy and abstract mechanisms are not photo subjects: diagrams/elements, 3D-illustration style (acceptable for motion-graphics channels), or real public-domain images (future asset researcher). Photoreal channels (history) need natural or real images.
+ - Cut-outs only for solid objects with a clear outline (never body parts/scenes); background removal by InspyrenetRembg; cut-out prompts use a contrasting plain background. Variations: image-to-image, "same composition" + change description, denoise 0.65.
+Layout and look
+ - Output 1080x1920. SAFE area 200/520/140; pictures bleed to the full screen (wide pictures over a blurred copy; stacks/grids use the whole screen); subtitles overlay the picture in the lowest strip (y 1210-1400), never cover text/tables/elements (they may overlap avatars: subtitles win); kinetic subtitles are rare (theme cap 20% of shots, never two in a row) and follow the words.
+ - Shots without a picture never show a blank screen (blurred picture of the beat or a shaped backdrop). Avatars are rare (cameo) or absent: set per channel with `avatar_presence`.
+ - Text on screen must add information (labels, numbers, terms); text that only repeats the narration is dropped. Element content only from findings.
+Voice
+ - F5-TTS is the voice (reference clip + exact `ref_text` per voice); Kokoro is only a fallback when F5 fails; other providers (e.g. ElevenLabs) can plug in later through the voice profile's `provider`. Emphasis and tone are expressed through pace, pauses, reference clips per tone, sound effects (chuckles etc. come from the effects library) and visual accents, not through text tricks.
+ - Sentence cache kept until the final stitch; it is the hub for per-sentence changes (speed, seed, tone).
+Process
+ - Commit to GitHub after every working step; important files are backed up there. New LLM stages need an `LLM_STAGES` entry. Fonts: Inter (28pt Bold headings, Medium body).
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 14. Known problems, weak spots and technical debt
+
+Quality of the creative agents
+ - Visual Director: uses photos for anatomy/abstract mechanisms (only a warning), repeats identical flow elements in several shots, guesses cue phrases that are not in the narration (cue not found for "a camera lens", "the journey from"), tends to photo-heavy plans for a motion-graphics style, sometimes builds near-duplicate pictures.
+ - Frame Supervisor: first version. The model likes defaults (zoom everywhere, focus "center", hide avatar); code checks remove no-ops but the judgement itself is shallow. Needs an evaluation loop (render, compare, tune the brief/prompt).
+ - Image Prompter writes the same look phrase into every prompt ("grain-free", "sharp focus" push the plastic look); brief-to-prompt drift is only flagged.
+ - Reviewer proof-read still flags analogy sentences as unsupported (suggestions only). Orchestrator extractor edge cases remain.
+Pictures and voice
+ - Eyes, retina, brain and other organs look AI-made or wrong; faces/skin close-ups look oily; objects are fine. No automatic quality or NSFW classifier exists; the safety layer is negative prompts only.
+ - Voices: the two chosen clips come from different microphones; reference clips end with clipped words; no tone-specific clips; F5 model load costs 25-80 s on every voice run.
+ - Length estimates: plan estimate 46 s vs real 38 s; `WORDS_PER_SECOND` (2.4) is conservative; recalibrate from real voice runs.
+Renderer
+ - Only flow and list elements are drawn; 15 element kinds, three overlays, two transitions and the library textures/lines/particles are not. `Audio` uses `startFrom` (deprecated name in newer Remotion; works). Music/ambience/sfx mixing in Remotion has never been exercised with real files (the library is empty).
+ - `layout_spec` text fitting needs the Inter font files; with them missing it silently falls back to Arial with a warning and every fitted size is wrong.
+ - Subtitle strip can shrink when text/elements push it ("overloaded" notes); avatar can be omitted by collisions.
+Infrastructure and repository
+ - `app/workflow_runner.py` and `app/workflow_controller.py` are the OLD versions (do not know the new stages; see 12.2).
+ - Legacy code of the first (Pillow-rendering) design is still in the tree: `composition/`, `rendering/`, `text/`, `assets/` (old asset system), `tests/` for those, several `core/models/*` (scene, short, beat, text_event, visual_segment, character_staging), `creative/catalogs/legacy/`, `diagnostics/`, root-level diagnostic scripts. Before deleting anything run the import check in part 17.
+ - `core/search.py` auto-start launches the wrong Python; research sometimes returns `no_results` for several queries in a row.
+ - Hard-coded defaults that should live in `core/config.py`: ComfyUI Python path, FFmpeg shared DLL folder, Remotion public path.
+ - `runtime/runs` contains many empty test folders (32-hex names) and three older eye runs; `__pycache__` folders hold stale files from deleted modules (director, proofreader, visualizer).
+ - Windows: BOM in JSON written by PowerShell; HF cache symlink warnings (harmless); unauthenticated HF hub warnings.
+ - Single laptop GPU (6 GB): nothing can run in parallel; a full short takes 30-40 minutes.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 15. What is missing (the final stages), in order, with acceptance criteria
+
+| # | Piece | What it must do | Done when |
+|---|---|---|---|
+| 1 | Runner/controller (`app/`) | Part 12.2: all stages in order, resume/reset/interrupt, GPU phasing, creative loop, gates as pause points, thin local API | `python -m app.<run> "prompt"` produces every stage output on a new topic; Ctrl+C then rerun resumes; `--reset-from visual_director` re-runs from there; a gate pauses and continues when answered |
+| 2 | Review page + gates | Local server + page: script gate, per-beat review with video player, chat producing overrides, image gate, voice tuning, progress list | the user can approve/reject a script and a beat, change a text/picture/speed from the page, and the next render reflects it |
+| 3 | Master stitch + audio mix | Join approved beats with real transitions (Remotion master composition or ffmpeg), full mix (voice, ducked music, ambience, effects), loudness target, export to `C:\AI_Studio\Outputs\Shorts\...` | one mp4, length = voice duration, lip-free sync within a frame, music continuous across beats, no clipping |
+| 4 | Remotion element library | Draw the 15 missing element kinds (typed content per kind from `visual_catalog.ELEMENT_KINDS`), overlays paper_texture/light_leak/dust, transitions zoom_through/page_tear, text motions, library textures/lines/particles; wire the compiler's measuring for each | `renderer_check` lists nothing undrawn for the vocabularies a theme uses; each element has a fixture scene that renders without overflow |
+| 5 | Audio library and mixing proof | Add music beds, ambience, effects (with `_hints.json`), test ducking, fades, anchors, dynamics in a real render | a render with music and effects sounds right; wishlists shrink |
+| 6 | Image revision and quality | Prompter "revise" mode (note -> new prompt, same beat/seed), versioned files, image gate; optional automatic NSFW/quality check; per-subject recipes; IP-Adapter consistency | a picture can be replaced from a note in 30-45 s without touching other pictures |
+| 7 | History-topic end-to-end test and real-image sourcing | Run a proper history video (e.g. Roman roads) through everything; build an asset-researcher that fetches public-domain images/diagrams/maps (license-aware) for history/anatomy | a photoreal history short with natural pictures passes the user's review |
+| 8 | Reviewer/directors cleanup | Reviewer for the audio plan and final-stage checks; Story Director: conversation check, split requests, retire `voice_direction`; Visual Director: duplicate-element repair, anatomy -> element/illustration routing, cue candidates from the narration; Orchestrator/Researcher polish | the negotiation loop converges without grave issues on three different topics |
+| 9 | Supervisor v2 | Kinetic moments from emphasis words, timing nudges, picture-swap suggestions, evaluation harness (render + compare) | measurable fewer human overrides per beat |
+| 10 | Other channels/families | Registry entries, themes, voices, avatars for science, survival, mystery, mythology, genius, guests, forge, dragons (art exists in `avatars/`); channel selection by the orchestrator | a second channel makes a video with its own look and voices |
+| 11 | code_animation proof of concept | Animation director (LLM -> JSON spec) + minimal Remotion renderer with a reusable component library, no ComfyUI | one short made only from the spec |
+| 12 | Cleanup, tests, config | Remove legacy (part 17), consolidate paths in `core/config.py`, tests for compiler/overrides/rules, docs | clean tree; tests pass |
+| 13 | Kestrel Studio | Copy `/shorts` for long horizontal videos (new layout spec, longer scripts) | later |
+| 14 | (optional) publishing helpers | Title/description/tags/thumbnail suggestions, upload preparation | optional |
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 16. Working agreements with the user
+
+ - The user is a builder, not a programmer by trade, on Windows/PowerShell. Design first; agree the shape before writing code; keep each file's job small and clear.
+ - Changes to existing files: "Find `<one exact line>` -> Replace ..." edits (single-line anchors where possible; a multi-line find only when needed). New or long files and zips are delivered as DOWNLOADS (copying long code from chat caused typos). Always state the file's path.
+ - Always give the exact PowerShell commands to test (py_compile, then the CLI), say what to look for, and ask the user to paste the output. Two things the assistant cannot do: run ComfyUI/Ollama/F5/Remotion rendering on the user's machine, or see the user's screen. Anything not run on the user's machine must be flagged as untested; the assistant may type-check TypeScript and test pure Python logic in its own sandbox.
+ - Be honest about status and limits (the user asked for realistic percentages, not optimism): at this point the individual stages are mostly built (roughly two thirds of the total work); the integration (runner), human review page, master stitch and element library are the remaining large pieces.
+ - Do not reopen settled decisions (part 13); do note when new evidence argues for changing one.
+ - Token economy: answer what was asked; prefer prose + one table; no repeated recaps.
+ - Safety: keep the adult-content gate code-only; never weaken the safety negatives; never add NSFW-capable behaviour by default.
+ - The user keeps the previous chat's handoff files in `shorts\docs` (`KESTREL_HANDOFF_1.md`, `KESTREL_HANDOFF_2.md`). This report supersedes both.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 17. Annotated file tree (the user's tree after removing the legacy folder) and clean-up plan
+
+Legend: ACTIVE = used by the current pipeline; ART = media assets; GEN = generated at run time; LEGACY? = belongs to the first (Pillow-rendering) design, probably unused: verify before deleting; STRAY = delete.
+
+```
+shorts\
+  __init__.py
+  diagnose_registry.py                 dev tool (registry diagnostics)                          keep as tool or move to tools\
+  ollama_context_diagnostic.py         dev tool (context-size test)                              move to tools\
+  ollama_larger_response_test.py       dev tool                                                   move to tools\
+  search_sample.json                   sample search response (test fixture)                    move to tests\fixtures\
+  visual_director_smoke_test.py        old smoke test of the first visual director               LEGACY?
+  agents\                              ACTIVE: architect, researcher, script_refiner, story_director, reviewer, visual_director,
+                                       image_prompter, voice_director, frame_supervisor, _common
+                                       (__pycache__ still holds director/proofreader/visualizer pyc: delete the folder)
+  app\
+    orchestrator.py                    ACTIVE (stage 1)
+    workflow_runner.py                 OLD, to be rewritten (part 12.2)
+    workflow_controller.py             OLD, to be rewritten (part 12.2)
+  assets\                              LEGACY? first-design asset system: asset_analyzer.py, asset_geometry.py (duplicates of
+                                       engines\visual\*), asset_manager.py, avatar_pose_system.py, avatars_config.json
+  avatars\                             ART: <family>\{source, canonical, poses\<character>} for history, science, survival, mystery,
+                                       mythology, genius, guests, forge, dragons. Only `history` is wired to the registry.
+                                       (the many __init__.py inside art folders are unnecessary)
+  composition\                         LEGACY? composition_rules.py, layout_engine.py (old composition engine; its AssetGeometry
+                                       now lives in engines\visual\asset_geometry.py)
+  core\
+    config.py, llm.py, run_context.py, registry_loader.py, search.py, geometry.py        ACTIVE
+    models\                            ACTIVE typed models: avatar, channel, channel_character_access, character, content_family,
+                                       research_result, script, story_plan, theme, voice_profile, world, _serde
+                                       LEGACY? scene, short, beat, text_event, visual_segment, character_staging (old renderer)
+    registry\                          ACTIVE JSON registry: avatars (old_man, old_woman), channels (history), characters (old_man,
+                                       old_woman), themes (vox_history), voices (old_man_voice, old_woman_voice), worlds
+                                       (ancient_history). `characters\New PY File.py` = STRAY (empty)
+  creative\catalogs\                   ACTIVE: asset, audio, beat_role, narrative, visual, visual_style, voice (old, still imported
+                                       by the reviewer); legacy\ = unused
+  diagnostics\antikythera_20261009_*   old sample run outputs (archive or delete)
+  docs\                                notes and the two earlier handoffs; keep (add this report and KESTREL_STATE.md)
+  engines\
+    audio\audio_rules.py               ACTIVE
+    image\comfyui_api.py, image_service.py, realism_lab.py                                      ACTIVE
+    legacy\                            moved old engines (comfyui_api_old, pan_zoom_engine, video_stitcher, voice_engine,
+                                       whisper_sub): reference only; video_stitcher/pan_zoom_engine ideas may inform the master stitch
+    motion\                            empty (placeholder)
+    video\scene_compiler.py, renderer_check.py                                                  ACTIVE
+    visual\asset_analyzer.py, asset_geometry.py, layout_spec.py, visual_rules.py                ACTIVE
+    voice\voice_engine.py, f5_worker.py, alignment.py, probe.py                                  ACTIVE
+          voice_placeholder_and_details.txt   notes
+  rendering\scene_renderer.py          LEGACY? old Pillow scene renderer (+ smoke-test error logs)
+  runtime\                             GEN: asset_analysis.json, asset_geometry.json, asset_wishlist.json, image_timing.json,
+                                       realism_lab\ (sheets), voice_selftest\, runs\ (see below)
+    runs\20261024_..._7b13fc           THE TEST RUN (full: stages, images, audio, scenes). Keep.
+    runs\20261018_*, 20261021_*, 20261026_*, 20261027_*   older eye runs (partial); runs\<32-hex>   empty test folders: delete
+  tests\                               tests of the old design (composition, rendering, text, assets, integration, agents\test_director);
+                                       agents\test_orchestrator_to_script_refiner.py and test_ollama_*.py may still be meaningful.
+                                       No tests exist yet for the compiler, overrides, voice engine, audio/visual rules.
+  text\typography_engine.py            LEGACY? old Pillow typography (text fitting now lives in layout_spec.fit_text)
+```
+Remotion (`C:\AI_Studio\Projects\Remotion`):
+```
+  package.json, node_modules\, out\ (renders)            standard
+  src\index.ts, Root.tsx                                  ACTIVE (registers KestrelBeat)
+  src\kestrel\Backdrop.tsx, Beat.tsx, Layers.tsx, Subtitles.tsx, types.ts, util.ts   ACTIVE (+ catalog.generated.ts after `renderer_check --write-ts`)
+  src\Composition.tsx, Composition.tsx.bak, experiments\*.tsx                              leftovers
+  public\fonts\static\Inter_{18,24,28}pt-*.ttf (+ variable fonts)     ACTIVE (heading Inter_28pt-Bold, body Inter_28pt-Medium)
+  public\audio\{music,sfx,ambience}\_hints.json                        library folders, EMPTY of audio
+  public\kestrel\{lines,overlays,particles,textures,transitions}\_hints.json   library folders, EMPTY
+  public\runs\<run>\{audio,avatars,images}                             staged copies for the test run
+  kestrel_remotion\                                                    empty folder: delete
+```
+Before deleting legacy folders run this import check (nothing should print for a safe deletion):
+```
+Get-ChildItem -Recurse -Filter *.py agents,app,core,creative,engines | Select-String -Pattern "composition|rendering|typography_engine|from assets|import assets|avatar_pose_system|asset_manager" | Select-Object Path, LineNumber, Line
+```
+Suggested order: commit to GitHub; delete `__pycache__` folders and empty test runs; move root dev scripts to `tools\`; run the check; move legacy folders into a `legacy\` archive (not delete) for one release; re-run the full test chain on the eye run.
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 18. How to start Kestrel 3
+
+Files to upload to the new chat (nothing else is needed unless the task touches it):
+ - ALWAYS: this report (`KESTREL_SYSTEM_REPORT.md`). The project notes in the Kestrel project memory contain the decisions and history in short form.
+ - For the RUNNER/CONTROLLER task: `app/workflow_runner.py`, `app/workflow_controller.py`, `core/run_context.py`, `core/config.py` (the `LLM_STAGES` and path part), `app/orchestrator.py` (only its public functions' signatures if it is long).
+ - For the REVIEW PAGE: the runner's API once it exists, `engines/video/scene_compiler.py` (for the overrides format), `engines/voice/voice_engine.py` (CLI and overrides), `scenes/overrides_*.json` examples.
+ - For REMOTION work: `src/kestrel/*.tsx|ts`, `engines/video/renderer_check.py`, `creative/catalogs/visual_catalog.py` (element content schemas), one `scene_beat_N.json`.
+ - For AGENT TUNING: the specific agent file plus the stage JSON it produced (for example `visual_plan.json`) and its terminal output.
+ Not needed: the search service, avatar art, registry files (unless editing them), engines already finished, tests, legacy folders.
+
+First message to paste in the new chat (inside the Kestrel project):
+> Continue Kestrel Shorts from KESTREL_SYSTEM_REPORT.md (attached) and the project notes. Do not redo settled decisions. First task: rewrite `app/workflow_runner.py` and `app/workflow_controller.py` per part 12.2 so a whole run (prompt to scenes, with the two gates as pause points) works from one command and resumes after Ctrl+C. I will attach the current versions of those two files, `core/run_context.py` and the LLM_STAGES part of `core/config.py`.
+
+Open questions that need the user's answer sooner or later (none blocks the runner): which topics/channels come next (a history topic is recommended as the next end-to-end test, e.g. "how Roman roads were built, in about 45 seconds"); whether to add music/effects files now; whether to keep the adult LoRAs (decided at the very end); whether the page should also support voice recording or only text chat; target loudness and export location of the final mp4.
+
+Glossary: beat = a section of the story with one role (hook, explanation, ...); shot = one visual setup inside a beat; unit = one spoken sentence (the voice engine's granularity); cue = the narration phrase where a shot starts; cut-out = a picture with its background removed; element = a text-graphic (flow, table, chart...); scene file = the compiled per-beat JSON Remotion reads; overrides = the small JSON of changes laid over the plan; gate = a point where the pipeline waits for the human; wishlist = assets/tones the plans wanted but the library lacks.
+
+
+---------------------------------------------------------------------------------------------------------------------
+
+## 19. Things the author of this report could not verify (check before relying on them)
+
+This report was written from the work done in the chat and from the tree listing. These files were never shown in the second chat, so their details come
+from the earlier handoff and may have drifted. Cheap checks (PowerShell, from the shorts folder):
+ - Old runner/controller really are the old versions: `Select-String -Path app\workflow_runner.py,app\workflow_controller.py -Pattern "orchestrator|visual_director|voice_director|image_service"` (expect no hits for the newer stages).
+ - Which LLM stages have options: `Select-String -Path core\config.py -Pattern "LLM_STAGES" -Context 0,30`.
+ - Whether `ctx` has the methods the runner needs: `Select-String -Path core\run_context.py -Pattern "def "`.
+ - Whether legacy folders are imported anywhere (part 17 command).
+ - Registry health: `python -m core.registry_loader` (expect 0 errors).
+ - That every vocabulary the director may use is drawn: `python -m engines.video.renderer_check`.
+ - Names of the `core/models` fields used in part 4 (they are "main fields", not a full schema): open `core/models/research_result.py`, `story_plan.py`, `script.py`.
+If a statement in this report contradicts the code, trust the code and fix the report.

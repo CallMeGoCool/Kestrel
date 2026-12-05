@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "style_id": "narrative_story",
+  "name": "Narrative story",
+  "description": "Picture-led storytelling: full-bleed generated pictures with calm camera moves, a few text cards, quiet transitions.",
+  "motion_level": "calm",
+  "no_picture_fill": false,
+  "agents": ["frame_supervisor"],
+  "loud_transitions": [],
+  "max_loud_per_beat": 0,
+  "kinetic": {"max_share": 0.2, "max_run": 1},
+  "tiers": {
+    "calm":   {"transitions": ["cut", "fade", "slide", "wipe"], "backdrops": ["gradient", "spotlight", "flat"], "text_motions": ["pop", "slide_up", "fade"], "overlays": []},
+    "steady": {"transitions": ["cut", "fade", "slide", "wipe"], "backdrops": ["gradient", "spotlight", "flat"], "text_motions": ["pop", "slide_up", "fade"], "overlays": []},
+    "high":   {"transitions": ["cut", "fade", "slide", "wipe"], "backdrops": ["gradient", "spotlight", "flat"], "text_motions": ["pop", "slide_up", "fade"], "overlays": []}
+  }
+}

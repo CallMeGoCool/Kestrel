@@ -115,6 +115,7 @@ LLM_STAGES = {
     "image_prompter":  {"num_ctx": 6144, "num_predict": 1600, "temperature": 0.35},
     "voice_director":   {"num_ctx": 6144, "num_predict": 1400, "temperature": 0.4},
     "frame_supervisor": {"num_ctx": 8192, "num_predict": 1400, "temperature": 0.3},
+    "motion_director": {"num_ctx": 8192, "num_predict": 1400, "temperature": 0.5},
 }
 
 # With streaming, this is the longest silence allowed between tokens,
