@@ -83,7 +83,7 @@ F5_TTS_MODEL_DIR = MODELS_DIR / "F5-TTS"
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 OLLAMA_URL = OLLAMA_BASE_URL + "/api/generate"   # legacy name, kept
-OLLAMA_MODEL = "qwen3:8b"
+OLLAMA_MODEL = "qwen3.5:4b-q8_0"
 OLLAMA_TIMEOUT = 300                              # legacy; see LLM_IDLE_TIMEOUT
 
 COMFYUI_URL = "http://127.0.0.1:8188"
