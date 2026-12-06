@@ -13,6 +13,8 @@ Kestrel Shorts - one command from prompt to video
     python -m app.run --latest --gate beat approve-all                                human gate 2 (or the review page)
     python -m app.run --latest --reset-from visual_director                           run this stage and everything after it again
     python -m app.run --latest --until images                                         stop after a stage (to look at it)
+    python -m app.run --latest --revise-image m4 a Roman soldier laying stones        redo one picture from your note
+    python -m app.run --latest --reopen                                               open the beat review again (approvals stay)
 
 It runs until it needs you (a question, a gate), fails, or finishes. Ctrl+C stops it safely; the same command continues.
 Set $env:KESTREL_STYLE = "motion_graphics" first to try the other production style on a channel.
@@ -52,6 +54,10 @@ def show(status: Dict[str, Any]) -> None:
         for key in ("read", "script_lines", "shots", "review_verdict", "beats", "next"):
             if key in info and info[key] not in (None, [], ""):
                 print(f"    {key}: {info[key]}")
+        if info.get("suggestions"):
+            print("    the review suggests (you decide):")
+            for line in info["suggestions"]:
+                print(f"      - {line}")
         if info.get("unresolved"):
             print("    problems the review could not resolve:")
             for line in info["unresolved"]:
@@ -72,6 +78,10 @@ def main() -> None:
     parser.add_argument("--answer", help="your answer to the Orchestrator's clarification question")
     parser.add_argument("--gate", nargs="+", metavar=("NAME", "ACTION"), help="script approve|suggest \"note\"|reject \"why\"; beat approve-all")
     parser.add_argument("--force", action="store_true", help="approve the script even if the final review still finds grave problems")
+    parser.add_argument("--revise-image", nargs="+", metavar=("IMAGE", "NOTE"),
+                        help="redo one picture from your note, for example: --revise-image m4 a Roman soldier laying stones")
+    parser.add_argument("--no-dependents", action="store_true", help="with --revise-image: do not redraw pictures made from it")
+    parser.add_argument("--reopen", action="store_true", help="open the beat review again (your approvals stay) so the video can be rendered again")
     parser.add_argument("--reset-from", metavar="STAGE", help=f"one of: {', '.join(EARLY + STAGES)}")
     parser.add_argument("--until", default="", metavar="STAGE", help="stop after this stage")
     parser.add_argument("--no-continue", action="store_true", help="after a gate answer or a reset, do not run on")
@@ -88,6 +98,17 @@ def main() -> None:
         if args.answer:
             show(pipe.answer_clarification(args.answer))
             return
+        if args.revise_image:
+            if len(args.revise_image) < 2:
+                raise PipelineError("--revise-image needs the image id and your note, for example: --revise-image m4 a Roman soldier laying stones")
+            record = pipe.revise_image(args.revise_image[0], " ".join(args.revise_image[1:]), with_dependents=not args.no_dependents)
+            print(f"\nRedrew: {', '.join(record['redo'])}. Beats to review again: {', '.join(record['beats']) or '-'}.")
+            print("Look at them, then approve (--gate beat approve-all) and run --latest again to render.")
+            if args.no_continue:
+                return
+        if args.reopen:
+            pipe.reset_from("beat_review", keep_approvals=True)
+            print("Beat review reopened; your approvals are kept.")
         if args.reset_from:
             pipe.reset_from(args.reset_from)
             print(f"Reset from {args.reset_from}.")

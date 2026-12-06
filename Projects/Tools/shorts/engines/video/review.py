@@ -90,6 +90,11 @@ def reset(run_dir: Path, beat: str) -> None:
     _set(run_dir, beat, "pending")
 
 
+def mark_changed(run_dir: Path, beat: str) -> None:
+    """A beat whose pictures or scenes were rebuilt must be looked at again."""
+    _set(run_dir, beat, "changed")
+
+
 def status(run_dir: Path) -> List[Dict[str, str]]:
     state = load(run_dir)
     return [{"beat_id": b, **state["beats"][b]} for b in beat_ids(run_dir)]

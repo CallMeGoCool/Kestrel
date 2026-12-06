@@ -316,7 +316,7 @@ class KestrelPipeline:
 
     # ---- reset ------------------------------------------------------
 
-    def reset_from(self, stage: str) -> None:
+    def reset_from(self, stage: str, keep_approvals: bool = False) -> None:
         """Forget `stage` and everything after it (the engines' own caches keep what is still valid) so it runs again."""
         order = EARLY + STAGES
         if stage not in order:
@@ -339,7 +339,7 @@ class KestrelPipeline:
             workflow.pop("finished_at", None)
         self.ctx.finalization.update(status="pending", video_artifact=None, completed_at=None)
         self._save()
-        if "beat_review" in dropped:
+        if "beat_review" in dropped and not keep_approvals:
             self.forget_approvals()
 
     # ---- the gates --------------------------------------------------
@@ -419,6 +419,25 @@ class KestrelPipeline:
         if data is None:
             raise StageProcessError(f"The stage should have written stages/{stage_file}.json, but it is missing.")
         return data
+
+    def revise_image(self, media_id: str, note: str, with_dependents: bool = True) -> Dict[str, Any]:
+        """The human's "this picture is wrong": a new prompt from the note, only the affected pictures redrawn, the scenes
+        compiled again, and the beats that show them marked for review. Other beats keep their approval."""
+        self._reload()
+        if not self._done("images"):
+            raise PipelineError("The pictures are not drawn yet. Until then, change things with: --gate script suggest \"your note\"")
+        self.require_ollama()
+        self.require_comfy()
+        self.run("agents.image_reviser", ["--media", media_id, "--note", note] + ([] if with_dependents else ["--no-dependents"]))
+        record = self.need_file("image_revisions")[-1]
+        self.run("engines.image.image_service", ["--go", "--only", ",".join(record["redo"])])
+        self.run("engines.video.scene_compiler")
+        from engines.video import review
+        for beat in record["beats"]:
+            review.mark_changed(self.ctx.run_directory, beat)
+        if self._done("master") or self._pipe().get("status") == "completed":
+            self.reset_from("beat_review", keep_approvals=True)
+        return record
 
     def make_visual_plan(self, phase: str = "draft", feedback: Optional[Dict[str, Any]] = None,
                          previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -505,6 +524,8 @@ def _stage_script_gate(p: KestrelPipeline) -> Dict[str, Any]:
         "read": [str(p.ctx.stage_output_path("story_director")), str(p.ctx.stage_output_path("visual_plan"))],
         "script_lines": len(script.get("sections", [])), "shots": len(plan.get("shots", [])), "review_verdict": review.get("verdict"),
         "unresolved": [i.get("problem", "") for i in review.get("issues", []) if i.get("severity") == "grave"],
+        "suggestions": [f"{i.get('check')} {i.get('beat_id')}: {i.get('problem')}" for i in review.get("issues", [])
+                        if i.get("severity") == "suggestion"][:10],
         "answer_with": ["python -m app.run --latest --gate script approve", "python -m app.run --latest --gate script suggest \"your note\"",
                         "python -m app.run --latest --gate script reject \"why\""]})
 
@@ -525,7 +546,11 @@ def _stage_voice(p: KestrelPipeline) -> Dict[str, Any]:
 def _stage_image_prompter(p: KestrelPipeline) -> Dict[str, Any]:
     p.require_ollama()
     p.run("agents.image_prompter")
-    p.need_file("image_prompts")
+    prompts = p.need_file("image_prompts")
+    blocked = [f"{m}: {v.get('blocked')}" for m, v in prompts.items() if v.get("blocked")]
+    if blocked:
+        raise PipelineError("These pictures cannot be drawn as planned (the Visual Director must change them):\n  " + "\n  ".join(blocked)
+                            + "\nUse --reset-from visual_director to plan again, or --gate script suggest \"note\" before the script gate.")
     return {"stage_file": "image_prompts"}
 
 

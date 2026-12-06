@@ -35,7 +35,7 @@ from engines.image.image_service import collect, lora_menu, slot_aspect
 STAGE = "image_prompter"
 CHUNK = 6                      # images written per model call
 SUBJECT_WORDS = (10, 70)
-LOOK_WORDS = (5, 30)
+LOOK_WORDS = (5, 18)
 _WRITING = re.compile(r"\b(text|texts|caption|captions|label|labels|labeled|labelled|letters|lettering|"
                       r"words|typography|subtitle|subtitles|logo|logos|arrow|arrows|diagram|diagrams)\b", re.IGNORECASE)
 
@@ -102,7 +102,7 @@ Visual identity (the look and mood this channel and world always keep):
 {lines or '- (none given)'}
 
 Write:
-- look: {LOOK_WORDS[0]} to {LOOK_WORDS[1]} words of comma-separated phrases describing how every image looks: lighting, colour palette, materials, camera and film feel. Follow the identity. Do not describe any subject, place or object, and mention no text. Images must be sharp and well exposed: never ask for soft focus, blur, haze or heavy grain.
+- look: {LOOK_WORDS[0]} to {LOOK_WORDS[1]} words of comma-separated phrases describing how every image looks: lighting, colour palette, camera and film feel. Never name materials or objects such as stone, wood, cloth or metal: each image's own subject supplies those. Follow the identity. Do not describe any subject, place or object, and mention no text. Images must be sharp and well exposed: never ask for soft focus, blur, haze or heavy grain.
 - base_negative: up to 15 words naming what must never appear because it would break this look (another era, another art style, and so on).
 Return JSON only."""
     schema = {"type": "object", "properties": {"look": {"type": "string"}, "base_negative": {"type": "string"}},
@@ -138,8 +138,8 @@ def _prompt_chunk(info: Dict[str, Any], beat_id: str, beat: Dict[str, str], imag
     prompt = f"""Task: write the image prompts for part of ONE beat of a short video.
 
 Topic: {info['topic']}
-Beat: {beat_id}, about: {beat.get('about') or 'n/a'}
-Narration: {(beat.get('narration') or '')[:300]}
+Beat: {beat_id}. Every picture shows the real subject of the video in its real setting, never the everyday comparisons (a house, a garden, a driveway, a skateboard) that the narration uses to explain it.
+Narration(context only; do not draw its comparisons): {(beat.get('narration') or '')[:200]}
 Code adds this look to every image, so do NOT repeat it: {look}
 
 Images to write prompts for:
@@ -191,7 +191,7 @@ Return JSON only."""
                                  "without 'same composition'.")
             hit = next((t for t in banned if re.search(rf"\b{re.escape(t)}\b", lowered)), None)
             if hit:
-                raise ValueError(f"{mid}: do not mention {hit!r}; the video's characters never appear in generated images.")
+                raise ValueError(f"{mid}: do not mention {hit!r}; the video's pictures never show the cast, or modern objects on a period channel. Describe the real historical subject instead.")
             if mode_of[mid] == "variation" and "same composition" not in lowered:
                 raise ValueError(f"{mid}: a variation must say 'same composition' and restate what the earlier image contains.")
             found[mid] = {"subject": subject, "negative": _clean(item.get("negative")),
@@ -263,6 +263,8 @@ def run_image_prompter(plan: Dict[str, Any], *, context: Any = None, script: Opt
             banned.append(str(member["name"]).lower())        # e.g. 'old man': people only as distant figures
         banned += [str(p["pose_id"]).lower() for p in registry.pose_menu(member["id"]) if p.get("pose_id")]
 
+    if "no modern" in f"{identity['channel']} {identity['world']}".lower():       # a period channel: no modern objects in any picture
+        banned += ["modern", "contemporary"]
     meta: Dict[str, Dict[str, str]] = {}
     brief_of: Dict[str, str] = {}
     for shot in plan.get("shots", []):
@@ -304,7 +306,7 @@ def run_image_prompter(plan: Dict[str, Any], *, context: Any = None, script: Opt
                 cast = _cast_hit(item["brief"], banned)
                 if cast:
                     _blocked(prompts, item["media_id"],
-                             f"The brief shows the cast ({cast!r}). Generated images never show the cast: "
+                             f"The brief contains {cast!r}, which this video's pictures never show (the cast, or modern objects on a period channel): "
                              "the Visual Director should use the avatar or describe a place or object instead.")
                     continue
                 mode = "variation" if item["source"] == "variation" and item["base"] else "new"

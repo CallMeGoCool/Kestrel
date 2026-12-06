@@ -203,6 +203,27 @@ def _estimate(kind: str, content: Dict[str, Any], region: Rect) -> Tuple[float, 
     return float(height), parts, ("" if parts == 1 else f"about {parts} parts")
 
 
+ELEMENT_WORD_LIMITS = {"definition": {"term": 3, "meaning": 14}, "callout": {"text": 6}, "quote": {"text": 22}, "headline": {"text": 12},
+                       "stat": {"caption": 8}, "counter": {"caption": 8}, "lower_third": {"title": 4, "subtitle": 8},
+                       "equation": {"caption": 10}}
+LABEL_KINDS, MAX_LABEL_WORDS = {"flow": "steps", "list": "items"}, 4
+
+
+def over_limit(element: Dict[str, Any]) -> List[str]:
+    """Elements too wordy to be read in the few seconds they are on screen (a definition card of 24 words needed 8.9 s)."""
+    kind, content, out = element.get("kind"), element.get("content") or {}, []
+    for key, limit in ELEMENT_WORD_LIMITS.get(kind, {}).items():
+        n = len(str(content.get(key, "")).split())
+        if n > limit:
+            out.append(f"{kind}.{key} has {n} words (at most {limit}): it cannot be read in the time it is on screen")
+    key = LABEL_KINDS.get(kind)
+    if key and isinstance(content.get(key), list):
+        long = [str(x) for x in content[key] if len(str(x).split()) > MAX_LABEL_WORDS]
+        if long:
+            out.append(f"{kind}: items are labels of at most {MAX_LABEL_WORDS} words, not sentences ({len(long)} too long, for example {long[0][:40]!r})")
+    return out
+
+
 def check_load(shot: Dict[str, Any]) -> Dict[str, Any]:
     """Does the text-like content of a shot fit the screen, with a free strip left for the subtitles?
     (Pictures, backdrops and the avatar do not count: the subtitles go over them.)"""
@@ -481,6 +502,8 @@ def check_plan(plan: Dict[str, Any], findings: List[str], banned: List[str], the
                 else:
                     grouped.setdefault(message, []).append(str(media.get("media_id")))
         for element in shot.get("elements") or []:
+            for message in over_limit(element):
+                add("warning", shot, "element", message, "Shorten it so it can be read in the time it is on screen.")
             for message in check_element(element, findings):
                 add("error", shot, "element", message)
         for item in shot.get("text") or []:

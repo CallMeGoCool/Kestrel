@@ -62,6 +62,7 @@ LENGTH_DEFAULT = ((0.75, 1.25), (0.5, 1.5))
 UNSUPPORTED_GRAVE_AT = 3       # this many numbers missing from the research make it grave
 UNSUPPORTED_CLAIMS_GRAVE = 4   # this many unsupported claims (from the proof-read) are worth a warning
 CAMEO_MAX_SHARE, CAMEO_MAX_RUN = 0.4, 2
+SENTENCE_VARIETY_MIN = 0.45    # spread of the sentence lengths divided by their average; below this the script sounds machine-written
 
 
 # ----------------------------------------------------------------------
@@ -256,6 +257,21 @@ def _check_script(out: _Issues, script: Script, research: ResearchResult, plan: 
         if len(askers) >= 3 and len(set(askers)) == 1:
             out.add(SUGGESTION, "balance", f"{askers[0]} asks every question while the other only answers.",
                     suggestion="Let the characters trade angles instead of one asking and one answering.")
+
+    # Rhythm and comparisons: uniform sentence lengths and stacked similes read as machine-written
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", script.full_text) if s.strip()]
+    lengths = [len(s.split()) for s in sentences]
+    if len(lengths) >= 8:
+        mean = sum(lengths) / len(lengths)
+        spread = (sum((n - mean) ** 2 for n in lengths) / len(lengths)) ** 0.5
+        if spread / mean < SENTENCE_VARIETY_MIN:
+            out.add(SUGGESTION, "rhythm", f"The sentences are almost all the same length ({min(lengths)} to {max(lengths)} words, "
+                    f"average {mean:.0f}), which sounds machine-written.",
+                    suggestion="Mix short punchy sentences (3 to 6 words) with longer ones (12 to 20).")
+    similes = [s for s in sentences if re.search(r"\b(?:like (?:a|an|the)\b|as if\b|as though\b)", s, re.IGNORECASE)]
+    if len(similes) >= 3:
+        out.add(SUGGESTION, "rhythm", f"{len(similes)} sentences are comparisons ('like a ...'); one is plenty.",
+                suggestion="State the fact directly in all but the clearest comparison.")
 
     # Reading level against the audience
     grade = _reading_grade(script.full_text)

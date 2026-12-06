@@ -51,8 +51,8 @@ TEXT_ANCHOR = {"attention": "upper_center", "explanatory": "lower_center"}
 CORNERS = ["bottom_right", "bottom_left"]          # an avatar keeps its corner: first character right, second left
 VISUALS = ["photo", "cutout", "photo_set", "sequence", "element", "text_only"]
 PICTURES = ("photo", "cutout", "photo_set", "sequence")
-ELEMENT_LIMITS = {"flow": [("steps", 2, 6)], "list": [("items", 2, 6)], "timeline": [("events", 2, 6)],
-                  "ranking": [("items", 3, 6)], "table": [("rows", 2, 8)], "chart": [("labels", 2, 8), ("values", 2, 8)]}
+ELEMENT_LIMITS = {"flow": [("steps", 2, 3)], "list": [("items", 2, 3)], "timeline": [("events", 2, 4)],
+                  "ranking": [("items", 3, 6)], "table": [("rows", 2, 5)], "chart": [("labels", 2, 6), ("values", 2, 6)]}
 
 
 # ----------------------------------------------------------------------
@@ -197,7 +197,7 @@ Rules:
 - A photograph can only show real things: objects, places, scenes, silhouettes or distant figures. Cross-sections, diagrams, rays, arrows, maps, charts and writing are elements, never pictures. Close-ups of faces, eyes or skin only when the topic is about them, and then one plain macro at most.
 - subject: what the picture or element is about, up to 10 words, never a character or avatar name. intent: up to 12 words.
 - A cutout is a solid object with a clear outline (a camera, a lens, a globe, a tool): never a body part (an eye, a hand, a face), an organ, a cross-section, a scene or anything diffuse. A comparison is a photo_set with ONE subject per picture.
-- Pictures are for things a camera could photograph: objects, places, people at work. Body parts, organs, anatomy, mechanisms inside something and abstract processes are NOT photos: show them with an element (flow, labels, comparison, list) and leave the picture out. Never use more than two pictures of the same subject in the whole video.
+- Pictures are for things a camera could photograph: objects, places, people at work. Body parts, organs, anatomy, mechanisms inside something and abstract processes are NOT photos: show them with an element (flow, labels, comparison, list) and leave the picture out. Never use more than two pictures of the same subject in the whole video. Picture the real subject of the narration, never a comparison it makes: if a line says the road slopes 'like a skateboard ramp' or is 'like a driveway with a drain', show the Roman road and its drainage, never a skateboard, a driveway or a house. A period channel never shows modern objects.
 - avatar: {avatar_rule} (level '{level}').
 - kinetic: true only for one punchy line in the whole video, rarely. particles: leave "" unless atmosphere really needs it.
 - element_kind is only used when visual is element; otherwise give any value.
@@ -291,7 +291,7 @@ Earlier images you may reuse or vary (id: what it shows):
 {index}
 
 Write {count}.
-- brief: 8 to 20 words describing ONLY the subject (never the backdrop or the style): concrete, pictureable, what a photograph could show. No writing, labels, arrows or diagrams. No character names. Each picture shows ONE subject: a comparison is two separate pictures (a lens in one, an eye in the other), never two things in one picture.
+- brief: 8 to 20 words describing ONLY the subject (never the backdrop or the style): concrete, pictureable, what a photograph could show. No writing, labels, arrows or diagrams. No character names. Never a comparison from the narration (no house, garden or driveway unless the topic is about one). Each picture shows ONE subject: a comparison is two separate pictures (a lens in one, an eye in the other), never two things in one picture.
 - source: generate (a new picture), reuse (ref = the id of an earlier image shown unchanged: write no new description) or variation (ref = an earlier image, change small, medium or large: the same subject from a new angle or at another time).
 {'- sequence: each view after the first is a variation (source variation, ref "previous") of the one before, a step of the zoom or reveal. Its brief must say what changes (closer, from another side, a later moment): never repeat the first brief.' + chr(10) if visual == 'sequence' else ''}- framing: how close the picture is.
 {'- backdrop: what sits behind the cut-out: kind and colour role.' + chr(10) if visual == 'cutout' else ''}{texts}Return JSON only."""
@@ -315,6 +315,21 @@ Return JSON only."""
 # ----------------------------------------------------------------------
 # Main entry point
 # ----------------------------------------------------------------------
+
+def _shorten(kind: str, content: Dict[str, Any], problems: List[str], num_predict: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """One small call: the same element, shorter, so a viewer can read it in the time it is on screen."""
+    schema = _fill_schema("element", kind, [])["properties"]["content"]
+    prompt = (f"Shorten this {kind} so a viewer can read it in a few seconds. Keep the meaning and the facts, drop everything else. "
+              f"Problems: {'; '.join(problems)}.\nCurrent content (JSON): {json.dumps(content, ensure_ascii=False)}\n"
+              "Return the shortened content as JSON in exactly the same shape. Return JSON only.")
+    try:
+        shorter = llm.generate_json(STAGE, prompt, schema=schema, retries=1, num_predict=num_predict)
+    except llm.LLMError as exc:
+        if exc.kind != "invalid_json":
+            raise
+        return None
+    return _clean_content(shorter) if isinstance(shorter, dict) else None
+
 
 def run_visual_director(
     script: Any = None,
@@ -491,10 +506,14 @@ def run_visual_director(
             if visual == "element":
                 content = filled.get("content") if isinstance(filled.get("content"), dict) else {}
                 content = _clean_content(content)
+                over = vr.over_limit({"kind": kind, "content": content})
+                if over:                                   # too wordy for the time it will be on screen: ask once for a shorter version
+                    content = _shorten(kind, content, over, num_predict) or content
                 element = {"kind": kind, "content": content,
                            "source_findings": [n for n in filled.get("source_findings") or []
                                                if isinstance(n, int) and not isinstance(n, bool)]}
                 problems = vr.check_element(element, findings)
+                problems += vr.over_limit(element)
                 blob = " ".join(vr._texts(content)).lower()
                 if any(re.search(rf"\b{re.escape(t)}\b", blob) for t in banned):
                     problems.append("it names a character")
