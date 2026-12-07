@@ -181,7 +181,7 @@ Must not be overstated:
 Rules:
 - Use only the facts above. Add no facts, numbers or dates that are not listed.
 - Open with the hook idea in the first section. Land the main takeaway in the beat marked as the conclusion; a beat after it, if any, is a short light closing note. Never repeat the hook as the ending.
-- Write for the audience above: short sentences (about 15 words or fewer), everyday words, no jargon. Explain each beat the way its 'explain as' note says. Use at most one analogy per beat, and never reuse the same comparison (a camera, say) in different beats. An analogy may add no new fact or number.
+- Write for the audience above: short sentences (about 15 words or fewer), everyday words, no jargon. Explain each beat the way its 'explain as' note says. Use at most ONE analogy in the whole video, only for a beat marked 'complex', and never reuse it. An analogy may add no new fact or number.
 - Do not explain what the audience already knows: 'the Roman emperor Julius Caesar', not his biography.
 - Each beat follows naturally from the previous one, as its link says; use plain connecting phrases (so, but, which raises the question), and begin each beat after the first by picking up an idea or word from the end of the previous one.
 - Plain spoken sentences. No headings, no stage directions, no character names, no dialogue.

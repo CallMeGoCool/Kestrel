@@ -116,7 +116,8 @@ def _example_schema(example: Any) -> Dict[str, Any]:
 def _clean_content(value: Any) -> Any:
     """Remove citation markers like [2] that the model copies from the findings."""
     if isinstance(value, str):
-        return re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", value).strip()
+        value = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", value).strip()
+        return re.sub(r"^(?:source_findings\s*:?\s*,?\s*)?(?:text|step|item|label)\s*:\s*", "", value, flags=re.IGNORECASE)
     if isinstance(value, list):
         return [_clean_content(v) for v in value]
     if isinstance(value, dict):

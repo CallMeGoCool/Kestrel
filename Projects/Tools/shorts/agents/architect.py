@@ -89,7 +89,7 @@ def _limits(info: Dict[str, Any]) -> tuple:
     """(max beats, max key points per beat), from the length the user wants."""
     seconds = info["user_seconds"]
     if seconds:
-        beats = max(1, min(MAX_BEATS, round(config.clamp_duration(seconds) / 20)))
+        beats = max(2, min(MAX_BEATS, round(config.clamp_duration(seconds) / 15)))
         return beats, (1 if seconds <= 45 else 3)
     if info["length_style"] == "brief":
         return 4, 1
@@ -155,7 +155,7 @@ Rules:
 - hook: one sentence for a general audience: a surprising, relatable idea (a scale comparison, a number tied to everyday life, a common misconception, or a what-if). Build it on a hook candidate when one fits and give its number ONLY in the hook_candidate field (0 if you use none); never write the number or the word hook_candidate inside the hook sentence. hook_style: one of {hook_styles}. Never open with a generic statement. Honest, no clickbait.
 - The audience is the general public, not specialists. Famous people, places and basic ideas are already known to them: list them in assumed_knowledge and do not plan to explain them.
 - glossary: up to 5 hard terms the video really needs. For each give plain words and, for a hard idea, an everyday analogy to say first. Use only terms your beats actually use, and give each hard idea its OWN everyday comparison: never reuse one comparison (a camera, say) for several terms. Leave out terms the video can avoid.
-- beats: use as few as the topic needs ({sizing}). Each beat has a one-sentence summary, its purpose, key_points (the specific facts it covers, kept short), and a link saying how it follows the previous beat: {links}. The first beat is 'opens'. Prefer therefore, but, raises_question, callback and example; use and_then rarely.
+- beats: use as few as the topic needs ({sizing}). A video of 40 seconds or more has at least three beats: a hook, one or more explanation beats, and a conclusion. Each beat has a one-sentence summary, its purpose, key_points (the specific facts it covers, kept short), and a link saying how it follows the previous beat: {links}. The first beat is 'opens'. Prefer therefore, but, raises_question, callback and example; use and_then rarely.
 - difficulty (per beat): simple = an everyday idea any viewer already understands (name it plainly); medium = a technical term the viewer may not know but can grasp with an example; complex = a hard mechanism or abstract idea that needs an everyday picture first. Judge by the audience above, not by the topic.
 - conclusion_beat: the number of the beat where the main takeaway lands. It need not be the last beat; at most one short, light coda may follow it. Do not make a beat the conclusion just because it is last.
 - ending: the main takeaway in one sentence, no stronger than the evidence. It must not repeat the hook.

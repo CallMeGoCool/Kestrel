@@ -96,7 +96,7 @@ def _stage_settings(stage: str, overrides: Dict[str, Any]) -> Dict[str, Any]:
     else:
         logger.warning("No LLM_STAGES entry for %r; using defaults.", stage)
     settings.update({k: v for k, v in overrides.items() if v is not None})
-    settings["model"] = settings.get("model") or getattr(config, "OLLAMA_MODEL", "qwen3:8b")
+    settings["model"] = settings.get("model") or getattr(config, "OLLAMA_MODEL", "qwen3.5:4b-q8_0")
     return settings
 
 
@@ -333,7 +333,7 @@ def loaded_models() -> List[Dict[str, Any]]:
 
 def unload_model(model: Optional[str] = None) -> bool:
     """Free the model's memory (call before ComfyUI runs). Returns success."""
-    name = model or getattr(config, "OLLAMA_MODEL", "qwen3:8b")
+    name = model or getattr(config, "OLLAMA_MODEL", "qwen3.5:4b-q8_0")
     try:
         response = requests.post(
             f"{_base_url()}/api/generate",
