@@ -5,7 +5,6 @@
 .agents/
 .clinerules/
 .continue/
-Launcher/
 Venvs/
 
 # =====================================
@@ -79,6 +78,65 @@ tmp/
 status.txt
 git-status.txt
 ai_studio_overview.txt
+
+# =====================================
+# Launcher
+# =====================================
+
+# Ignore everything
+Launcher/*
+
+# -----------------
+# Backend
+# -----------------
+
+!Launcher/backend/
+!Launcher/backend/**
+
+# -----------------
+# Config
+# -----------------
+
+!Launcher/config/
+!Launcher/config/**
+
+# -----------------
+# Data
+# -----------------
+
+!Launcher/data/
+!Launcher/data/**
+
+# -----------------
+# AERIS
+# -----------------
+
+!Launcher/AERIS/
+
+# Ignore everything in AERIS by default
+Launcher/AERIS/*
+
+# Keep docs
+!Launcher/AERIS/README.md
+!Launcher/AERIS/README_MAIN.md
+
+# Keep frontend
+!Launcher/AERIS/frontend/
+
+# Ignore frontend contents
+Launcher/AERIS/frontend/*
+
+# Keep source only
+!Launcher/AERIS/frontend/src/
+!Launcher/AERIS/frontend/src/**
+
+# Optional: keep package files if it's React/Vite/etc
+!Launcher/AERIS/frontend/package.json
+!Launcher/AERIS/frontend/package-lock.json
+!Launcher/AERIS/frontend/yarn.lock
+!Launcher/AERIS/frontend/vite.config.*
+!Launcher/AERIS/frontend/tsconfig.json
+!Launcher/AERIS/frontend/tsconfig*.json
 
 
 # =====================================

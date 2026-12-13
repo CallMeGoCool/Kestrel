@@ -16,6 +16,8 @@ continued with the same command.
                     MAX_NEGOTIATION_ROUNDS times
   script_gate       HUMAN GATE 1: you read the script and the plan, then approve, suggest a change, or reject
   voice_director, voice, image_prompter, images
+  image_check       the local vision model looks at every picture next to its brief and flags the doubtful ones (advice only:
+                    it never changes a picture, and it is skipped with a warning if the model or Ollama cannot do it)
   scenes            the scene compiler;  frame_supervisor;  motion_director (only if the channel's style uses it)
   beat_review       HUMAN GATE 2: you review every beat (the review page, or engines/video/review.py)
   master            the final render with loudness (engines/video/master.py --require-approved)
@@ -43,7 +45,7 @@ from core import config
 from core.run_context import RunContext, utc_now
 
 EARLY = ("orchestrator", "researcher", "architect", "script_refiner", "story_director")
-STAGES = ("visual_director", "reviewer", "script_gate", "voice_director", "voice", "image_prompter", "images",
+STAGES = ("visual_director", "reviewer", "script_gate", "voice_director", "voice", "image_prompter", "images", "image_check",
           "scenes", "frame_supervisor", "motion_director", "beat_review", "master")
 GATE_STAGE = {"script": "script_gate", "beat_review": "beat_review"}
 DONE = ("completed", "completed_with_warnings")
@@ -431,6 +433,10 @@ class KestrelPipeline:
         self.run("agents.image_reviser", ["--media", media_id, "--note", note] + ([] if with_dependents else ["--no-dependents"]))
         record = self.need_file("image_revisions")[-1]
         self.run("engines.image.image_service", ["--go", "--only", ",".join(record["redo"])])
+        try:                                                                 # did the change fix it? (advice only)
+            self.run("engines.image.vision_check", ["--only", ",".join(record["redo"]), "--write"])
+        except PipelineError as exc:
+            print(f"[Pipeline] the picture check did not run: {exc}")
         self.run("engines.video.scene_compiler")
         from engines.video import review
         for beat in record["beats"]:
@@ -564,6 +570,20 @@ def _stage_images(p: KestrelPipeline) -> Dict[str, Any]:
     return {"pictures": pictures}
 
 
+def _stage_image_check(p: KestrelPipeline) -> Dict[str, Any]:
+    """Advice for the human review, never a blocker: a missing service or a model without vision gives a warning."""
+    if os.environ.get("KESTREL_SKIP_IMAGE_CHECK"):
+        return {"skipped": "KESTREL_SKIP_IMAGE_CHECK is set"}
+    try:
+        p.require_ollama()
+        p.run("engines.image.vision_check", ["--write"])
+    except PipelineError as exc:
+        print(f"[Pipeline] the picture check did not run: {exc}")
+        return {"warnings": [f"the picture check did not run: {exc}"]}
+    data = p.ctx.read_stage_output("image_check") or {}
+    return {"stage_file": "image_check", "checked": data.get("checked"), "flagged": len(data.get("flagged", []))}
+
+
 def _stage_scenes(p: KestrelPipeline) -> Dict[str, Any]:
     p.run("engines.video.scene_compiler")
     if not (Path(p.ctx.run_directory) / "scenes" / "scene_index.json").is_file():
@@ -595,9 +615,13 @@ def _stage_beat_review(p: KestrelPipeline) -> Dict[str, Any]:
     status = review.status(run_dir)
     if review.all_approved(run_dir):
         return {"beats": len(status)}
+    check = p.ctx.read_stage_output("image_check") or {}
+    flagged = [f"{r['media_id']} ({r.get('beat_id', '')}): {' '.join(r['flags'])}. {(r.get('problems') or r.get('what_it_shows') or '').strip()}"
+               for r in check.get("flagged", [])]
     raise GatePause("beat_review", {
-        "beats": [f"{s['beat_id']}: {s['status']}" for s in status], "next": review.next_pending(run_dir),
-        "answer_with": ["python -m app.run --latest --gate beat approve-all", "python -m engines.video.review --from-run <context> approve <beat>",
+        "beats": [f"{s['beat_id']}: {s['status']}" for s in status], "next": review.next_pending(run_dir), "flagged_pictures": flagged,
+        "answer_with": ["python -m app.run --latest --revise-image <image> <what should change>",
+                        "python -m app.run --latest --gate beat approve-all", "python -m engines.video.review --from-run <context> approve <beat>",
                         "or the review page, once it exists"]})
 
 
@@ -612,5 +636,5 @@ def _stage_master(p: KestrelPipeline) -> Dict[str, Any]:
 HANDLERS: Dict[str, Callable[[KestrelPipeline], Dict[str, Any]]] = {
     "visual_director": _stage_visual_director, "reviewer": _stage_reviewer, "script_gate": _stage_script_gate,
     "voice_director": _stage_voice_director, "voice": _stage_voice, "image_prompter": _stage_image_prompter, "images": _stage_images,
-    "scenes": _stage_scenes, "frame_supervisor": _stage_frame_supervisor, "motion_director": _stage_motion_director,
+    "image_check": _stage_image_check, "scenes": _stage_scenes, "frame_supervisor": _stage_frame_supervisor, "motion_director": _stage_motion_director,
     "beat_review": _stage_beat_review, "master": _stage_master}

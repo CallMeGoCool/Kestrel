@@ -151,6 +151,7 @@ def generate(
     model: Optional[str] = None,
     idle_timeout: Optional[float] = None,
     keep_alive: Optional[str] = None,
+    images: Optional[List[str]] = None,
 ) -> LLMResult:
     """One streamed call to Ollama. Raises LLMError on failure."""
     global LAST_RESULT
@@ -184,6 +185,8 @@ def generate(
     elif json_mode:
         payload["format"] = "json"
 
+    if images:                                    # base64 pictures for a model that can see
+        payload["images"] = images
     parts: List[str] = []
     final: Dict[str, Any] = {}
     started = last_chunk = time.monotonic()
@@ -333,7 +336,10 @@ def loaded_models() -> List[Dict[str, Any]]:
 
 def unload_model(model: Optional[str] = None) -> bool:
     """Free the model's memory (call before ComfyUI runs). Returns success."""
-    name = model or getattr(config, "OLLAMA_MODEL", "qwen3.5:4b-q8_0")
+    if model is None:                             # several models may be loaded (a writing model and a vision one): free them all
+        names = [m["model"] for m in loaded_models()] or [getattr(config, "OLLAMA_MODEL", "qwen3.5:4b-q8_0")]
+        return all([unload_model(n) for n in names])
+    name = model
     try:
         response = requests.post(
             f"{_base_url()}/api/generate",

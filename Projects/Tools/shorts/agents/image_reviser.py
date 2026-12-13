@@ -80,8 +80,22 @@ def _banned(registry: RegistryLoader, channel_id: Optional[str], identity: Dict[
     return banned
 
 
+def _look(ctx: Any, media_id: str, brief: str, note: str) -> Dict[str, str]:
+    """What the vision model sees in the CURRENT picture and what it thinks is wrong. {} when it cannot look (advice only)."""
+    try:
+        from core import config
+        from engines.image import vision_check as vc
+        picture = vc.find_picture(Path(ctx.images_directory), media_id)
+        if picture is None:
+            return {}
+        return vc.look(getattr(config, "OLLAMA_MODEL", ""), brief, note, vc.encode(picture))
+    except Exception as exc:
+        print(f"[Image Reviser] could not look at the picture ({exc}); using your note only.")
+        return {}
+
+
 def revise_image(ctx: Any, media_id: str, note: str, with_dependents: bool = True,
-                 registry: Optional[RegistryLoader] = None) -> Dict[str, Any]:
+                 registry: Optional[RegistryLoader] = None, look: bool = True) -> Dict[str, Any]:
     note = " ".join(str(note).split())
     if not note:
         raise ReviseError("Say what should change, for example: --note \"a Roman soldier laying stones\".")
@@ -112,7 +126,9 @@ def revise_image(ctx: Any, media_id: str, note: str, with_dependents: bool = Tru
     mode = "variation" if item["source"] == "variation" and item["base"] else "new"
     base = item["base"]
     base_text = (prompts.get(base, {}).get("subject") or "") if mode == "variation" else ""
-    image = {"media_id": media_id, "mode": mode, "brief": f"{item['brief']} (requested change: {note})",
+    seen = _look(ctx, media_id, item["brief"], note) if look else {}
+    seen_text = (f" The picture now shows: {seen['what_it_shows'].strip()} What is wrong: {seen['what_is_wrong'].strip()}" if seen.get("what_it_shows") else "")
+    image = {"media_id": media_id, "mode": mode, "brief": f"{item['brief']} (requested change: {note}.{seen_text})",
              "shape": ip._shape(slot_aspect(item["layout"], item["slot"], item["count"])), "cutout": item["cutout"],
              "framing": framing, "intent": f"the human asked for this change: {note}", "change": item["change"], "base_text": base_text}
     script = ctx.read_stage_output("story_director")
@@ -123,7 +139,7 @@ def revise_image(ctx: Any, media_id: str, note: str, with_dependents: bool = Tru
         "positive": ip._dedupe(f"{w['subject']}, {look_data['look']}"),
         "negative": ip._bare(", ".join(x for x in (look_data.get("base_negative", ""), w["negative"]) if x)),
         "loras": w["loras"], "concern": w["concern"], "subject": w["subject"], "brief": item["brief"],   # the plan's brief: not "stale"
-        "human_note": note, "previous_subject": old.get("subject", "")}
+        "human_note": note, "previous_subject": old.get("subject", ""), "seen": seen}
     ctx.write_stage_output("image_prompts", prompts)
 
     effects = affected(plan, media_id)
@@ -138,9 +154,10 @@ def revise_image(ctx: Any, media_id: str, note: str, with_dependents: bool = Tru
             moved += 1
     record = {"media_id": media_id, "note": note, "redo": redo, "beats": effects["beats"], "dependents": effects["dependents"],
               "files_moved": moved, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    seen_back = prompts[media_id].get("seen") or {}
     history = ctx.read_stage_output("image_revisions") or []
     ctx.write_stage_output("image_revisions", history + [record])
-    return {**record, "prompt": prompts[media_id]["positive"]}
+    return {**record, "prompt": prompts[media_id]["positive"], "seen": seen_back}
 
 
 def main() -> None:
@@ -150,13 +167,16 @@ def main() -> None:
     parser.add_argument("--media", required=True, help="the image id, for example m4")
     parser.add_argument("--note", required=True, help="what should change")
     parser.add_argument("--no-dependents", action="store_true", help="do not redraw pictures made from this one")
+    parser.add_argument("--no-look", action="store_true", help="do not let the vision model look at the current picture first")
     args = parser.parse_args()
     ctx = RunContext.load(args.from_run)
     try:
-        result = revise_image(ctx, args.media, args.note, with_dependents=not args.no_dependents)
+        result = revise_image(ctx, args.media, args.note, with_dependents=not args.no_dependents, look=not args.no_look)
     except ReviseError as exc:
         raise SystemExit(f"\n{exc}")
     print(f"[Image Reviser] new prompt for {result['media_id']}: {result['prompt']}")
+    if result.get("seen"):
+        print(f"[Image Reviser] the model saw: {result['seen'].get('what_it_shows')}  Wrong: {result['seen'].get('what_is_wrong')}")
     print(f"[Image Reviser] to redraw: {', '.join(result['redo'])}; beats affected: {', '.join(result['beats']) or '-'}; "
           f"{result['files_moved']} old file(s) moved to images/_replaced")
     if result["dependents"] and args.no_dependents:

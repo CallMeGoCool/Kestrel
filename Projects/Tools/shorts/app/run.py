@@ -54,6 +54,10 @@ def show(status: Dict[str, Any]) -> None:
         for key in ("read", "script_lines", "shots", "review_verdict", "beats", "next"):
             if key in info and info[key] not in (None, [], ""):
                 print(f"    {key}: {info[key]}")
+        if info.get("flagged_pictures"):
+            print("    pictures the vision check flagged (look at these first):")
+            for line in info["flagged_pictures"]:
+                print(f"      - {line}")
         if info.get("suggestions"):
             print("    the review suggests (you decide):")
             for line in info["suggestions"]:
