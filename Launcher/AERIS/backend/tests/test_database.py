@@ -1,0 +1,341 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.database import connect, delete_conversation, get_setting, initialize_database, set_setting
+
+class DatabaseTests(unittest.TestCase):        
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.db = self.root / "test.sqlite3"
+        self.files = self.root / "data"
+        self.files.mkdir()
+        initialize_database(self.db)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_initialization_is_repeatable_and_foreign_keys_enabled(self):
+        initialize_database(self.db)
+        with connect(self.db) as conn:
+            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertTrue({'conversations','messages','conversation_summaries','memories','memory_sources','media','assistant_profiles','settings'} <= tables)
+
+    def test_delete_is_scoped_and_preserves_independent_memory_and_shared_media(self):
+        owned = self.files / "owned.png"; owned.write_bytes(b"owned")
+        shared = self.files / "shared.png"; shared.write_bytes(b"shared")
+        with connect(self.db) as conn:
+            conn.executescript("PRAGMA foreign_keys=ON;")
+            conn.execute("INSERT INTO conversations(id,title) VALUES('c1','one'),('c2','two')")
+            conn.execute("INSERT INTO messages(id,conversation_id,role,content) VALUES('m1','c1','user','original'),('m2','c2','user','keep')")
+            conn.execute("INSERT INTO conversation_summaries(id,conversation_id,content) VALUES('s1','c1','summary')")
+            conn.execute("""
+                INSERT INTO memories(id, content, scope, conversation_id)
+                VALUES
+                    ('mc', 'temporary', 'conversation', 'c1'),
+                    ('mi', 'independent', 'universal', NULL)
+      """)
+            conn.execute("INSERT INTO media(id,conversation_id,kind,storage_path) VALUES('f1','c1','upload',?)", (str(owned),))
+            conn.execute("INSERT INTO media(id,kind,storage_path) VALUES('f2','other',?)", (str(shared),))
+        self.assertTrue(delete_conversation('c1', self.db, self.files))
+        self.assertFalse(owned.exists())
+        self.assertTrue(shared.exists())
+        with connect(self.db) as conn:
+            self.assertEqual(list(map(tuple, conn.execute("SELECT id FROM conversations").fetchall())), [('c2',)])
+            self.assertEqual(list(map(tuple, conn.execute("SELECT content FROM messages").fetchall())), [('keep',)])
+            self.assertEqual(list(map(tuple, conn.execute("SELECT id FROM memories").fetchall())), [('mi',)])
+            self.assertEqual(list(map(tuple, conn.execute("SELECT id FROM media").fetchall())), [('f2',)])
+            self.assertEqual(conn.execute("SELECT count(*) FROM conversation_summaries").fetchone()[0], 0)
+
+    def test_shared_file_with_other_conversation_reference_is_not_unlinked(self):
+        shared = self.files / "same.png"; shared.write_bytes(b"shared")
+        with connect(self.db) as conn:
+            conn.execute("INSERT INTO conversations(id) VALUES('c1'),('c2')")
+            conn.execute("INSERT INTO media(id,conversation_id,kind,storage_path) VALUES('a','c1','upload',?),('b','c2','upload',?)", (str(shared),str(shared)))
+        delete_conversation('c1', self.db, self.files)
+        self.assertTrue(shared.exists())
+
+
+    def test_deletes_media_linked_only_through_message(self):
+        image = self.files / "message_image.png"
+        image.write_bytes(b"image")
+    
+        with connect(self.db) as conn:
+            conn.execute(
+                "INSERT INTO conversations(id) VALUES('c1')"
+            )
+
+            conn.execute(
+                """
+                INSERT INTO messages(id, conversation_id, role, content)
+                VALUES('m1', 'c1', 'assistant', 'Generated an image')
+                """
+            )
+
+            # conversation_id intentionally NULL.
+            # Ownership comes through message_id.
+            conn.execute(
+                """
+                INSERT INTO media(
+                    id, message_id, kind, storage_path
+                )
+                VALUES('f1', 'm1', 'generated', ?)
+                """,
+                (str(image),)
+            )
+
+        self.assertTrue(delete_conversation('c1', self.db, self.files))
+        self.assertFalse(image.exists())
+
+        with connect(self.db) as conn:
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM media").fetchone()[0],
+                0
+            )
+
+
+    def test_settings_json_round_trip(self):
+        set_setting('context', {'strategy':'balanced','recent_messages':20}, self.db)
+        self.assertEqual(get_setting('context', path=self.db), {'strategy':'balanced','recent_messages':20})
+
+
+    def test_conversation_can_belong_to_a_project(self):
+        with connect(self.db) as conn:
+            conn.execute(
+                "INSERT INTO projects(id, name) VALUES('p1', 'AERIS')"
+            )
+            conn.execute(
+                """
+                INSERT INTO conversations(id, title, project_id)
+                VALUES('c1', 'Architecture discussion', 'p1')
+                """
+            )
+
+            row = conn.execute(
+                "SELECT project_id FROM conversations WHERE id = 'c1'"
+            ).fetchone()
+
+        self.assertEqual(row["project_id"], "p1")
+
+
+    def test_multiple_conversations_can_share_a_project(self):
+        with connect(self.db) as conn:
+            conn.execute(
+                "INSERT INTO projects(id, name) VALUES('p1', 'AERIS')"
+            )
+            conn.execute(
+                """
+                INSERT INTO conversations(id, project_id)
+                VALUES('c1', 'p1'), ('c2', 'p1')
+                """
+            )
+
+            rows = conn.execute(
+                """
+                SELECT id, project_id
+                FROM conversations
+                ORDER BY id
+                """
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["id"], row["project_id"]) for row in rows],
+            [("c1", "p1"), ("c2", "p1")]
+        )
+
+
+    def test_deleting_project_preserves_conversations(self):
+        with connect(self.db) as conn:
+            conn.execute(
+                "INSERT INTO projects(id, name) VALUES('p1', 'AERIS')"
+            )
+            conn.execute(
+                """
+                INSERT INTO conversations(id, project_id)
+                VALUES('c1', 'p1')
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO messages(id, conversation_id, role, content)
+                VALUES('m1', 'c1', 'user', 'Keep this message')
+                """
+            )
+
+            conn.execute(
+                "DELETE FROM projects WHERE id = 'p1'"
+            )
+
+            conversation = conn.execute(
+                "SELECT project_id FROM conversations WHERE id = 'c1'"
+            ).fetchone()
+
+            message = conn.execute(
+                "SELECT content FROM messages WHERE id = 'm1'"
+            ).fetchone()
+
+        self.assertIsNotNone(conversation)
+        self.assertIsNone(conversation["project_id"])
+        self.assertEqual(message["content"], "Keep this message")
+
+
+    def test_memory_migration_corrects_foreign_keys_and_preserves_data(self):
+        legacy_db = self.root / "legacy.sqlite3"
+
+        # Create the normal database structure first.
+        initialize_database(legacy_db)
+
+        with connect(legacy_db) as conn:
+            conn.execute(
+                "INSERT INTO conversations(id, title) VALUES('c1', 'Legacy chat')"
+            )
+            conn.execute("""
+                INSERT INTO messages(id, conversation_id, role, content)
+                VALUES('m1', 'c1', 'user', 'Original message')
+            """)
+
+            # Recreate an older memories table with the incorrect
+            # ON DELETE SET NULL relationship.
+            conn.execute("DROP TABLE memory_sources")
+            conn.execute("DROP TABLE memories")
+
+            conn.execute("""
+                CREATE TABLE memories (
+                    id TEXT PRIMARY KEY,
+                    content TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'general',
+                    scope TEXT NOT NULL DEFAULT 'conversation'
+                        CHECK(scope IN ('universal', 'project', 'conversation')),
+                    project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+                    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+                    importance REAL NOT NULL DEFAULT 0.5,
+                    confidence REAL NOT NULL DEFAULT 0.5,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    expires_at TEXT,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL DEFAULT '2026-01-01',
+                    updated_at TEXT NOT NULL DEFAULT '2026-01-01',
+                    CHECK(
+                        (scope = 'universal' AND project_id IS NULL AND conversation_id IS NULL)
+                        OR
+                        (scope = 'project' AND project_id IS NOT NULL AND conversation_id IS NULL)
+                        OR
+                        (scope = 'conversation' AND project_id IS NULL AND conversation_id IS NOT NULL)
+                    )
+                )
+            """)
+
+            # Source conversation already has the correct SET NULL rule.
+            # This ensures the memory FK check alone triggers migration.
+            conn.execute("""
+                CREATE TABLE memory_sources (
+                    id TEXT PRIMARY KEY,
+                    memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+                    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+                    message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+                    note TEXT,
+                    created_at TEXT NOT NULL DEFAULT '2026-01-01'
+                )
+            """)
+
+            conn.execute("""
+                INSERT INTO memories(id, content, scope, conversation_id)
+                VALUES('mc', 'Conversation memory', 'conversation', 'c1')
+            """)
+
+            conn.execute("""
+                INSERT INTO memories(id, content, scope, conversation_id)
+                VALUES('mu', 'Universal memory', 'universal', NULL)
+            """)
+
+            conn.execute("""
+                INSERT INTO memory_sources(
+                    id, memory_id, conversation_id, message_id, note
+                )
+                VALUES('s1', 'mu', 'c1', 'm1', 'Original provenance')
+            """)
+
+        # Run the migration.
+        initialize_database(legacy_db)
+
+        with connect(legacy_db) as conn:
+            memory_fks = conn.execute(
+                "PRAGMA foreign_key_list(memories)"
+            ).fetchall()
+
+            source_fks = conn.execute(
+                "PRAGMA foreign_key_list(memory_sources)"
+            ).fetchall()
+
+            memory_action = next(
+                row["on_delete"].upper()
+                for row in memory_fks
+                if row["table"] == "conversations"
+                and row["from"] == "conversation_id"
+            )
+
+            source_action = next(
+                row["on_delete"].upper()
+                for row in source_fks
+                if row["table"] == "conversations"
+                and row["from"] == "conversation_id"
+            )
+
+            self.assertEqual(memory_action, "CASCADE")
+            self.assertEqual(source_action, "SET NULL")
+
+            # Verify memory IDs and content survived migration.
+            memories = conn.execute("""
+                SELECT id, content FROM memories ORDER BY id
+            """).fetchall()
+
+            self.assertEqual(
+                [(row["id"], row["content"]) for row in memories],
+                [
+                    ("mc", "Conversation memory"),
+                    ("mu", "Universal memory"),
+                ],
+            )
+
+            source = conn.execute("""
+                SELECT id, memory_id, conversation_id, message_id, note
+                FROM memory_sources WHERE id = 's1'
+            """).fetchone()
+
+            self.assertEqual(source["memory_id"], "mu")
+            self.assertEqual(source["conversation_id"], "c1")
+            self.assertEqual(source["message_id"], "m1")
+            self.assertEqual(source["note"], "Original provenance")
+
+        # Check that migration is repeatable.
+        initialize_database(legacy_db)
+
+        # Delete the original conversation and verify deletion semantics.
+        with connect(legacy_db) as conn:
+            conn.execute("DELETE FROM conversations WHERE id = 'c1'")
+
+            remaining_memories = conn.execute("""
+                SELECT id FROM memories ORDER BY id
+            """).fetchall()
+
+            self.assertEqual(
+                [row["id"] for row in remaining_memories],
+                ["mu"],
+            )
+
+            source = conn.execute("""
+                SELECT conversation_id, message_id, note
+                FROM memory_sources WHERE id = 's1'
+            """).fetchone()
+
+            self.assertIsNotNone(source)
+            self.assertIsNone(source["conversation_id"])
+            self.assertIsNone(source["message_id"])
+            self.assertEqual(source["note"], "Original provenance")
+
+
+if __name__ == '__main__':
+    unittest.main()

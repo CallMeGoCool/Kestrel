@@ -17,10 +17,27 @@ Projects/Tools/kestrel_quant/
 # Python
 # =====================================
 
+__pycache__/
 **/__pycache__/
 *.pyc
 *.pyo
 *.pyd
+
+# =====================================
+# Databases
+# =====================================
+
+*.db
+*.sqlite
+*.sqlite3
+*.db3
+# WAL/Journal files
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 
 # =====================================
 # Node
@@ -83,44 +100,37 @@ ai_studio_overview.txt
 # Launcher
 # =====================================
 
-# Ignore everything
+# Ignore everything under Launcher
 Launcher/*
 
-# -----------------
-# Backend
-# -----------------
-
-!Launcher/backend/
-!Launcher/backend/**
-
-# -----------------
-# Config
-# -----------------
-
-!Launcher/config/
-!Launcher/config/**
-
-# -----------------
-# Data
-# -----------------
-
-!Launcher/data/
-!Launcher/data/**
-
-# -----------------
-# AERIS
-# -----------------
-
+# Allow AERIS itself
 !Launcher/AERIS/
 
 # Ignore everything in AERIS by default
 Launcher/AERIS/*
 
-# Keep docs
+# Keep documentation
 !Launcher/AERIS/README.md
 !Launcher/AERIS/README_MAIN.md
 
-# Keep frontend
+# Keep backend
+!Launcher/AERIS/backend/
+!Launcher/AERIS/backend/**
+
+# Keep config
+!Launcher/AERIS/config/
+!Launcher/AERIS/config/**
+
+# Keep data
+!Launcher/AERIS/data/
+!Launcher/AERIS/data/**
+
+# Keep scripts
+!Launcher/AERIS/scripts/
+!Launcher/AERIS/scripts/**
+
+
+# Frontend
 !Launcher/AERIS/frontend/
 
 # Ignore frontend contents
@@ -130,7 +140,7 @@ Launcher/AERIS/frontend/*
 !Launcher/AERIS/frontend/src/
 !Launcher/AERIS/frontend/src/**
 
-# Optional: keep package files if it's React/Vite/etc
+# Keep project config files
 !Launcher/AERIS/frontend/package.json
 !Launcher/AERIS/frontend/package-lock.json
 !Launcher/AERIS/frontend/yarn.lock
@@ -138,6 +148,11 @@ Launcher/AERIS/frontend/*
 !Launcher/AERIS/frontend/tsconfig.json
 !Launcher/AERIS/frontend/tsconfig*.json
 
+# Optional: don't track frontend assets
+Launcher/AERIS/frontend/src/assets/**
+
+# Ignore generated/runtime stuff
+Launcher/AERIS/logs/
 
 # =====================================
 # Models

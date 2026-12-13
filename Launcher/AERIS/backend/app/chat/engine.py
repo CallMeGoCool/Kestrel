@@ -1,0 +1,315 @@
+
+"""Central chat orchestration engine for AERIS."""
+
+import asyncio
+from pathlib import Path
+from typing import AsyncIterator, Any
+
+import logging
+logger = logging.getLogger(__name__)
+
+from app.chat.conversations import (
+    add_message,
+    get_conversation,
+    get_messages,
+)
+from app.chat.context_manager import build_context_messages
+from app.chat.profiles import get_profile
+from app.chat.summaries import get_summary
+from app.memory.retrieval import retrieve_memories
+from app.models.base import ChatChunk, ChatRequest, ModelProvider
+from app.chat.summarization import (
+    should_summarize,
+    summarize_conversation,
+)
+
+# AERIS initially allows one active model generation per backend process.
+_GENERATION_SLOT = asyncio.Semaphore(1)
+
+# Conservative defaults. Model metadata acts as an upper limit,
+# rather than automatically forcing the model to use its maximum.
+DEFAULT_CONTEXT_LENGTH = 4096
+DEFAULT_OUTPUT_RESERVE = 1024
+DEFAULT_SAFETY_MARGIN = 256
+
+
+def _positive_int_option(
+    options: dict[str, Any],
+    name: str,
+) -> int | None:
+    """Return a valid positive integer generation option."""
+
+    value = options.get(name)
+
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value > 0
+    ):
+        return value
+
+    return None
+
+
+async def stream_chat(
+    conversation_id: str,
+    user_content: str,
+    provider: ModelProvider,
+    model: str | None = None,
+    options: dict[str, Any] | None = None,
+    think: bool | str | None = None,
+    keep_alive: str | int | None = None,
+    path: str | Path | None = None,
+) -> AsyncIterator[ChatChunk]:
+    """
+    Process a user message and stream the assistant response.
+
+    Responsibilities:
+    1. Load conversation and assistant.
+    2. Save the incoming user message.
+    3. Retrieve conversation history, summary and memories.
+    4. Determine the effective model context capacity.
+    5. Build a budgeted model-ready context.
+    6. Request generation from the selected provider.
+    7. Stream and persist the completed assistant response.
+
+    Incomplete assistant responses are not saved if generation
+    fails or is cancelled.
+    """
+
+    if not isinstance(user_content, str) or not user_content.strip():
+        raise ValueError("Message content cannot be empty.")
+
+    if not isinstance(provider, ModelProvider):
+        raise TypeError("provider must implement ModelProvider.")
+
+    if options is not None and not isinstance(options, dict):
+        raise ValueError("options must be a dictionary.")
+
+    generation_options = dict(options or {})
+
+    async with _GENERATION_SLOT:
+
+        # 1. Load conversation.
+        conversation = get_conversation(
+            conversation_id,
+            path=path,
+        )
+
+        if conversation is None:
+            raise LookupError("Conversation not found.")
+
+        # 2. Resolve model.
+        selected_model = model or conversation.get("model")
+
+        if not selected_model or not selected_model.strip():
+            raise ValueError(
+                "No model selected for this conversation."
+            )
+
+        # 3. Load selected assistant.
+        assistant_profile = None
+
+        profile_id = conversation.get("assistant_profile_id")
+
+        if profile_id:
+            assistant_profile = get_profile(
+                profile_id,
+                path=path,
+            )
+
+            if assistant_profile is None:
+                raise LookupError("Assistant profile not found.")
+
+        # 4. Save user message.
+        add_message(
+            conversation_id=conversation_id,
+            role="user",
+            content=user_content,
+            path=path,
+        )
+
+        # 5. Retrieve conversation history.
+        history = get_messages(
+            conversation_id,
+            path=path,
+        )
+
+        # 6. Retrieve the current working summary.
+        summary = get_summary(
+            conversation_id,
+            path=path,
+        )
+
+        # 7. Retrieve relevant accessible memories.
+        memories = retrieve_memories(
+            query=user_content,
+            conversation_id=conversation_id,
+            project_id=conversation.get("project_id"),
+            path=path,
+        )
+
+        # 8. Discover model context capacity.
+        model_context_length = await provider.get_context_length(
+            selected_model,
+        )
+
+        if (
+            not isinstance(model_context_length, int)
+            or isinstance(model_context_length, bool)
+            or model_context_length < 1
+        ):
+            model_context_length = None
+
+        # 9. Determine effective runtime context length.
+        requested_context_length = _positive_int_option(
+            generation_options,
+            "num_ctx",
+        )
+
+        if requested_context_length is not None:
+            context_length = requested_context_length
+
+            if model_context_length is not None:
+                context_length = min(
+                    context_length,
+                    model_context_length,
+                )
+        else:
+            context_length = DEFAULT_CONTEXT_LENGTH
+
+            if model_context_length is not None:
+                context_length = min(
+                    context_length,
+                    model_context_length,
+                )
+
+        # 10. Determine output reservation.
+        output_reserve = (
+            _positive_int_option(
+                generation_options,
+                "num_predict",
+            )
+            or DEFAULT_OUTPUT_RESERVE
+        )
+
+
+        # 11. Check whether automatic summarization is needed.
+        try:
+            if should_summarize(
+                history=history,
+                context_length=context_length,
+                summary=summary,
+                assistant_profile=assistant_profile,
+                memories=memories,
+                output_reserve=output_reserve,
+                safety_margin=DEFAULT_SAFETY_MARGIN,
+            ):
+                updated_summary = await summarize_conversation(
+                    conversation_id=conversation_id,
+                    history=history,
+                    provider=provider,
+                    model=selected_model,
+                    context_length=context_length,
+                    summary=summary,
+                    keep_alive=keep_alive,
+                    path=path,
+                )
+
+                # Use the new summary only when one was returned.
+                if updated_summary is not None:
+                    summary = updated_summary
+
+        except Exception:
+            # Summarization must never prevent ordinary chat.
+            # The previous summary remains available.
+            logger.exception(
+                "Automatic summarization failed; continuing with existing context."
+            )
+
+        # 12. Build budgeted model-ready context.
+        messages = build_context_messages(
+            history=history,
+            context_length=context_length,
+            assistant_profile=assistant_profile,
+            summary=summary,
+            memories=memories,
+            output_reserve=output_reserve,
+            safety_margin=DEFAULT_SAFETY_MARGIN,
+        )
+
+        request = ChatRequest(
+            model=selected_model,
+            messages=messages,
+            options=generation_options,
+            stream=True,
+            think=think,
+            keep_alive=keep_alive,
+            context_length=context_length,
+        )
+
+        # 12. Generate and stream the response.
+        assistant_content = []
+        latest_usage = {}
+        finish_reason = None
+        response_saved = False
+
+        async for chunk in provider.chat(request):
+
+            if chunk.content:
+                assistant_content.append(chunk.content)
+
+            if chunk.usage:
+                latest_usage.update(chunk.usage)
+
+            if chunk.finish_reason:
+                finish_reason = chunk.finish_reason
+
+            # Save before yielding the final chunk. This ensures
+            # completed responses are persisted even if the client
+            # disconnects immediately after receiving it.
+            if chunk.done:
+                _save_assistant_response(
+                    conversation_id=conversation_id,
+                    content="".join(assistant_content),
+                    usage=latest_usage,
+                    finish_reason=finish_reason,
+                    path=path,
+                )
+                response_saved = True
+
+            yield chunk
+
+        # Handle providers that finish without a final done chunk.
+        if not response_saved:
+            _save_assistant_response(
+                conversation_id=conversation_id,
+                content="".join(assistant_content),
+                usage=latest_usage,
+                finish_reason=finish_reason,
+                path=path,
+            )
+
+
+def _save_assistant_response(
+    conversation_id: str,
+    content: str,
+    usage: dict[str, Any],
+    finish_reason: str | None,
+    path: str | Path | None = None,
+) -> None:
+    """Persist a completed assistant response."""
+
+    if not content:
+        return
+
+    add_message(
+        conversation_id=conversation_id,
+        role="assistant",
+        content=content,
+        metadata={
+            "usage": usage,
+            "finish_reason": finish_reason,
+        },
+        path=path,
+    )
