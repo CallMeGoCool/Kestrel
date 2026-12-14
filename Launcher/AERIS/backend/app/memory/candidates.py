@@ -35,7 +35,7 @@ def _normalize(text: str) -> str:
 def _tokens(text: str) -> set[str]:
     return {
         token
-        for token in re.findall(r"\\w+", text.casefold())
+        for token in re.findall(r"\w+", text.casefold())
         if len(token) > 1
     }
 
