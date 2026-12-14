@@ -211,18 +211,18 @@ def build_context_messages(
     legacy_summary: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """
-    Build a model-ready context within the available input budget.
+    Build model-ready context with an explicit information priority.
 
     Priority:
     1. Assistant instructions.
-    2. Deep historical summary.
-    3. Current lightweight working summary.
-    4. Relevant validated memories.
-    5. Latest user message and recent original messages.
+    2. Latest user message (mandatory).
+    3. Deep historical summary.
+    4. Current lightweight summary.
+    5. Relevant validated memories.
+    6. Recent original messages.
 
-    The latest user message and recent history are mandatory. Historical
-    summaries and memories are included only when they fit. Original messages
-    are never modified or deleted.
+    Older history is reduced before summaries or memories are sacrificed.
+    Original conversation messages are never modified or deleted.
     """
 
     if not isinstance(history, list):
@@ -280,43 +280,27 @@ def build_context_messages(
 
     latest_user = available_history[latest_user_index]
     selected_history = [latest_user]
+    selected_messages = list(profile_messages)
 
-    selected_tokens = estimate_tokens(
-        profile_messages + selected_history,
+    mandatory_tokens = estimate_tokens(
+        selected_messages + selected_history,
         characters_per_token,
     )
-    if selected_tokens > budget:
+    if mandatory_tokens > budget:
         raise ContextBudgetError(
             "Assistant instructions and the latest user message "
             "exceed the available input budget."
         )
 
-    # Preserve any messages after the latest user message, if present.
-    for message in available_history[latest_user_index + 1:]:
-        candidate = selected_history + [message]
-        if estimate_tokens(
-            profile_messages + candidate,
-            characters_per_token,
-        ) > budget:
-            break
-        selected_history = candidate
-
-    # Add older messages from newest to oldest, preserving chronology.
-    for message in reversed(available_history[:latest_user_index]):
-        candidate = [message] + selected_history
-        if estimate_tokens(
-            profile_messages + candidate,
-            characters_per_token,
-        ) > budget:
-            break
-        selected_history = candidate
-
-    selected_messages = list(profile_messages)
-
+    # Historical summaries are more valuable than replaying long raw history.
     summary_layers = [
         _build_summary_message(
             deep_base,
-            "Deep historical conversation summary",
+            (
+                "Deep historical conversation summary"
+                if deep_base and deep_base.get("layer") == "deep"
+                else "Historical conversation summary"
+            ),
         ),
         _build_summary_message(
             current_lightweight,
@@ -335,6 +319,7 @@ def build_context_messages(
         if estimate_tokens(candidate, characters_per_token) <= budget:
             selected_messages.append(summary_message)
 
+    # Relevant memories are retained before older raw messages.
     selected_memories = []
     for memory in memories or []:
         if not isinstance(memory, dict):
@@ -354,6 +339,26 @@ def build_context_messages(
     memory_message = _build_memory_message(selected_memories)
     if memory_message is not None:
         selected_messages.append(memory_message)
+
+    # Preserve messages after the latest user message, if present.
+    for message in available_history[latest_user_index + 1:]:
+        candidate_history = selected_history + [message]
+        if estimate_tokens(
+            selected_messages + candidate_history,
+            characters_per_token,
+        ) > budget:
+            break
+        selected_history = candidate_history
+
+    # Add older messages from newest to oldest while the budget allows.
+    for message in reversed(available_history[:latest_user_index]):
+        candidate_history = [message] + selected_history
+        if estimate_tokens(
+            selected_messages + candidate_history,
+            characters_per_token,
+        ) > budget:
+            break
+        selected_history = candidate_history
 
     selected_messages.extend(
         build_chat_messages(history=selected_history)
