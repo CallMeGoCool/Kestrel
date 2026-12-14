@@ -16,12 +16,9 @@ from app.chat.conversations import (
 from app.chat.context_manager import build_context_messages
 from app.chat.profiles import get_profile
 from app.chat.summaries import get_summary
+from app.memory.jobs import enqueue_conversation_maintenance
 from app.memory.retrieval import retrieve_memories
 from app.models.base import ChatChunk, ChatRequest, ModelProvider
-from app.chat.summarization import (
-    should_summarize,
-    summarize_conversation,
-)
 
 # AERIS initially allows one active model generation per backend process.
 _GENERATION_SLOT = asyncio.Semaphore(1)
@@ -135,10 +132,27 @@ async def stream_chat(
             path=path,
         )
 
-        # 6. Retrieve the current working summary.
-        summary = get_summary(
+        # 6. Retrieve all summary layers. The context manager combines
+        # the deep historical summary with the newer lightweight summary.
+        deep_summary = get_summary(
             conversation_id,
             path=path,
+            layer="deep",
+        )
+        lightweight_summary = get_summary(
+            conversation_id,
+            path=path,
+            layer="lightweight",
+        )
+        legacy_summary = get_summary(
+            conversation_id,
+            path=path,
+            layer="legacy",
+        )
+        summary = (
+            lightweight_summary
+            or legacy_summary
+            or deep_summary
         )
 
         # 7. Retrieve relevant accessible memories.
@@ -194,38 +208,9 @@ async def stream_chat(
         )
 
 
-        # 11. Check whether automatic summarization is needed.
-        try:
-            if should_summarize(
-                history=history,
-                context_length=context_length,
-                summary=summary,
-                assistant_profile=assistant_profile,
-                memories=memories,
-                output_reserve=output_reserve,
-                safety_margin=DEFAULT_SAFETY_MARGIN,
-            ):
-                updated_summary = await summarize_conversation(
-                    conversation_id=conversation_id,
-                    history=history,
-                    provider=provider,
-                    model=selected_model,
-                    context_length=context_length,
-                    summary=summary,
-                    keep_alive=keep_alive,
-                    path=path,
-                )
-
-                # Use the new summary only when one was returned.
-                if updated_summary is not None:
-                    summary = updated_summary
-
-        except Exception:
-            # Summarization must never prevent ordinary chat.
-            # The previous summary remains available.
-            logger.exception(
-                "Automatic summarization failed; continuing with existing context."
-            )
+        # 11. Summarization and memory extraction run as persistent
+        # background maintenance after this response is saved. The worker
+        # shares the model-generation slot and never interrupts active chat.
 
         # 12. Build budgeted model-ready context.
         messages = build_context_messages(
@@ -236,6 +221,9 @@ async def stream_chat(
             memories=memories,
             output_reserve=output_reserve,
             safety_margin=DEFAULT_SAFETY_MARGIN,
+            deep_summary=deep_summary,
+            lightweight_summary=lightweight_summary,
+            legacy_summary=legacy_summary,
         )
 
         request = ChatRequest(
@@ -277,6 +265,12 @@ async def stream_chat(
                     path=path,
                 )
                 response_saved = True
+                if assistant_content:
+                    _enqueue_maintenance(
+                        conversation_id,
+                        selected_model,
+                        path,
+                    )
 
             yield chunk
 
@@ -289,6 +283,32 @@ async def stream_chat(
                 finish_reason=finish_reason,
                 path=path,
             )
+            if assistant_content:
+                _enqueue_maintenance(
+                    conversation_id,
+                    selected_model,
+                    path,
+                )
+
+
+def _enqueue_maintenance(
+    conversation_id: str,
+    model: str,
+    path: str | Path | None = None,
+) -> None:
+    """Queue post-response maintenance without making chat depend on it."""
+
+    try:
+        enqueue_conversation_maintenance(
+            conversation_id,
+            model,
+            path=path,
+        )
+    except Exception:
+        logger.exception(
+            "Could not enqueue background maintenance for %s",
+            conversation_id,
+        )
 
 
 def _save_assistant_response(
