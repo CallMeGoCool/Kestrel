@@ -57,8 +57,11 @@ CREATE TABLE IF NOT EXISTS projects (
         (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS messages (
- id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
- role TEXT NOT NULL CHECK(role IN ('system','user','assistant','tool')), content TEXT NOT NULL DEFAULT '',
+ id TEXT PRIMARY KEY,
+ conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+ sequence_number INTEGER,
+ role TEXT NOT NULL CHECK(role IN ('system','user','assistant','tool')),
+ content TEXT NOT NULL DEFAULT '',
  parts_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(parts_json)), metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -243,6 +246,99 @@ def _migrate_assistant_profiles(conn: sqlite3.Connection) -> None:
     finally:
         conn.execute("PRAGMA foreign_keys = ON")
 
+
+def _migrate_message_sequences(conn: sqlite3.Connection) -> None:
+    """
+    Add stable, per-conversation message sequencing.
+
+    Existing messages are numbered chronologically using:
+        created_at ASC, rowid ASC
+
+    New messages receive the next sequence number through a
+    SQLite trigger. The unique index prevents duplicate positions.
+    """
+
+    conn.execute("BEGIN IMMEDIATE")
+
+    try:
+        columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(messages)"
+            ).fetchall()
+        }
+
+        # Upgrade older databases.
+        if "sequence_number" not in columns:
+            conn.execute("""
+                ALTER TABLE messages
+                ADD COLUMN sequence_number INTEGER
+            """)
+
+        # Find messages that still need numbering.
+        rows = conn.execute("""
+            SELECT id, conversation_id
+            FROM messages
+            WHERE sequence_number IS NULL
+            ORDER BY conversation_id ASC, created_at ASC, rowid ASC
+        """).fetchall()
+
+        next_by_conversation = {}
+
+        for row in rows:
+            conversation_id = row["conversation_id"]
+
+            if conversation_id not in next_by_conversation:
+                current_max = conn.execute("""
+                    SELECT COALESCE(MAX(sequence_number), 0)
+                    FROM messages
+                    WHERE conversation_id = ?
+                """, (conversation_id,)).fetchone()[0]
+
+                next_by_conversation[conversation_id] = int(current_max)
+
+            next_by_conversation[conversation_id] += 1
+
+            conn.execute("""
+                UPDATE messages
+                SET sequence_number = ?
+                WHERE id = ?
+            """, (
+                next_by_conversation[conversation_id],
+                row["id"],
+            ))
+
+        # Every conversation must have unique message positions.
+        conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            idx_messages_conversation_sequence
+            ON messages(conversation_id, sequence_number)
+        """)
+
+        # Automatically number direct SQL inserts too.
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS
+            trg_messages_assign_sequence
+            AFTER INSERT ON messages
+            FOR EACH ROW
+            WHEN NEW.sequence_number IS NULL
+            BEGIN
+                UPDATE messages
+                SET sequence_number = (
+                    SELECT COALESCE(MAX(sequence_number), 0) + 1
+                    FROM messages
+                    WHERE conversation_id = NEW.conversation_id
+                )
+                WHERE id = NEW.id;
+            END
+        """)
+
+        conn.commit()
+
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
 
 def _migrate_memories(conn: sqlite3.Connection) -> None:
     """
@@ -552,6 +648,10 @@ def initialize_database(path: str | Path | None = None) -> Path:
                 SET title_status = 'manual'
                 WHERE title != 'New conversation'
             """)
+
+        # Add stable per-conversation message ordering.
+        _migrate_message_sequences(conn)
+
         # Migrate legacy memories to scoped memory storage.
         _migrate_memories(conn)
 

@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from app.database import connect, delete_conversation, get_setting, initialize_database, set_setting
+from app.chat.conversations import add_message, get_messages
 
 class DatabaseTests(unittest.TestCase):        
     def setUp(self):
@@ -335,6 +336,212 @@ class DatabaseTests(unittest.TestCase):
             self.assertIsNone(source["conversation_id"])
             self.assertIsNone(source["message_id"])
             self.assertEqual(source["note"], "Original provenance")
+
+    def test_message_sequences_are_assigned_automatically(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        first = add_message(
+            conversation["id"],
+            role="user",
+            content="First message",
+            path=self.db,
+        )
+
+        second = add_message(
+            conversation["id"],
+            role="assistant",
+            content="Second message",
+            path=self.db,
+        )
+
+        third = add_message(
+            conversation["id"],
+            role="user",
+            content="Third message",
+            path=self.db,
+        )
+
+        self.assertEqual(first["sequence_number"], 1)
+        self.assertEqual(second["sequence_number"], 2)
+        self.assertEqual(third["sequence_number"], 3)
+
+    def test_message_sequences_are_isolated_per_conversation(self):
+        conversation_a = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        conversation_b = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        message_a = add_message(
+            conversation_a["id"],
+            role="user",
+            content="Conversation A",
+            path=self.db,
+        )
+
+        message_b = add_message(
+            conversation_b["id"],
+            role="user",
+            content="Conversation B",
+            path=self.db,
+        )
+
+        self.assertEqual(message_a["sequence_number"], 1)
+        self.assertEqual(message_b["sequence_number"], 1)
+
+    def test_get_messages_returns_sequence_order(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        with connect(self.db) as conn:
+            # Insert messages deliberately out of sequence.
+            for sequence, content in [
+                (3, "Third"),
+                (1, "First"),
+                (2, "Second"),
+            ]:
+                conn.execute("""
+                    INSERT INTO messages (
+                        id,
+                        conversation_id,
+                        sequence_number,
+                        role,
+                        content
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                """, (
+                    str(sequence),
+                    conversation["id"],
+                    sequence,
+                    "user",
+                    content,
+                ))
+
+        messages = get_messages(
+            conversation["id"],
+            path=self.db,
+        )
+
+        self.assertEqual(
+            [message["content"] for message in messages],
+            ["First", "Second", "Third"],
+        )
+
+    def test_direct_sql_insert_receives_next_sequence(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        with connect(self.db) as conn:
+            for message_id in ["message-1", "message-2", "message-3"]:
+                conn.execute("""
+                    INSERT INTO messages (
+                        id,
+                        conversation_id,
+                        role,
+                        content
+                    )
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    message_id,
+                    conversation["id"],
+                    "user",
+                    message_id,
+                ))
+
+            rows = conn.execute("""
+                SELECT sequence_number
+                FROM messages
+                WHERE conversation_id = ?
+                ORDER BY sequence_number
+            """, (conversation["id"],)).fetchall()
+
+        self.assertEqual(
+            [row["sequence_number"] for row in rows],
+            [1, 2, 3],
+        )
+
+    def test_duplicate_message_sequence_is_rejected(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        add_message(
+            conversation["id"],
+            role="user",
+            content="First message",
+            path=self.db,
+        )
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            with connect(self.db) as conn:
+                conn.execute("""
+                    INSERT INTO messages (
+                        id,
+                        conversation_id,
+                        sequence_number,
+                        role,
+                        content
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                """, (
+                    "duplicate-message",
+                    conversation["id"],
+                    1,
+                    "user",
+                    "Duplicate",
+                ))
+
+    def test_message_sequence_migration_is_idempotent(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        first = add_message(
+            conversation["id"],
+            role="user",
+            content="First",
+            path=self.db,
+        )
+
+        second = add_message(
+            conversation["id"],
+            role="assistant",
+            content="Second",
+            path=self.db,
+        )
+
+        original_sequences = [
+            first["sequence_number"],
+            second["sequence_number"],
+        ]
+
+        initialize_database(self.db)
+
+        with connect(self.db) as conn:
+            rows = conn.execute("""
+                SELECT sequence_number
+                FROM messages
+                WHERE conversation_id = ?
+                ORDER BY sequence_number
+            """, (conversation["id"],)).fetchall()
+
+        self.assertEqual(
+            [row["sequence_number"] for row in rows],
+            original_sequences,
+        )
 
 
 if __name__ == '__main__':

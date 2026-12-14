@@ -303,7 +303,7 @@ def get_messages(
             SELECT *
             FROM messages
             WHERE conversation_id = ?
-            ORDER BY created_at ASC, rowid ASC
+            ORDER BY sequence_number ASC, rowid ASC
             """,
             (conversation_id,),
         ).fetchall()
