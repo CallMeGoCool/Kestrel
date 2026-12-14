@@ -1,18 +1,56 @@
 ﻿
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.models import router as models_router
 from app.api.profiles import router as profiles_router
 from app.api.conversations import router as conversations_router
-from app.api.chat import router as chat_router
+from app.api.chat import router as chat_router, provider as chat_provider
 from app.api.inspection import router as inspection_router
+from app.database import initialize_database
+from app.memory.maintenance import maintenance_worker_loop
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start and gracefully stop persistent background maintenance."""
+
+    initialize_database()
+    stop_event = asyncio.Event()
+    worker = asyncio.create_task(
+        maintenance_worker_loop(
+            chat_provider,
+            stop_event,
+        ),
+        name="aeris-memory-maintenance",
+    )
+    app.state.maintenance_stop_event = stop_event
+    app.state.maintenance_worker = worker
+
+    try:
+        yield
+    finally:
+        stop_event.set()
+        try:
+            await asyncio.wait_for(worker, timeout=20)
+        except asyncio.TimeoutError:
+            # Leave any in-flight job marked running; startup recovery will
+            # safely return it to the pending queue on the next process start.
+            worker.cancel()
+            try:
+                await worker
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
     title="AERIS API",
     description="Local AI workspace backend",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
 
 
