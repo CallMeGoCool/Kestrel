@@ -1,10 +1,11 @@
 import sqlite3
 import tempfile
 import unittest
+import json
 from pathlib import Path
 
 from app.database import connect, delete_conversation, get_setting, initialize_database, set_setting
-from app.chat.conversations import add_message, get_messages
+from app.chat.conversations import add_message, get_messages, create_conversation
 
 class DatabaseTests(unittest.TestCase):        
     def setUp(self):
@@ -541,6 +542,183 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(
             [row["sequence_number"] for row in rows],
             original_sequences,
+        )
+        
+    def test_legacy_messages_receive_chronological_sequences(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        conversation_id = conversation["id"]
+
+        with connect(self.db) as conn:
+            # Temporarily remove the sequence trigger so we can
+            # simulate an old database containing unnumbered messages.
+            conn.execute("""
+                DROP TRIGGER IF EXISTS trg_messages_assign_sequence
+            """)
+
+            # Insert deliberately unordered legacy messages.
+            conn.execute("""
+                INSERT INTO messages (
+                    id, conversation_id, role, content, created_at
+                )
+                VALUES
+                    (?, ?, 'user', 'Later message',
+                     '2026-01-03T10:00:00.000Z'),
+                    (?, ?, 'user', 'Earlier message',
+                     '2026-01-01T10:00:00.000Z'),
+                    (?, ?, 'user', 'Same timestamp A',
+                     '2026-01-02T10:00:00.000Z'),
+                    (?, ?, 'user', 'Same timestamp B',
+                     '2026-01-02T10:00:00.000Z')
+            """, (
+                "legacy-4", conversation_id,
+                "legacy-1", conversation_id,
+                "legacy-2", conversation_id,
+                "legacy-3", conversation_id,
+            ))
+
+        # Reinitialisation should backfill missing sequence numbers.
+        initialize_database(self.db)
+
+        with connect(self.db) as conn:
+            rows = conn.execute("""
+                SELECT content, sequence_number
+                FROM messages
+                WHERE conversation_id = ?
+                ORDER BY sequence_number
+            """, (conversation_id,)).fetchall()
+
+        self.assertEqual(
+            [
+                (row["content"], row["sequence_number"])
+                for row in rows
+            ],
+            [
+                ("Earlier message", 1),
+                ("Same timestamp A", 2),
+                ("Same timestamp B", 3),
+                ("Later message", 4),
+            ],
+        )
+
+    def test_summary_layer_schema_exists(self):
+        with connect(self.db) as conn:
+            columns = {
+                row["name"]
+                for row in conn.execute(
+                    "PRAGMA table_info(conversation_summaries)"
+                ).fetchall()
+            }
+
+        self.assertTrue({
+            "layer",
+            "first_sequence",
+            "through_sequence",
+        }.issubset(columns))
+
+    def test_summary_active_layers_are_unique(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        with connect(self.db) as conn:
+            conn.execute("""
+                INSERT INTO conversation_summaries (
+                    id,
+                    conversation_id,
+                    layer,
+                    content
+                )
+                VALUES (?, ?, ?, ?)
+            """, (
+                "light-1",
+                conversation["id"],
+                "lightweight",
+                "First lightweight summary",
+            ))
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("""
+                    INSERT INTO conversation_summaries (
+                        id,
+                        conversation_id,
+                        layer,
+                        content
+                    )
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    "light-2",
+                    conversation["id"],
+                    "lightweight",
+                    "Duplicate lightweight summary",
+                ))
+
+            # A deep summary must still be allowed.
+            conn.execute("""
+                INSERT INTO conversation_summaries (
+                    id,
+                    conversation_id,
+                    layer,
+                    content
+                )
+                VALUES (?, ?, ?, ?)
+            """, (
+                "deep-1",
+                conversation["id"],
+                "deep",
+                "Deep summary",
+            ))
+
+    def test_summary_migration_is_repeatable(self):
+        conversation = create_conversation(
+            model="qwen3.5:4b-q8_0",
+            path=self.db,
+        )
+
+        add_message(
+            conversation["id"],
+            role="user",
+            content="Original message",
+            path=self.db,
+        )
+
+        from app.chat.summaries import create_summary
+
+        message = get_messages(
+            conversation["id"],
+            path=self.db,
+        )[0]
+
+        original = create_summary(
+            conversation_id=conversation["id"],
+            content="Existing summary content",
+            through_message_id=message["id"],
+            metadata={"source": "legacy-test"},
+            path=self.db,
+        )
+
+        initialize_database(self.db)
+        initialize_database(self.db)
+
+        with connect(self.db) as conn:
+            migrated = conn.execute("""
+                SELECT *
+                FROM conversation_summaries
+                WHERE id = ?
+            """, (original["id"],)).fetchone()
+
+        self.assertEqual(migrated["content"], "Existing summary content")
+        self.assertEqual(migrated["through_message_id"], message["id"])
+        self.assertEqual(migrated["layer"], "legacy")
+        self.assertIsNone(migrated["first_sequence"])
+        self.assertIsNone(migrated["through_sequence"])
+        self.assertEqual(
+            json.loads(migrated["metadata_json"]),
+            {"source": "legacy-test"},
         )
 
 

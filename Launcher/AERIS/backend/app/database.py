@@ -66,10 +66,35 @@ CREATE TABLE IF NOT EXISTS messages (
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS conversation_summaries (
- id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
- content TEXT NOT NULL, through_message_id TEXT, message_count INTEGER NOT NULL DEFAULT 0 CHECK(message_count >= 0),
- metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)), created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
- updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    id TEXT PRIMARY KEY,
+
+    conversation_id TEXT NOT NULL
+        REFERENCES conversations(id) ON DELETE CASCADE,
+
+    layer TEXT NOT NULL DEFAULT 'legacy'
+        CHECK(layer IN ('lightweight', 'deep', 'legacy')),
+
+    content TEXT NOT NULL,
+
+    through_message_id TEXT,
+
+    first_sequence INTEGER
+        CHECK(first_sequence IS NULL OR first_sequence >= 1),
+
+    through_sequence INTEGER
+        CHECK(through_sequence IS NULL OR through_sequence >= 1),
+
+    message_count INTEGER NOT NULL DEFAULT 0
+        CHECK(message_count >= 0),
+
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+        CHECK(json_valid(metadata_json)),
+
+    created_at TEXT NOT NULL DEFAULT
+        (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+
+    updated_at TEXT NOT NULL DEFAULT
+        (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS memories (
@@ -339,6 +364,67 @@ def _migrate_message_sequences(conn: sqlite3.Connection) -> None:
         if conn.in_transaction:
             conn.rollback()
         raise
+
+
+def _migrate_conversation_summaries(
+    conn: sqlite3.Connection,
+) -> None:
+    """
+    Add layered summary support while preserving legacy summaries.
+
+    Existing summaries are classified as legacy because their
+    historical sequence coverage cannot be reliably reconstructed.
+    """
+
+    conn.execute("BEGIN IMMEDIATE")
+
+    try:
+        columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(conversation_summaries)"
+            ).fetchall()
+        }
+
+        # Existing summaries receive the legacy layer automatically.
+        if "layer" not in columns:
+            conn.execute("""
+                ALTER TABLE conversation_summaries
+                ADD COLUMN layer TEXT NOT NULL DEFAULT 'legacy'
+                CHECK(layer IN ('lightweight', 'deep', 'legacy'))
+            """)
+
+        if "first_sequence" not in columns:
+            conn.execute("""
+                ALTER TABLE conversation_summaries
+                ADD COLUMN first_sequence INTEGER
+                CHECK(first_sequence IS NULL OR first_sequence >= 1)
+            """)
+
+        if "through_sequence" not in columns:
+            conn.execute("""
+                ALTER TABLE conversation_summaries
+                ADD COLUMN through_sequence INTEGER
+                CHECK(through_sequence IS NULL OR through_sequence >= 1)
+            """)
+
+        # Allow only one active summary per conversation per layer.
+        # Legacy records are excluded to preserve all historical data.
+        conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            idx_summaries_conversation_active_layer
+            ON conversation_summaries(conversation_id, layer)
+            WHERE layer IN ('lightweight', 'deep')
+        """)
+
+        conn.commit()
+
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+
+
 
 def _migrate_memories(conn: sqlite3.Connection) -> None:
     """
@@ -651,6 +737,9 @@ def initialize_database(path: str | Path | None = None) -> Path:
 
         # Add stable per-conversation message ordering.
         _migrate_message_sequences(conn)
+
+        # Add layered conversation summary support.
+        _migrate_conversation_summaries(conn)
 
         # Migrate legacy memories to scoped memory storage.
         _migrate_memories(conn)
