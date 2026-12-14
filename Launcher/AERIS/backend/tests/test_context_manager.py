@@ -332,6 +332,55 @@ class ContextManagerTests(unittest.TestCase):
             any("building AERIS" in content for content in system_contents)
         )
 
+    def test_summaries_and_memories_are_kept_before_older_history(self):
+        history = [
+            {
+                "id": f"m{index}",
+                "role": "user" if index % 2 else "assistant",
+                "content": f"Old conversation message {index}. " + ("detail " * 80),
+            }
+            for index in range(1, 20)
+        ]
+        history.append({
+            "id": "m20",
+            "role": "user",
+            "content": "Current question",
+        })
+        deep = {
+            "layer": "deep",
+            "content": "Important long-term project context. " * 8,
+            "through_message_id": "m2",
+        }
+        memories = [{
+            "content": "The user prefers concise technical explanations.",
+            "category": "preference",
+        }]
+
+        messages = build_context_messages(
+            history=history,
+            context_length=700,
+            output_reserve=120,
+            safety_margin=80,
+            deep_summary=deep,
+            memories=memories,
+        )
+
+        system_content = "\\n".join(
+            message["content"]
+            for message in messages
+            if message["role"] == "system"
+        )
+        self.assertIn("Important long-term project context.", system_content)
+        self.assertIn("prefers concise technical explanations", system_content)
+        self.assertEqual(messages[-1]["content"], "Current question")
+
+        conversation = [
+            message["content"]
+            for message in messages
+            if message["role"] in {"user", "assistant"}
+        ]
+        self.assertLess(len(conversation), len(history))
+
     def test_latest_message_exceeding_budget_raises_error(self):
         history = [
             {
