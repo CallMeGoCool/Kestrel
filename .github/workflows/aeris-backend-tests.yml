@@ -1,0 +1,35 @@
+name: AERIS backend tests
+
+on:
+  push:
+    paths:
+      - "Launcher/AERIS/backend/**"
+      - ".github/workflows/aeris-backend-tests.yml"
+  pull_request:
+    paths:
+      - "Launcher/AERIS/backend/**"
+      - ".github/workflows/aeris-backend-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Launcher/AERIS/backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: Launcher/AERIS/backend/requirements-test.txt
+
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-test.txt
+
+      - name: Run backend unit and integration tests
+        run: python -m unittest discover -s tests -v
