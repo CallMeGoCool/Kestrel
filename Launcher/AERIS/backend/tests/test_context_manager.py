@@ -230,6 +230,82 @@ class ContextManagerTests(unittest.TestCase):
                 context_length=4096,
             )
 
+    def test_deep_and_lightweight_summaries_are_both_included(self):
+        history = [
+            {"id": "m1", "role": "user", "content": "Old question"},
+            {"id": "m2", "role": "assistant", "content": "Old answer"},
+            {"id": "m3", "role": "user", "content": "Recent question"},
+            {"id": "m4", "role": "assistant", "content": "Recent answer"},
+            {"id": "m5", "role": "user", "content": "Current question"},
+        ]
+        deep = {
+            "layer": "deep",
+            "content": "Long-term AERIS project context.",
+            "through_message_id": "m2",
+        }
+        lightweight = {
+            "layer": "lightweight",
+            "content": "Recent discussion about background maintenance.",
+            "through_message_id": "m4",
+        }
+
+        messages = build_context_messages(
+            history=history,
+            context_length=4096,
+            deep_summary=deep,
+            lightweight_summary=lightweight,
+            summary=lightweight,
+        )
+
+        system_content = "\\n".join(
+            message["content"]
+            for message in messages
+            if message["role"] == "system"
+        )
+        self.assertIn("Long-term AERIS project context.", system_content)
+        self.assertIn("Recent discussion about background maintenance.", system_content)
+
+        conversation = [
+            message["content"]
+            for message in messages
+            if message["role"] in {"user", "assistant"}
+        ]
+        self.assertEqual(conversation, ["Current question"])
+
+    def test_stale_lightweight_summary_is_ignored_when_deep_is_newer(self):
+        history = [
+            {"id": "m1", "role": "user", "content": "Question one"},
+            {"id": "m2", "role": "assistant", "content": "Answer one"},
+            {"id": "m3", "role": "user", "content": "Question two"},
+            {"id": "m4", "role": "assistant", "content": "Answer two"},
+            {"id": "m5", "role": "user", "content": "Current question"},
+        ]
+        deep = {
+            "layer": "deep",
+            "content": "Newest consolidated history.",
+            "through_message_id": "m4",
+        }
+        stale_lightweight = {
+            "layer": "lightweight",
+            "content": "Stale working summary.",
+            "through_message_id": "m2",
+        }
+
+        messages = build_context_messages(
+            history=history,
+            context_length=4096,
+            deep_summary=deep,
+            lightweight_summary=stale_lightweight,
+        )
+
+        system_content = "\\n".join(
+            message["content"]
+            for message in messages
+            if message["role"] == "system"
+        )
+        self.assertIn("Newest consolidated history.", system_content)
+        self.assertNotIn("Stale working summary.", system_content)
+
     def test_relevant_memories_are_included(self):
         memories = [
             {
