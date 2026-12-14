@@ -138,6 +138,7 @@ async def process_conversation_maintenance_job(
             context_length=context_length,
             keep_alive="5m",
             path=path,
+            raise_on_error=True,
         )
 
     deep_summary = get_summary(
