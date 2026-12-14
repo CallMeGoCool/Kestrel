@@ -316,6 +316,67 @@ def advance_memory_extraction_cursor(
         )
 
 
+def retry_failed_maintenance_job(
+    job_id: str,
+    *,
+    path=None,
+) -> dict[str, Any] | None:
+    """Manually requeue a terminally failed job."""
+
+    with connect(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """
+            SELECT * FROM maintenance_jobs
+            WHERE id = ? AND status = 'failed'
+            """,
+            (job_id,),
+        ).fetchone()
+        if row is None:
+            return None
+
+        active = conn.execute(
+            """
+            SELECT * FROM maintenance_jobs
+            WHERE conversation_id = ?
+              AND status IN ('pending', 'running')
+            LIMIT 1
+            """,
+            (row["conversation_id"],),
+        ).fetchone()
+        if active is not None:
+            return _job_dict(active)
+
+        conn.execute(
+            """
+            UPDATE maintenance_jobs
+            SET status = 'pending',
+                attempts = 0,
+                error_text = NULL,
+                next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                started_at = NULL,
+                completed_at = NULL,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE id = ?
+            """,
+            (job_id,),
+        )
+        updated = conn.execute(
+            "SELECT * FROM maintenance_jobs WHERE id = ?",
+            (job_id,),
+        ).fetchone()
+        conn.execute(
+            """
+            UPDATE conversation_maintenance_state
+            SET last_error = NULL,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE conversation_id = ?
+            """,
+            (row["conversation_id"],),
+        )
+        return _job_dict(updated)
+
+
 def list_maintenance_jobs(
     *,
     conversation_id: str | None = None,
