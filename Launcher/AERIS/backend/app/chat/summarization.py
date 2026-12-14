@@ -13,6 +13,7 @@ from app.chat.context_manager import (
 )
 from app.chat.summaries import (
     create_summary,
+    delete_summary,
     get_summary,
     update_summary,
 )
@@ -387,6 +388,60 @@ def _messages_after_checkpoint(
 
     return history[checkpoint_index + 1:]
 
+def _summary_checkpoint_position(
+    history: list[dict[str, Any]],
+    summary: dict[str, Any] | None,
+) -> int:
+    """
+    Return the position of a summary's checkpoint in history.
+
+    A missing summary or checkpoint has position -1.
+    """
+
+    if summary is None:
+        return -1
+
+    checkpoint_id = summary.get("through_message_id")
+
+    if not checkpoint_id:
+        return -1
+
+    for index, message in enumerate(history):
+        if message.get("id") == checkpoint_id:
+            return index
+
+    raise ValueError(
+        "Summary checkpoint was not found in conversation history."
+    )
+
+
+def _latest_checkpoint_summary(
+    history: list[dict[str, Any]],
+    *summaries: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """
+    Find the summary covering the latest position in history.
+
+    This allows lightweight and deep summaries to maintain
+    independent checkpoints without reprocessing old messages.
+    """
+
+    available = [
+        summary
+        for summary in summaries
+        if summary is not None
+    ]
+
+    if not available:
+        return None
+
+    return max(
+        available,
+        key=lambda summary: _summary_checkpoint_position(
+            history,
+            summary,
+        ),
+    )
 
 # ============================================================
 # AUTOMATIC SUMMARIZATION TRIGGER
@@ -453,6 +508,7 @@ def select_messages_for_summary(
     output_reserve: int = SUMMARY_OUTPUT_TOKENS,
     safety_margin: int = SUMMARY_SAFETY_MARGIN,
     mode: str = LIGHTWEIGHT_MODE,
+    historical_summary: str | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
     """
     Select older completed messages within the summarizer's input budget.
@@ -516,6 +572,7 @@ def select_messages_for_summary(
                 messages=selected,
                 previous_summary=previous_summary,
                 mode=mode,
+                historical_summary=historical_summary,
             )
 
             if estimate_tokens(prompt) > input_budget:
@@ -538,11 +595,21 @@ def build_summarization_prompt(
     messages: list[dict[str, Any]],
     previous_summary: str | None = None,
     mode: str = LIGHTWEIGHT_MODE,
+    historical_summary: str | None = None,
 ) -> list[dict[str, str]]:
-    """Build a lightweight or deep summarization request."""
+    """
+    Build a lightweight or deep summarization request.
+
+    Lightweight mode updates recent working context.
+
+    Deep mode consolidates historical information and
+    incorporates the current lightweight summary.
+    """
 
     if not messages:
-        raise ValueError("No messages supplied for summarization.")
+        raise ValueError(
+            "No messages supplied for summarization."
+        )
 
     if mode == LIGHTWEIGHT_MODE:
         system_prompt = LIGHTWEIGHT_SUMMARY_PROMPT
@@ -566,9 +633,23 @@ def build_summarization_prompt(
     sections = []
 
     if previous_summary:
+        if mode == LIGHTWEIGHT_MODE:
+            heading = "EXISTING LIGHTWEIGHT WORKING SUMMARY"
+        else:
+            heading = "EXISTING DEEP HISTORICAL SUMMARY"
+
         sections.append(
-            "EXISTING WORKING SUMMARY:\n"
-            f"{previous_summary.strip()}"
+            f"{heading}:\n{previous_summary.strip()}"
+        )
+
+    if historical_summary:
+        if mode == DEEP_MODE:
+            heading = "CURRENT LIGHTWEIGHT SUMMARY TO INCORPORATE"
+        else:
+            heading = "ADDITIONAL HISTORICAL CONTEXT"
+
+        sections.append(
+            f"{heading}:\n{historical_summary.strip()}"
         )
 
     sections.append(
@@ -578,14 +659,19 @@ def build_summarization_prompt(
 
     if mode == LIGHTWEIGHT_MODE:
         instruction = (
-            "Incrementally update the existing working summary. "
+            "Incrementally update the existing lightweight "
+            "working summary using the new messages. "
             "Preserve relevant historical information."
         )
+
     else:
         instruction = (
-            "Perform a deep consolidation of the existing working "
-            "summary and new messages. Reorganize the accumulated "
-            "information using the requested sections."
+            "Perform a deep consolidation using the existing "
+            "deep historical summary, the current lightweight "
+            "summary and the new messages. Reorganize the "
+            "accumulated information using the requested sections. "
+            "Ensure that all incorporated information is represented "
+            "in the consolidated result."
         )
 
     sections.append(instruction)
@@ -600,7 +686,6 @@ def build_summarization_prompt(
             "content": "\n\n".join(sections),
         },
     ]
-
 
 # ============================================================
 # OUTPUT VALIDATION
@@ -685,52 +770,183 @@ async def summarize_conversation(
     path: str | Path | None = None,
 ) -> dict[str, Any] | None:
     """
-    Generate and persist an initial or incremental conversation summary.
+    Generate and persist lightweight or deep conversation summaries.
 
-    Automatically selects lightweight or deep consolidation.
+    Lightweight summaries maintain recent working context.
 
-    Existing summaries and checkpoints remain unchanged if
-    generation or persistence fails.
+    Deep consolidation combines the existing deep summary,
+    the current lightweight summary and newly selected messages.
+
+    Existing summaries are preserved if generation or persistence fails.
     """
 
-    if summary is None:
-        summary = get_summary(
-            conversation_id,
-            path=path,
+    # --------------------------------------------------------
+    # LOAD SUMMARY LAYERS
+    # --------------------------------------------------------
+
+    lightweight_summary = get_summary(
+        conversation_id,
+        path=path,
+        layer=LIGHTWEIGHT_MODE,
+    )
+
+    deep_summary = get_summary(
+        conversation_id,
+        path=path,
+        layer=DEEP_MODE,
+    )
+
+    legacy_summary = get_summary(
+        conversation_id,
+        path=path,
+        layer="legacy",
+    )
+
+    # Support callers that already supply an existing summary.
+    if summary is not None:
+        supplied_layer = summary.get("layer", "legacy")
+
+        if supplied_layer == LIGHTWEIGHT_MODE:
+            lightweight_summary = (
+                lightweight_summary or summary
+            )
+
+        elif supplied_layer == DEEP_MODE:
+            deep_summary = deep_summary or summary
+
+        elif supplied_layer == "legacy":
+            legacy_summary = legacy_summary or summary
+
+    # A legacy summary serves as historical context until
+    # a proper deep summary has been established.
+    deep_base = deep_summary or legacy_summary
+
+    # --------------------------------------------------------
+    # IDENTIFY THE CURRENT LIGHTWEIGHT SUMMARY
+    # --------------------------------------------------------
+
+    lightweight_is_current = False
+
+    if lightweight_summary is not None:
+
+        lightweight_position = _summary_checkpoint_position(
+            history,
+            lightweight_summary,
         )
 
-    previous_content = None
+        deep_position = _summary_checkpoint_position(
+            history,
+            deep_base,
+        )
 
-    if summary is not None:
-        previous_content = summary.get("content")
+        # If deep already covers the lightweight checkpoint,
+        # that lightweight summary has already been absorbed.
+        lightweight_is_current = (
+            lightweight_position > deep_position
+        )
 
-    # Determine the next summarization mode.
-    mode = select_summarization_mode(summary)
+    current_lightweight = (
+        lightweight_summary
+        if lightweight_is_current
+        else None
+    )
 
-    # Select eligible messages using the correct prompt budget.
+    # --------------------------------------------------------
+    # DETERMINE THE NEXT MODE
+    # --------------------------------------------------------
+
+    schedule_summary = (
+        current_lightweight
+        or deep_base
+    )
+
+    mode = select_summarization_mode(
+        schedule_summary
+    )
+
+    # The latest checkpoint across both layers is the
+    # starting boundary for new message selection.
+    checkpoint_summary = _latest_checkpoint_summary(
+        history,
+        current_lightweight,
+        deep_base,
+    )
+
+    if mode == LIGHTWEIGHT_MODE:
+
+        previous_content = (
+            current_lightweight.get("content")
+            if current_lightweight
+            else None
+        )
+
+        historical_content = None
+
+    else:
+
+        previous_content = (
+            deep_base.get("content")
+            if deep_base
+            else None
+        )
+
+        historical_content = (
+            current_lightweight.get("content")
+            if current_lightweight
+            else None
+        )
+
+    # --------------------------------------------------------
+    # SELECT NEW MESSAGES
+    # --------------------------------------------------------
+
     selected_messages, checkpoint_id = select_messages_for_summary(
         history=history,
-        summary=summary,
+        summary=checkpoint_summary,
         recent_messages=recent_messages,
         minimum_messages=minimum_messages,
         context_length=context_length,
         previous_summary=previous_content,
         mode=mode,
+        historical_summary=historical_content,
     )
 
     if not selected_messages or checkpoint_id is None:
-        return summary
+        return (
+            current_lightweight
+            or deep_base
+        )
+
+    first_sequence = selected_messages[0].get(
+        "sequence_number"
+    )
+
+    if (
+        not isinstance(first_sequence, int)
+        or isinstance(first_sequence, bool)
+        or first_sequence < 1
+    ):
+        first_sequence = None
+
+    # --------------------------------------------------------
+    # BUILD GENERATION PROMPT
+    # --------------------------------------------------------
 
     prompt = build_summarization_prompt(
         messages=selected_messages,
         previous_summary=previous_content,
         mode=mode,
+        historical_summary=historical_content,
     )
 
-    # Thinking is enabled only for deep consolidation.
     think = mode == DEEP_MODE
 
+    # --------------------------------------------------------
+    # GENERATE AND PERSIST
+    # --------------------------------------------------------
+
     try:
+
         generated_content = await generate_summary(
             provider=provider,
             model=model,
@@ -740,38 +956,114 @@ async def summarize_conversation(
             think=think,
         )
 
-        # Build metadata only after successful generation.
-        metadata = build_summary_metadata(
-            summary=summary,
-            model=model,
-            mode=mode,
-        )
+        if mode == LIGHTWEIGHT_MODE:
 
-        if summary is None:
-            updated_summary = create_summary(
-                conversation_id=conversation_id,
-                content=generated_content,
-                through_message_id=checkpoint_id,
-                metadata=metadata,
-                path=path,
+            # Preserve the lightweight update counter.
+            # After deep consolidation, the deep summary
+            # becomes the source of the next cycle's counter.
+            metadata_source = (
+                current_lightweight
+                or deep_base
             )
+
+            metadata = build_summary_metadata(
+                summary=metadata_source,
+                model=model,
+                mode=LIGHTWEIGHT_MODE,
+            )
+
+            if current_lightweight is None:
+
+                updated_summary = create_summary(
+                    conversation_id=conversation_id,
+                    content=generated_content,
+                    through_message_id=checkpoint_id,
+                    metadata=metadata,
+                    path=path,
+                    layer=LIGHTWEIGHT_MODE,
+                    first_sequence=first_sequence,
+                )
+
+            else:
+
+                updated_summary = update_summary(
+                    conversation_id=conversation_id,
+                    content=generated_content,
+                    through_message_id=checkpoint_id,
+                    metadata=metadata,
+                    path=path,
+                    layer=LIGHTWEIGHT_MODE,
+                )
 
         else:
-            updated_summary = update_summary(
-                conversation_id=conversation_id,
-                content=generated_content,
-                through_message_id=checkpoint_id,
-                metadata=metadata,
-                path=path,
+
+            metadata = build_summary_metadata(
+                summary=deep_base,
+                model=model,
+                mode=DEEP_MODE,
             )
+
+            if deep_summary is None:
+
+                updated_summary = create_summary(
+                    conversation_id=conversation_id,
+                    content=generated_content,
+                    through_message_id=checkpoint_id,
+                    metadata=metadata,
+                    path=path,
+                    layer=DEEP_MODE,
+                    first_sequence=first_sequence,
+                )
+
+            else:
+
+                updated_summary = update_summary(
+                    conversation_id=conversation_id,
+                    content=generated_content,
+                    through_message_id=checkpoint_id,
+                    metadata=metadata,
+                    path=path,
+                    layer=DEEP_MODE,
+                )
 
         if updated_summary is None:
             raise RuntimeError(
                 "Summary storage did not return an updated summary."
             )
 
+        # ----------------------------------------------------
+        # CLEAN UP ABSORBED LAYERS AFTER DEEP SUCCESS
+        # ----------------------------------------------------
+
+        if mode == DEEP_MODE:
+
+            try:
+
+                if lightweight_summary is not None:
+                    delete_summary(
+                        conversation_id,
+                        path=path,
+                        layer=LIGHTWEIGHT_MODE,
+                    )
+
+                if legacy_summary is not None:
+                    delete_summary(
+                        conversation_id,
+                        path=path,
+                        layer="legacy",
+                    )
+
+            except Exception:
+                # Deep summary has already been persisted.
+                # Cleanup failure must not invalidate it.
+                logger.exception(
+                    "Summary cleanup failed for %s",
+                    conversation_id,
+                )
+
         logger.info(
-            "Conversation summary updated: conversation=%s mode=%s checkpoint=%s",
+            "Conversation summary updated: "
+            "conversation=%s mode=%s checkpoint=%s",
             conversation_id,
             mode,
             checkpoint_id,
@@ -780,10 +1072,15 @@ async def summarize_conversation(
         return updated_summary
 
     except Exception:
+
         logger.exception(
             "Conversation summarization failed for %s",
             conversation_id,
         )
 
-        # Previous summary, metadata and checkpoint remain unchanged.
-        return summary
+        # No existing summary is deliberately deleted
+        # before successful generation and persistence.
+        return (
+            current_lightweight
+            or deep_base
+        )
