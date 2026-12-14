@@ -90,7 +90,7 @@ class MemoryExtractionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     parse_memory_extraction_output(output)
 
-    def test_extraction_promotes_exact_user_evidence(self):
+    async def test_extraction_promotes_exact_user_evidence(self):
         message = self.add("user", "I prefer concise answers.")
         output = json.dumps({
             "candidates": [{
