@@ -237,14 +237,14 @@ class MemoryCandidateTests(unittest.TestCase):
         message = self.add(
             self.first,
             "user",
-            "I prefer Python for backend architecture and tooling.",
+            "I prefer Python for backend development tooling.",
         )
 
         candidate = create_memory_candidate(
-            "The user prefers Python for backend architecture and tooling.",
+            "The user prefers Python for backend development tooling.",
             [{
                 "message_id": message["id"],
-                "quote": "I prefer Python for backend architecture and tooling.",
+                "quote": "I prefer Python for backend development tooling.",
                 "kind": "user_statement",
             }],
             scope="universal",
