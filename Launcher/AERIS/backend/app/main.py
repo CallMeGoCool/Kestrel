@@ -10,6 +10,7 @@ from app.api.profiles import router as profiles_router
 from app.api.conversations import router as conversations_router
 from app.api.chat import router as chat_router, provider as chat_provider
 from app.api.inspection import router as inspection_router
+from app.api.memory import router as memory_router
 from app.database import initialize_database
 from app.memory.maintenance import maintenance_worker_loop
 
@@ -85,6 +86,11 @@ app.include_router(
 
 app.include_router(
     inspection_router,
+    prefix="/api"
+)
+
+app.include_router(
+    memory_router,
     prefix="/api"
 )
 
