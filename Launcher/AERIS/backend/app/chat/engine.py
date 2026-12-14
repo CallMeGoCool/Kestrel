@@ -2,6 +2,7 @@
 """Central chat orchestration engine for AERIS."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Any
 
@@ -20,8 +21,63 @@ from app.memory.jobs import enqueue_conversation_maintenance
 from app.memory.retrieval import retrieve_memories
 from app.models.base import ChatChunk, ChatRequest, ModelProvider
 
-# AERIS initially allows one active model generation per backend process.
-_GENERATION_SLOT = asyncio.Semaphore(1)
+class _GenerationCoordinator:
+    """Single model slot with active chat prioritized over background work."""
+
+    def __init__(self):
+        self._condition = asyncio.Condition()
+        self._locked = False
+        self._chat_waiters = 0
+
+    async def _acquire(self, *, chat: bool) -> None:
+        async with self._condition:
+            if chat:
+                self._chat_waiters += 1
+                self._condition.notify_all()
+
+            try:
+                await self._condition.wait_for(
+                    lambda: (
+                        not self._locked
+                        and (chat or self._chat_waiters == 0)
+                    )
+                )
+            except BaseException:
+                if chat:
+                    self._chat_waiters -= 1
+                    self._condition.notify_all()
+                raise
+
+            if chat:
+                self._chat_waiters -= 1
+            self._locked = True
+            self._condition.notify_all()
+
+    async def _release(self) -> None:
+        async with self._condition:
+            self._locked = False
+            self._condition.notify_all()
+
+    @asynccontextmanager
+    async def chat_slot(self):
+        await self._acquire(chat=True)
+        try:
+            yield
+        finally:
+            await self._release()
+
+    @asynccontextmanager
+    async def maintenance_slot(self):
+        await self._acquire(chat=False)
+        try:
+            yield
+        finally:
+            await self._release()
+
+
+# AERIS allows one active model generation per backend process.
+# Chat waiters take priority over queued background maintenance jobs.
+_GENERATION_SLOT = _GenerationCoordinator()
 
 # Conservative defaults. Model metadata acts as an upper limit,
 # rather than automatically forcing the model to use its maximum.
@@ -85,7 +141,7 @@ async def stream_chat(
 
     generation_options = dict(options or {})
 
-    async with _GENERATION_SLOT:
+    async with _GENERATION_SLOT.chat_slot():
 
         # 1. Load conversation.
         conversation = get_conversation(
