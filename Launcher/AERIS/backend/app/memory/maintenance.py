@@ -270,13 +270,9 @@ async def maintenance_worker_loop(
             break
 
         try:
-            # Give a newly arriving chat request an opportunity to acquire
-            # the generation slot before background work begins.
-            await asyncio.sleep(0.1)
-
             from app.chat.engine import _GENERATION_SLOT
 
-            async with _GENERATION_SLOT:
+            async with _GENERATION_SLOT.maintenance_slot():
                 await process_conversation_maintenance_job(
                     job,
                     provider,
