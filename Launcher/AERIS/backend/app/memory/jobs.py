@@ -371,7 +371,7 @@ def prune_completed_maintenance_jobs(
             """
             DELETE FROM maintenance_jobs
             WHERE status = 'completed'
-              AND completed_at < datetime('now', ?)
+              AND completed_at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?)
             """,
             (f"-{older_than_days} days",),
         )
