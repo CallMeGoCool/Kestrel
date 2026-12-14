@@ -8,7 +8,10 @@ from pathlib import Path
 from app.database import initialize_database
 from app.chat.conversations import add_message, create_conversation, get_messages
 from app.chat.summaries import create_summary, get_summary
-from app.memory.jobs import get_maintenance_state
+from app.memory.jobs import (
+    enqueue_conversation_maintenance,
+    get_maintenance_state,
+)
 from app.memory.maintenance import (
     _build_extraction_batches,
     process_conversation_maintenance_job,
@@ -155,13 +158,15 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
             "Consolidated deep historical summary.",
             RuntimeError("Extraction model unavailable"),
         ])
+        job = enqueue_conversation_maintenance(
+            self.conversation_id,
+            "test-model",
+            path=self.db,
+        )
 
         with self.assertRaises(RuntimeError):
             await process_conversation_maintenance_job(
-                {
-                    "conversation_id": self.conversation_id,
-                    "model": "test-model",
-                },
+                job,
                 provider,
                 path=self.db,
             )
