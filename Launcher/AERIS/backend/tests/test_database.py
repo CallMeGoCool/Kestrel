@@ -699,6 +699,7 @@ class DatabaseTests(unittest.TestCase):
             through_message_id=message["id"],
             metadata={"source": "legacy-test"},
             path=self.db,
+            layer="lightweight",
         )
 
         initialize_database(self.db)
@@ -711,15 +712,107 @@ class DatabaseTests(unittest.TestCase):
                 WHERE id = ?
             """, (original["id"],)).fetchone()
 
-        self.assertEqual(migrated["content"], "Existing summary content")
-        self.assertEqual(migrated["through_message_id"], message["id"])
-        self.assertEqual(migrated["layer"], "legacy")
+        self.assertEqual(
+            migrated["content"],
+            "Existing summary content",
+        )
+        self.assertEqual(
+            migrated["through_message_id"],
+            message["id"],
+        )
+        self.assertEqual(migrated["layer"], "lightweight")
         self.assertIsNone(migrated["first_sequence"])
-        self.assertIsNone(migrated["through_sequence"])
+        self.assertEqual(
+            migrated["through_sequence"],
+            message["sequence_number"],
+        )
         self.assertEqual(
             json.loads(migrated["metadata_json"]),
             {"source": "legacy-test"},
         )
+   
+    def test_legacy_summary_schema_migrates_and_preserves_data(self):
+        legacy_db = self.root / "legacy_summaries.sqlite3"
+
+        # Start with the normal database so all other tables exist.
+        initialize_database(legacy_db)
+
+        with connect(legacy_db) as conn:
+            conn.execute("""
+                INSERT INTO conversations(id, title)
+                VALUES('c1', 'Legacy conversation')
+            """)
+
+            # Recreate the old summary schema, before layered summaries
+            # and sequence boundaries were introduced.
+            conn.execute("DROP TABLE conversation_summaries")
+
+            conn.execute("""
+                CREATE TABLE conversation_summaries (
+                    id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL
+                        REFERENCES conversations(id) ON DELETE CASCADE,
+                    content TEXT NOT NULL,
+                    through_message_id TEXT,
+                    message_count INTEGER NOT NULL DEFAULT 0
+                        CHECK(message_count >= 0),
+                    metadata_json TEXT NOT NULL DEFAULT '{}'
+                        CHECK(json_valid(metadata_json)),
+                    created_at TEXT NOT NULL DEFAULT
+                        (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    updated_at TEXT NOT NULL DEFAULT
+                        (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                )
+            """)
+
+            conn.execute("""
+                INSERT INTO conversation_summaries (
+                    id,
+                    conversation_id,
+                    content,
+                    through_message_id,
+                    message_count,
+                    metadata_json
+                )
+                VALUES (
+                    's1',
+                    'c1',
+                    'Original legacy summary',
+                    'old-message-id',
+                    12,
+                    '{"source": "legacy-database"}'
+                )
+            """)
+
+        # Run the migration twice to verify both migration and idempotency.
+        initialize_database(legacy_db)
+        initialize_database(legacy_db)
+
+        with connect(legacy_db) as conn:
+            migrated = conn.execute("""
+                SELECT *
+                FROM conversation_summaries
+                WHERE id = 's1'
+            """).fetchone()
+
+        self.assertEqual(migrated["layer"], "legacy")
+        self.assertIsNone(migrated["first_sequence"])
+        self.assertIsNone(migrated["through_sequence"])
+
+        self.assertEqual(
+            migrated["content"],
+            "Original legacy summary",
+        )
+        self.assertEqual(
+            migrated["through_message_id"],
+            "old-message-id",
+        )
+        self.assertEqual(migrated["message_count"], 12)
+        self.assertEqual(
+            json.loads(migrated["metadata_json"]),
+            {"source": "legacy-database"},
+        )     
+
 
 if __name__ == '__main__':
     unittest.main()

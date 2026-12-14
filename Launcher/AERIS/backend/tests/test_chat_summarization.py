@@ -311,6 +311,51 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
             "deep consolidation",
             deep[1]["content"].lower(),
         )
+        
+    def test_deep_prompt_includes_both_summary_layers(self):
+        from app.chat.summarization import DEEP_MODE
+
+        messages = [
+            {
+                "id": "m9",
+                "role": "user",
+                "content": "We decided to add background maintenance.",
+            },
+            {
+                "id": "m10",
+                "role": "assistant",
+                "content": "The maintenance system will use safe-point yielding.",
+            },
+        ]
+
+        prompt = build_summarization_prompt(
+            messages,
+            mode=DEEP_MODE,
+            previous_summary="Previous deep summary: AERIS uses SQLite.",
+            historical_summary="Recent lightweight summary: Background maintenance is being implemented.",
+        )
+
+        prompt_content = prompt[1]["content"]
+
+        self.assertIn(
+            "Previous deep summary: AERIS uses SQLite.",
+            prompt_content,
+        )
+
+        self.assertIn(
+            "Recent lightweight summary: Background maintenance is being implemented.",
+            prompt_content,
+        )
+
+        self.assertIn(
+            "We decided to add background maintenance.",
+            prompt_content,
+        )
+
+        self.assertIn(
+            "safe-point yielding",
+            prompt_content,
+        )
 
     async def test_lightweight_generation_disables_thinking(self):
         provider = FakeProvider(

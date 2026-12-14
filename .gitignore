@@ -22,6 +22,8 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+Launcher/AERIS/backend/tests/__pycache__/**
+Launcher/AERIS/backend/tests/__pycache__/
 
 # =====================================
 # Databases
@@ -299,3 +301,7 @@ Outputs/webui.db
 Outputs/webui.db-shm
 Outputs/webui.db-wal
 Outputs/Shorts
+Launcher/AERIS/backend/tests/__pycache__/test_database.cpython-311.pyc
+Launcher/AERIS/backend/tests/__pycache__/test_database.cpython-311.pyc
+Launcher/AERIS/backend/tests/__pycache__/test_chat_summarization.cpython-311.pyc
+Launcher/AERIS/backend/tests/__pycache__/test_database.cpython-311.pyc
