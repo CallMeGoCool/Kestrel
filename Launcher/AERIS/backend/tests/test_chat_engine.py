@@ -111,26 +111,12 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
         return messages
 
 
-    async def test_automatic_summarization_runs_before_chat(self):
+    async def test_chat_enqueues_background_maintenance_after_response(self):
         from app.chat.summaries import get_summary
+        from app.memory.jobs import list_maintenance_jobs
 
-        history = self.add_long_history()
-
-        provider = ScriptedProvider(
-            responses=[
-                [
-                    ChatChunk(
-                        content="The conversation contains important historical context."
-                    ),
-                    ChatChunk(done=True),
-                ],
-                [
-                    ChatChunk(content="Continuing our discussion."),
-                    ChatChunk(done=True, finish_reason="stop"),
-                ],
-            ],
-            context_length=2048,
-        )
+        self.add_long_history()
+        provider = FakeProvider(context_length=2048)
 
         async for _ in stream_chat(
             conversation_id=self.conversation_id,
@@ -140,182 +126,171 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
         ):
             pass
 
-        summary = get_summary(
-            self.conversation_id,
+        # Only the normal chat generation runs in the active chat request.
+        self.assertEqual(provider.request.model, "test-model")
+        self.assertIsNone(get_summary(self.conversation_id, path=self.db_path))
+
+        jobs = list_maintenance_jobs(
+            conversation_id=self.conversation_id,
+            status="pending",
             path=self.db_path,
         )
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["job_type"], "conversation_maintenance")
 
-        self.assertIsNotNone(summary)
-
-        # First request generates the summary.
-        # Second request generates the normal chat response.
-        self.assertEqual(len(provider.requests), 2)
-
-        main_request = provider.requests[1]
-
-        sent_content = "\n".join(
-            message["content"]
-            for message in main_request.messages
+    async def test_background_summarization_failure_does_not_undo_chat(self):
+        from app.chat.conversations import get_messages
+        from app.memory.jobs import (
+            claim_next_maintenance_job,
+            fail_maintenance_job,
+            list_maintenance_jobs,
         )
-
-        self.assertIn(
-            "The conversation contains important historical context.",
-            sent_content,
-        )
-
-        self.assertIn(
-            "Continue our discussion.",
-            sent_content,
-        )
-
-        # The recent history should remain available.
-        self.assertIn(
-            history[-1]["content"],
-            sent_content,
-        )
-
-        # Previously summarized history should not be sent again.
-        self.assertNotIn(
-            history[0]["content"],
-            sent_content,
-        )
-    
-    async def test_summarization_failure_does_not_interrupt_chat(self):
-        from app.chat.summaries import get_summary
+        from app.memory.maintenance import process_conversation_maintenance_job
 
         self.add_long_history()
+        chat_provider = FakeProvider(context_length=2048)
 
-        provider = ScriptedProvider(
-            responses=[
-                RuntimeError("Summarization model unavailable"),
-                [
-                    ChatChunk(content="Normal chat still works."),
-                    ChatChunk(done=True, finish_reason="stop"),
-                ],
-            ],
-            context_length=2048,
+        async for _ in stream_chat(
+            conversation_id=self.conversation_id,
+            user_content="Please continue.",
+            provider=chat_provider,
+            path=self.db_path,
+        ):
+            pass
+
+        job = claim_next_maintenance_job(path=self.db_path)
+        self.assertIsNotNone(job)
+
+        class FailingMaintenanceProvider(FakeProvider):
+            async def chat(self, request):
+                self.request = request
+                raise RuntimeError("Summarization model unavailable")
+                yield
+
+        maintenance_provider = FailingMaintenanceProvider(
+            context_length=4096
         )
 
-        received = [
-            chunk async for chunk in stream_chat(
-                conversation_id=self.conversation_id,
-                user_content="Please continue.",
-                provider=provider,
+        with self.assertRaises(RuntimeError):
+            await process_conversation_maintenance_job(
+                job,
+                maintenance_provider,
                 path=self.db_path,
             )
-        ]
 
-        self.assertEqual(len(provider.requests), 2)
-
-        self.assertEqual(
-            "".join(chunk.content for chunk in received),
-            "Normal chat still works.",
-        )
-
-        summary = get_summary(
-            self.conversation_id,
+        fail_maintenance_job(
+            job["id"],
+            "Summarization model unavailable",
+            retry_delay_seconds=1,
             path=self.db_path,
         )
-
-        self.assertIsNone(summary)
 
         messages = get_messages(
             self.conversation_id,
             path=self.db_path,
         )
-
         self.assertEqual(messages[-1]["role"], "assistant")
-        self.assertEqual(
-            messages[-1]["content"],
-            "Normal chat still works.",
-        )
-    
-    async def test_automatic_summarization_updates_incrementally(self):
-        from app.chat.summaries import get_summary
+        self.assertEqual(messages[-1]["content"], "Hello from AERIS!")
 
+        pending = list_maintenance_jobs(
+            conversation_id=self.conversation_id,
+            status="pending",
+            path=self.db_path,
+        )
+        self.assertEqual(len(pending), 1)
+
+    async def test_background_summarization_updates_incrementally(self):
+        from app.chat.summaries import get_summary
+        from app.memory.jobs import (
+            claim_next_maintenance_job,
+            complete_maintenance_job,
+        )
+        from app.memory.maintenance import process_conversation_maintenance_job
+
+        chat_provider = FakeProvider(context_length=2048)
         self.add_long_history()
 
-        provider = ScriptedProvider(
-            responses=[
-                [
-                    ChatChunk(content="Initial conversation summary."),
-                    ChatChunk(done=True),
-                ],
-                [
-                    ChatChunk(content="First normal response."),
-                    ChatChunk(done=True, finish_reason="stop"),
-                ],
-                [
-                    ChatChunk(content="Updated conversation summary."),
-                    ChatChunk(done=True),
-                ],
-                [
-                    ChatChunk(content="Second normal response."),
-                    ChatChunk(done=True, finish_reason="stop"),
-                ],
-            ],
-            context_length=2048,
-        )
-
-        # First conversation turn.
         async for _ in stream_chat(
             conversation_id=self.conversation_id,
             user_content="First new discussion.",
-            provider=provider,
+            provider=chat_provider,
             path=self.db_path,
         ):
             pass
+
+        first_job = claim_next_maintenance_job(path=self.db_path)
+        first_maintenance_provider = FakeProvider(
+            chunks=[
+                ChatChunk(content="Initial conversation summary."),
+                ChatChunk(done=True),
+            ],
+            context_length=4096,
+        )
+        await process_conversation_maintenance_job(
+            first_job,
+            first_maintenance_provider,
+            path=self.db_path,
+        )
+        complete_maintenance_job(first_job["id"], path=self.db_path)
 
         first_summary = get_summary(
             self.conversation_id,
             path=self.db_path,
+            layer="lightweight",
         )
-
         self.assertIsNotNone(first_summary)
 
-        # Add enough new history to trigger another summarization.
-        for i in range(12):
+        for index in range(12):
             add_message(
                 conversation_id=self.conversation_id,
-                role="user" if i % 2 == 0 else "assistant",
-                content=(
-                    f"New historical message {i}. "
-                    + ("Additional important context. " * 5)
-                ),
+                role="user" if index % 2 == 0 else "assistant",
+                content=f"New historical message {index}. Additional context.",
                 path=self.db_path,
             )
 
-        # Second conversation turn.
         async for _ in stream_chat(
             conversation_id=self.conversation_id,
             user_content="Second new discussion.",
-            provider=provider,
+            provider=chat_provider,
             path=self.db_path,
         ):
             pass
 
+        second_job = claim_next_maintenance_job(path=self.db_path)
+        second_maintenance_provider = FakeProvider(
+            chunks=[
+                ChatChunk(content="Updated conversation summary."),
+                ChatChunk(done=True),
+            ],
+            context_length=4096,
+        )
+        await process_conversation_maintenance_job(
+            second_job,
+            second_maintenance_provider,
+            path=self.db_path,
+        )
+        complete_maintenance_job(second_job["id"], path=self.db_path)
+
         second_summary = get_summary(
             self.conversation_id,
             path=self.db_path,
+            layer="lightweight",
         )
 
-        self.assertEqual(len(provider.requests), 4)
-
+        self.assertEqual(len(chat_provider.request.messages) > 0, True)
         self.assertEqual(
             second_summary["id"],
             first_summary["id"],
         )
-
         self.assertEqual(
             second_summary["content"],
             "Updated conversation summary.",
         )
-
         self.assertNotEqual(
             second_summary["through_message_id"],
             first_summary["through_message_id"],
         )
-    
+
     async def test_stream_and_save_response(self):
         provider = FakeProvider()
 
