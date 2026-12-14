@@ -14,12 +14,7 @@ def estimate_tokens(
     messages: list[dict[str, Any]],
     characters_per_token: int = 4,
 ) -> int:
-    """
-    Estimate message tokens using a lightweight character-based heuristic.
-
-    This is an approximation, not the model's exact tokenizer.
-    Four characters per token is the initial default.
-    """
+    """Estimate message tokens with a lightweight character heuristic."""
 
     if (
         not isinstance(characters_per_token, int)
@@ -29,19 +24,12 @@ def estimate_tokens(
         raise ValueError("characters_per_token must be a positive integer.")
 
     total = 0
-
     for message in messages:
         content = message.get("content", "")
-
-        if not isinstance(content, str):
+        if not isinstance(content, str) or not content:
             continue
-
-        if not content:
-            continue
-
         total += ceil(len(content) / characters_per_token)
-        total += 4  # Approximate per-message formatting overhead.
-
+        total += 4
     return total
 
 
@@ -50,35 +38,27 @@ def calculate_input_budget(
     output_reserve: int = 1024,
     safety_margin: int = 256,
 ) -> int:
-    """Calculate the tokens available for input messages."""
+    """Calculate tokens available for input messages."""
 
     values = {
         "context_length": context_length,
         "output_reserve": output_reserve,
         "safety_margin": safety_margin,
     }
-
     for name, value in values.items():
-        if (
-            not isinstance(value, int)
-            or isinstance(value, bool)
-        ):
+        if not isinstance(value, int) or isinstance(value, bool):
             raise ValueError(f"{name} must be an integer.")
 
     if context_length < 1:
         raise ValueError("context_length must be positive.")
-
     if output_reserve < 1:
         raise ValueError("output_reserve must be positive.")
-
     if safety_margin < 0:
         raise ValueError("safety_margin cannot be negative.")
 
     budget = context_length - output_reserve - safety_margin
-
     if budget < 1:
         raise ValueError("No input budget remains after reservations.")
-
     return budget
 
 
@@ -88,41 +68,88 @@ def _clean_history(
     """Keep only supported, non-empty conversation messages."""
 
     cleaned = []
-
     for message in history:
         if not isinstance(message, dict):
             continue
-
         role = message.get("role")
         content = message.get("content", "")
-
         if role not in {"user", "assistant"}:
             continue
-
         if not isinstance(content, str) or not content.strip():
             continue
-
         cleaned.append(message)
-
     return cleaned
+
+
+def _summary_checkpoint_position(
+    history: list[dict[str, Any]],
+    summary: dict[str, Any] | None,
+) -> int:
+    if summary is None:
+        return -1
+    checkpoint_id = summary.get("through_message_id")
+    if not checkpoint_id:
+        return -1
+    for index, message in enumerate(history):
+        if message.get("id") == checkpoint_id:
+            return index
+    raise ValueError(
+        "Summary checkpoint was not found in conversation history."
+    )
+
+
+def _resolve_summary_layers(
+    history: list[dict[str, Any]],
+    summary: dict[str, Any] | None,
+    deep_summary: dict[str, Any] | None,
+    lightweight_summary: dict[str, Any] | None,
+    legacy_summary: dict[str, Any] | None,
+) -> tuple[
+    dict[str, Any] | None,
+    dict[str, Any] | None,
+    dict[str, Any] | None,
+]:
+    """Resolve compatibility summary input into deep and lightweight layers."""
+
+    if summary is not None:
+        layer = summary.get("layer")
+        if layer == "lightweight":
+            lightweight_summary = lightweight_summary or summary
+        elif layer == "deep":
+            deep_summary = deep_summary or summary
+        elif layer == "legacy":
+            legacy_summary = legacy_summary or summary
+        elif not any((deep_summary, lightweight_summary, legacy_summary)):
+            legacy_summary = summary
+
+    deep_base = deep_summary or legacy_summary
+    current_lightweight = lightweight_summary
+
+    if current_lightweight is not None and deep_base is not None:
+        light_position = _summary_checkpoint_position(
+            history, current_lightweight
+        )
+        deep_position = _summary_checkpoint_position(history, deep_base)
+        if light_position <= deep_position:
+            current_lightweight = None
+
+    return deep_base, current_lightweight, legacy_summary
 
 
 def _history_after_summary(
     history: list[dict[str, Any]],
     summary: dict[str, Any] | None,
 ) -> list[dict[str, Any]]:
-    """Exclude messages already represented by the working summary."""
+    """Exclude messages already represented by the latest summary layer."""
 
     if summary is None:
         return history
 
     checkpoint_id = summary.get("through_message_id")
-
     if not checkpoint_id:
         return history
 
     checkpoint_index = None
-
     for index, message in enumerate(history):
         if message.get("id") == checkpoint_id:
             checkpoint_index = index
@@ -132,31 +159,29 @@ def _history_after_summary(
         raise ValueError(
             "Summary checkpoint was not found in conversation history."
         )
-
     return history[checkpoint_index + 1:]
 
 
 def _build_summary_message(
     summary: dict[str, Any] | None,
+    label: str = "Historical conversation summary",
 ) -> dict[str, str] | None:
-    """Format a working summary as historical context."""
+    """Format one summary layer as historical context."""
 
     if summary is None:
         return None
-
     content = summary.get("content", "")
-
     if not isinstance(content, str) or not content.strip():
         return None
 
     return {
         "role": "system",
         "content": (
-            "Historical conversation summary:\n\n"
+            f"{label}:\n\n"
             f"{content.strip()}\n\n"
-            "This is a compressed summary of earlier conversation messages. "
-            "Use it as historical context, but prioritize the user's "
-            "current instructions and newer conversation messages."
+            "This is compressed historical context. Use it when relevant, "
+            "but prioritize the user's current instructions and newer "
+            "conversation messages."
         ),
     }
 
@@ -168,12 +193,7 @@ def _build_memory_message(
 
     if not memories:
         return None
-
-    messages = build_chat_messages(
-        history=[],
-        memories=memories,
-    )
-
+    messages = build_chat_messages(history=[], memories=memories)
     return messages[0] if messages else None
 
 
@@ -186,23 +206,27 @@ def build_context_messages(
     output_reserve: int = 1024,
     safety_margin: int = 256,
     characters_per_token: int = 4,
+    deep_summary: dict[str, Any] | None = None,
+    lightweight_summary: dict[str, Any] | None = None,
+    legacy_summary: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """
-    Build a model-ready context that fits the available input budget.
+    Build a model-ready context within the available input budget.
 
     Priority:
     1. Assistant instructions.
-    2. Latest user message.
-    3. Recent conversation messages.
-    4. Working summary.
-    5. Retrieved memories.
+    2. Deep historical summary.
+    3. Current lightweight working summary.
+    4. Relevant validated memories.
+    5. Latest user message and recent original messages.
 
-    Original conversation messages are never modified or deleted.
+    The latest user message and recent history are mandatory. Historical
+    summaries and memories are included only when they fit. Original messages
+    are never modified or deleted.
     """
 
     if not isinstance(history, list):
         raise ValueError("history must be a list.")
-
     if memories is not None and not isinstance(memories, list):
         raise ValueError("memories must be a list.")
 
@@ -217,16 +241,33 @@ def build_context_messages(
         assistant_profile=assistant_profile,
     )
 
-    history_after_summary = _history_after_summary(
+    deep_base, current_lightweight, _ = _resolve_summary_layers(
         history,
         summary,
+        deep_summary,
+        lightweight_summary,
+        legacy_summary,
     )
 
-    available_history = _clean_history(history_after_summary)
+    checkpoints = [
+        item
+        for item in (deep_base, current_lightweight)
+        if item is not None
+    ]
+    latest_checkpoint = (
+        max(
+            checkpoints,
+            key=lambda item: _summary_checkpoint_position(history, item),
+        )
+        if checkpoints
+        else None
+    )
 
-    # The latest user message is mandatory.
+    available_history = _clean_history(
+        _history_after_summary(history, latest_checkpoint)
+    )
+
     latest_user_index = None
-
     for index in range(len(available_history) - 1, -1, -1):
         if available_history[index]["role"] == "user":
             latest_user_index = index
@@ -238,14 +279,12 @@ def build_context_messages(
         )
 
     latest_user = available_history[latest_user_index]
-
     selected_history = [latest_user]
 
     selected_tokens = estimate_tokens(
         profile_messages + selected_history,
         characters_per_token,
     )
-
     if selected_tokens > budget:
         raise ContextBudgetError(
             "Assistant instructions and the latest user message "
@@ -253,81 +292,69 @@ def build_context_messages(
         )
 
     # Preserve any messages after the latest user message, if present.
-    # This is unusual during normal generation, but supports general use.
     for message in available_history[latest_user_index + 1:]:
         candidate = selected_history + [message]
-
-        candidate_tokens = estimate_tokens(
+        if estimate_tokens(
             profile_messages + candidate,
             characters_per_token,
-        )
-
-        if candidate_tokens > budget:
+        ) > budget:
             break
-
         selected_history = candidate
 
-    # Add older messages, starting with the most recent.
-    older_messages = available_history[:latest_user_index]
-
-    for message in reversed(older_messages):
+    # Add older messages from newest to oldest, preserving chronology.
+    for message in reversed(available_history[:latest_user_index]):
         candidate = [message] + selected_history
-
-        candidate_tokens = estimate_tokens(
+        if estimate_tokens(
             profile_messages + candidate,
             characters_per_token,
-        )
-
-        if candidate_tokens > budget:
+        ) > budget:
             break
-
         selected_history = candidate
 
     selected_messages = list(profile_messages)
 
-    # Add the summary if it fits.
-    summary_message = _build_summary_message(summary)
+    summary_layers = [
+        _build_summary_message(
+            deep_base,
+            "Deep historical conversation summary",
+        ),
+        _build_summary_message(
+            current_lightweight,
+            "Recent lightweight conversation summary",
+        ),
+    ]
 
-    if summary_message is not None:
-        candidate = selected_messages + [summary_message] + selected_history
-
-        if (
-            estimate_tokens(candidate, characters_per_token)
-            <= budget
-        ):
+    for summary_message in summary_layers:
+        if summary_message is None:
+            continue
+        candidate = (
+            selected_messages
+            + [summary_message]
+            + selected_history
+        )
+        if estimate_tokens(candidate, characters_per_token) <= budget:
             selected_messages.append(summary_message)
 
-    # Add retrieved memories in their existing relevance order.
     selected_memories = []
-
     for memory in memories or []:
         if not isinstance(memory, dict):
             continue
-
         candidate_memories = selected_memories + [memory]
         memory_message = _build_memory_message(candidate_memories)
-
         if memory_message is None:
             continue
-
         candidate = (
             selected_messages
             + [memory_message]
             + selected_history
         )
-
-        if (
-            estimate_tokens(candidate, characters_per_token)
-            <= budget
-        ):
+        if estimate_tokens(candidate, characters_per_token) <= budget:
             selected_memories = candidate_memories
 
     memory_message = _build_memory_message(selected_memories)
-
     if memory_message is not None:
         selected_messages.append(memory_message)
 
-    # Append conversation history last, in chronological order.
     selected_messages.extend(
         build_chat_messages(history=selected_history)
     )
@@ -336,7 +363,6 @@ def build_context_messages(
         selected_messages,
         characters_per_token,
     )
-
     if final_tokens > budget:
         raise ContextBudgetError(
             "Context selection exceeded its calculated input budget."
