@@ -1,0 +1,305 @@
+"""Background conversation summarisation and memory maintenance worker."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+from app.chat.conversations import get_conversation, get_messages
+from app.chat.summaries import get_summary
+from app.chat.summarization import summarize_conversation
+from app.memory.extraction import extract_memory_candidates
+from app.memory.jobs import (
+    advance_memory_extraction_cursor,
+    claim_next_maintenance_job,
+    complete_maintenance_job,
+    fail_maintenance_job,
+    get_maintenance_state,
+    prune_completed_maintenance_jobs,
+    recover_interrupted_jobs,
+)
+from app.models.base import ModelProvider
+
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MAINTENANCE_CONTEXT = 4096
+MAX_MAINTENANCE_CONTEXT = 8192
+EXTRACTION_BATCH_MESSAGES = 24
+EXTRACTION_BATCH_CHARS = 12_000
+
+
+def _build_extraction_batches(
+    messages: list[dict[str, Any]],
+) -> list[list[dict[str, Any]]]:
+    """Split source messages into bounded batches without changing IDs."""
+
+    batches = []
+    current = []
+    current_chars = 0
+
+    for message in messages:
+        content = message.get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            continue
+
+        # Keep an exact prefix so any quoted evidence is still an exact
+        # substring of the original persisted message.
+        bounded = content[:EXTRACTION_BATCH_CHARS]
+        item = {
+            "id": message["id"],
+            "role": message["role"],
+            "content": bounded,
+            "sequence_number": message.get("sequence_number"),
+        }
+
+        if current and (
+            len(current) >= EXTRACTION_BATCH_MESSAGES
+            or current_chars + len(bounded) > EXTRACTION_BATCH_CHARS
+        ):
+            batches.append(current)
+            current = []
+            current_chars = 0
+
+        current.append(item)
+        current_chars += len(bounded)
+
+    if current:
+        batches.append(current)
+
+    return batches
+
+
+async def process_conversation_maintenance_job(
+    job: dict[str, Any],
+    provider: ModelProvider,
+    *,
+    path=None,
+) -> dict[str, Any]:
+    """
+    Summarise a conversation and extract memories through the deep checkpoint.
+
+    The caller must hold the shared model-generation slot. This function is
+    intentionally separate so it can be tested without starting the worker.
+    """
+
+    conversation_id = job.get("conversation_id")
+    model = job.get("model")
+
+    if not isinstance(conversation_id, str) or not conversation_id:
+        raise ValueError("Maintenance job has no conversation ID.")
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError("Maintenance job has no model.")
+
+    conversation = get_conversation(conversation_id, path=path)
+    if conversation is None:
+        return {
+            "conversation_id": conversation_id,
+            "status": "conversation_missing",
+            "memory_candidates": 0,
+        }
+
+    # A conversation's selected model is the source of truth if it changed
+    # after the maintenance job was queued.
+    selected_model = conversation.get("model") or model
+
+    try:
+        discovered_context = await provider.get_context_length(selected_model)
+    except Exception:
+        logger.exception(
+            "Could not discover maintenance context length for %s",
+            conversation_id,
+        )
+        discovered_context = None
+
+    if (
+        isinstance(discovered_context, int)
+        and not isinstance(discovered_context, bool)
+        and discovered_context > 0
+    ):
+        context_length = min(
+            discovered_context,
+            MAX_MAINTENANCE_CONTEXT,
+        )
+    else:
+        context_length = DEFAULT_MAINTENANCE_CONTEXT
+
+    history = get_messages(conversation_id, path=path)
+
+    if history:
+        # This call is cheap when no completed exchanges have accumulated.
+        # It performs at most one lightweight update or deep consolidation.
+        await summarize_conversation(
+            conversation_id=conversation_id,
+            history=history,
+            provider=provider,
+            model=selected_model,
+            context_length=context_length,
+            keep_alive="5m",
+            path=path,
+        )
+
+    deep_summary = get_summary(
+        conversation_id,
+        path=path,
+        layer="deep",
+    )
+
+    stats = {
+        "conversation_id": conversation_id,
+        "status": "completed",
+        "summary_checkpoint": (
+            deep_summary.get("through_sequence")
+            if deep_summary is not None
+            else None
+        ),
+        "memory_candidates": 0,
+        "validated_memories": 0,
+        "pending_candidates": 0,
+        "duplicate_candidates": 0,
+        "invalid_candidates": 0,
+    }
+
+    if deep_summary is None:
+        return stats
+
+    target_sequence = deep_summary.get("through_sequence")
+    if (
+        not isinstance(target_sequence, int)
+        or isinstance(target_sequence, bool)
+        or target_sequence < 1
+    ):
+        return stats
+
+    state = get_maintenance_state(conversation_id, path=path) or {}
+    cursor = state.get("last_memory_sequence", 0)
+    if (
+        not isinstance(cursor, int)
+        or isinstance(cursor, bool)
+        or cursor < 0
+    ):
+        cursor = 0
+
+    if target_sequence <= cursor:
+        return stats
+
+    source_messages = [
+        message
+        for message in history
+        if (
+            isinstance(message.get("sequence_number"), int)
+            and not isinstance(message.get("sequence_number"), bool)
+            and cursor < message["sequence_number"] <= target_sequence
+            and message.get("role") in {"user", "assistant"}
+        )
+    ]
+
+    batches = _build_extraction_batches(source_messages)
+
+    for batch in batches:
+        batch_stats = await extract_memory_candidates(
+            provider,
+            selected_model,
+            batch,
+            project_id=conversation.get("project_id"),
+            context_length=context_length,
+            path=path,
+        )
+
+        stats["memory_candidates"] += batch_stats["extracted"]
+        stats["validated_memories"] += batch_stats["validated"]
+        stats["pending_candidates"] += batch_stats["pending"]
+        stats["duplicate_candidates"] += batch_stats["duplicate"]
+        stats["invalid_candidates"] += batch_stats["invalid"]
+
+        last_sequence = batch[-1].get("sequence_number")
+        if isinstance(last_sequence, int) and not isinstance(last_sequence, bool):
+            advance_memory_extraction_cursor(
+                conversation_id,
+                last_sequence,
+                path=path,
+            )
+
+    # Advance past non-chat/system/tool rows too. Candidate extraction is
+    # idempotent, and the cursor only moves after each successful batch.
+    advance_memory_extraction_cursor(
+        conversation_id,
+        target_sequence,
+        path=path,
+    )
+
+    return stats
+
+
+async def maintenance_worker_loop(
+    provider: ModelProvider,
+    stop_event: asyncio.Event,
+    *,
+    poll_interval: float = 1.0,
+    path=None,
+) -> None:
+    """
+    Process persisted maintenance jobs until shutdown.
+
+    The worker shares the chat engine's generation semaphore. It never
+    interrupts a running chat response; it waits for the next safe point.
+    """
+
+    if poll_interval <= 0:
+        raise ValueError("poll_interval must be positive.")
+
+    await asyncio.to_thread(recover_interrupted_jobs, path=path)
+    await asyncio.to_thread(prune_completed_maintenance_jobs, path=path)
+
+    while not stop_event.is_set():
+        job = await asyncio.to_thread(
+            claim_next_maintenance_job,
+            path=path,
+        )
+
+        if job is None:
+            try:
+                await asyncio.wait_for(
+                    stop_event.wait(),
+                    timeout=poll_interval,
+                )
+            except asyncio.TimeoutError:
+                continue
+            break
+
+        try:
+            # Give a newly arriving chat request an opportunity to acquire
+            # the generation slot before background work begins.
+            await asyncio.sleep(0.1)
+
+            from app.chat.engine import _GENERATION_SLOT
+
+            async with _GENERATION_SLOT:
+                await process_conversation_maintenance_job(
+                    job,
+                    provider,
+                    path=path,
+                )
+
+            await asyncio.to_thread(
+                complete_maintenance_job,
+                job["id"],
+                path=path,
+            )
+
+        except asyncio.CancelledError:
+            # A process shutdown will recover this running job on next start.
+            raise
+
+        except Exception as exc:
+            logger.exception(
+                "Background maintenance failed for conversation %s",
+                job.get("conversation_id"),
+            )
+            await asyncio.to_thread(
+                fail_maintenance_job,
+                job["id"],
+                str(exc),
+                path=path,
+            )
