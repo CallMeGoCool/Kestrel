@@ -147,6 +147,82 @@ CREATE TABLE IF NOT EXISTS memory_sources (
  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL, message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
  note TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE TABLE IF NOT EXISTS memory_candidates (
+    id TEXT PRIMARY KEY,
+    content TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    scope TEXT NOT NULL CHECK(scope IN ('universal', 'project', 'conversation')),
+    project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
+    source_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    importance REAL NOT NULL DEFAULT 0.5
+        CHECK(importance >= 0.0 AND importance <= 1.0),
+    confidence REAL NOT NULL DEFAULT 0.5
+        CHECK(confidence >= 0.0 AND confidence <= 1.0),
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending', 'validated', 'rejected', 'duplicate')),
+    validation_note TEXT,
+    extraction_key TEXT NOT NULL UNIQUE,
+    promoted_memory_id TEXT REFERENCES memories(id) ON DELETE SET NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    CHECK(
+        (scope = 'universal' AND project_id IS NULL AND conversation_id IS NULL)
+        OR (scope = 'project' AND project_id IS NOT NULL AND conversation_id IS NULL)
+        OR (scope = 'conversation' AND project_id IS NULL AND conversation_id IS NOT NULL)
+    )
+);
+CREATE TABLE IF NOT EXISTS memory_candidate_sources (
+    id TEXT PRIMARY KEY,
+    candidate_id TEXT NOT NULL REFERENCES memory_candidates(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+    source_role TEXT NOT NULL CHECK(source_role IN ('user', 'assistant')),
+    evidence_kind TEXT NOT NULL CHECK(
+        evidence_kind IN ('user_statement', 'assistant_proposal', 'user_confirmation')
+    ),
+    quote TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_memory_candidates_status_created
+ON memory_candidates(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_memory_candidates_scope_owner
+ON memory_candidates(scope, project_id, conversation_id);
+CREATE INDEX IF NOT EXISTS idx_memory_candidate_sources_candidate
+ON memory_candidate_sources(candidate_id);
+CREATE TABLE IF NOT EXISTS conversation_maintenance_state (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+    last_memory_sequence INTEGER NOT NULL DEFAULT 0 CHECK(last_memory_sequence >= 0),
+    last_maintenance_at TEXT,
+    last_error TEXT,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS maintenance_jobs (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    job_type TEXT NOT NULL DEFAULT 'conversation_maintenance'
+        CHECK(job_type = 'conversation_maintenance'),
+    model TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending', 'running', 'completed', 'failed')),
+    priority INTEGER NOT NULL DEFAULT 10,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+    max_attempts INTEGER NOT NULL DEFAULT 5 CHECK(max_attempts >= 1),
+    next_attempt_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    error_text TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    started_at TEXT,
+    completed_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_maintenance_jobs_active_conversation
+ON maintenance_jobs(conversation_id)
+WHERE status IN ('pending', 'running');
+CREATE INDEX IF NOT EXISTS idx_maintenance_jobs_ready
+ON maintenance_jobs(status, priority, next_attempt_at, created_at);
+
 CREATE TABLE IF NOT EXISTS media (
  id TEXT PRIMARY KEY, conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
  message_id TEXT REFERENCES messages(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('upload','generated','thumbnail','chart','other')),
