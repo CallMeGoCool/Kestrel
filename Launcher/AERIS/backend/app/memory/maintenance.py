@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 from app.chat.conversations import get_conversation, get_messages
@@ -71,11 +72,21 @@ def _build_extraction_batches(
     return batches
 
 
+@asynccontextmanager
+async def _maintenance_generation_slot(coordinator):
+    if coordinator is None:
+        yield
+        return
+    async with coordinator.maintenance_slot():
+        yield
+
+
 async def process_conversation_maintenance_job(
     job: dict[str, Any],
     provider: ModelProvider,
     *,
     path=None,
+    generation_coordinator=None,
 ) -> dict[str, Any]:
     """
     Summarise a conversation and extract memories through the deep checkpoint.
@@ -128,18 +139,18 @@ async def process_conversation_maintenance_job(
     history = get_messages(conversation_id, path=path)
 
     if history:
-        # This call is cheap when no completed exchanges have accumulated.
-        # It performs at most one lightweight update or deep consolidation.
-        await summarize_conversation(
-            conversation_id=conversation_id,
-            history=history,
-            provider=provider,
-            model=selected_model,
-            context_length=context_length,
-            keep_alive="5m",
-            path=path,
-            raise_on_error=True,
-        )
+        # Release the model slot after summarisation so waiting chats run.
+        async with _maintenance_generation_slot(generation_coordinator):
+            await summarize_conversation(
+                conversation_id=conversation_id,
+                history=history,
+                provider=provider,
+                model=selected_model,
+                context_length=context_length,
+                keep_alive="5m",
+                path=path,
+                raise_on_error=True,
+            )
 
     deep_summary = get_summary(
         conversation_id,
@@ -199,14 +210,15 @@ async def process_conversation_maintenance_job(
     batches = _build_extraction_batches(source_messages)
 
     for batch in batches:
-        batch_stats = await extract_memory_candidates(
-            provider,
-            selected_model,
-            batch,
-            project_id=conversation.get("project_id"),
-            context_length=context_length,
-            path=path,
-        )
+        async with _maintenance_generation_slot(generation_coordinator):
+            batch_stats = await extract_memory_candidates(
+                provider,
+                selected_model,
+                batch,
+                project_id=conversation.get("project_id"),
+                context_length=context_length,
+                path=path,
+            )
 
         stats["memory_candidates"] += batch_stats["extracted"]
         stats["validated_memories"] += batch_stats["validated"]
@@ -272,12 +284,12 @@ async def maintenance_worker_loop(
         try:
             from app.chat.engine import _GENERATION_SLOT
 
-            async with _GENERATION_SLOT.maintenance_slot():
-                await process_conversation_maintenance_job(
-                    job,
-                    provider,
-                    path=path,
-                )
+            await process_conversation_maintenance_job(
+                job,
+                provider,
+                path=path,
+                generation_coordinator=_GENERATION_SLOT,
+            )
 
             await asyncio.to_thread(
                 complete_maintenance_job,
