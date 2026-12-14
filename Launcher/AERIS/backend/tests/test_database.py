@@ -721,6 +721,5 @@ class DatabaseTests(unittest.TestCase):
             {"source": "legacy-test"},
         )
 
-
 if __name__ == '__main__':
     unittest.main()

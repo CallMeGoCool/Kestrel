@@ -1,4 +1,3 @@
-
 """Conversation summary storage and checkpoint management for AERIS."""
 
 import json
@@ -9,8 +8,24 @@ from typing import Any
 from app.database import connect
 
 
+SUMMARY_LAYERS = {
+    "lightweight",
+    "deep",
+    "legacy",
+}
+
+
 def _new_id() -> str:
     return str(uuid.uuid4())
+
+
+def _validate_layer(layer: str) -> str:
+    if layer not in SUMMARY_LAYERS:
+        raise ValueError(
+            f"Invalid summary layer: {layer!r}"
+        )
+
+    return layer
 
 
 def _validate_content(content: str) -> str:
@@ -32,11 +47,31 @@ def _validate_metadata(
     return metadata
 
 
+def _validate_sequence(
+    sequence: int | None,
+    field_name: str,
+) -> int | None:
+    if sequence is None:
+        return None
+
+    if (
+        not isinstance(sequence, int)
+        or isinstance(sequence, bool)
+        or sequence < 1
+    ):
+        raise ValueError(
+            f"{field_name} must be a positive integer or None."
+        )
+
+    return sequence
+
+
 def _summary_to_dict(row) -> dict | None:
     if row is None:
         return None
 
     result = dict(row)
+
     result["metadata"] = json.loads(
         result.pop("metadata_json", "{}")
     )
@@ -44,16 +79,25 @@ def _summary_to_dict(row) -> dict | None:
     return result
 
 
+# ============================================================
+# CHECKPOINT MANAGEMENT
+# ============================================================
+
 def _get_checkpoint_position(
     conn,
     conversation_id: str,
     message_id: str,
 ) -> int:
-    """Validate a checkpoint and return its chronological row position."""
+    """
+    Validate a checkpoint and return its sequence number.
+
+    Sequence numbers provide stable chronological ordering
+    independently of SQLite row positions.
+    """
 
     row = conn.execute(
         """
-        SELECT rowid AS position
+        SELECT sequence_number
         FROM messages
         WHERE id = ?
           AND conversation_id = ?
@@ -66,13 +110,20 @@ def _get_checkpoint_position(
             "Checkpoint message does not belong to this conversation."
         )
 
-    return row["position"]
+    sequence = row["sequence_number"]
+
+    if sequence is None:
+        raise RuntimeError(
+            "Checkpoint message has no sequence number."
+        )
+
+    return sequence
 
 
 def _count_messages_through(
     conn,
     conversation_id: str,
-    position: int,
+    sequence: int,
 ) -> int:
     """Count original messages represented by a checkpoint."""
 
@@ -81,32 +132,132 @@ def _count_messages_through(
         SELECT COUNT(*)
         FROM messages
         WHERE conversation_id = ?
-          AND rowid <= ?
+          AND sequence_number <= ?
         """,
-        (conversation_id, position),
+        (conversation_id, sequence),
     ).fetchone()[0]
 
 
-def _get_existing_summary(conn, conversation_id: str):
-    """Retrieve the single active summary, detecting inconsistent data."""
+# ============================================================
+# SUMMARY RETRIEVAL
+# ============================================================
 
-    rows = conn.execute(
-        """
-        SELECT *
-        FROM conversation_summaries
-        WHERE conversation_id = ?
-        ORDER BY updated_at DESC, rowid DESC
-        """,
-        (conversation_id,),
-    ).fetchall()
+def _get_existing_summary(
+    conn,
+    conversation_id: str,
+    layer: str | None = None,
+):
+    """
+    Retrieve one summary.
+
+    When no layer is specified, use this compatibility priority:
+
+        lightweight -> legacy -> deep
+
+    This preserves the previous single-summary API while
+    allowing the new layered system to coexist.
+    """
+
+    if layer is not None:
+        _validate_layer(layer)
+
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM conversation_summaries
+            WHERE conversation_id = ?
+              AND layer = ?
+            ORDER BY updated_at DESC, rowid DESC
+            """,
+            (conversation_id, layer),
+        ).fetchall()
+
+    else:
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM conversation_summaries
+            WHERE conversation_id = ?
+            ORDER BY
+                CASE layer
+                    WHEN 'lightweight' THEN 1
+                    WHEN 'legacy' THEN 2
+                    WHEN 'deep' THEN 3
+                    ELSE 4
+                END,
+                updated_at DESC,
+                rowid DESC
+            """,
+            (conversation_id,),
+        ).fetchall()
+
+        if rows:
+            selected_layer = rows[0]["layer"]
+
+            rows = [
+                row for row in rows
+                if row["layer"] == selected_layer
+            ]
 
     if len(rows) > 1:
         raise RuntimeError(
-            "Multiple summaries exist for this conversation."
+            "Multiple summaries exist for the same conversation and layer."
         )
 
     return rows[0] if rows else None
 
+
+def get_summary(
+    conversation_id: str,
+    path: str | Path | None = None,
+    layer: str | None = None,
+) -> dict | None:
+    """Retrieve a particular summary layer or the default working summary."""
+
+    with connect(path) as conn:
+        row = _get_existing_summary(
+            conn,
+            conversation_id,
+            layer,
+        )
+
+    return _summary_to_dict(row)
+
+
+def get_summaries(
+    conversation_id: str,
+    path: str | Path | None = None,
+) -> list[dict]:
+    """Retrieve every summary layer belonging to a conversation."""
+
+    with connect(path) as conn:
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM conversation_summaries
+            WHERE conversation_id = ?
+            ORDER BY
+                CASE layer
+                    WHEN 'deep' THEN 1
+                    WHEN 'lightweight' THEN 2
+                    WHEN 'legacy' THEN 3
+                    ELSE 4
+                END,
+                created_at ASC,
+                rowid ASC
+            """,
+            (conversation_id,),
+        ).fetchall()
+
+    return [
+        _summary_to_dict(row)
+        for row in rows
+    ]
+
+
+# ============================================================
+# SUMMARY CREATION
+# ============================================================
 
 def create_summary(
     conversation_id: str,
@@ -114,11 +265,19 @@ def create_summary(
     through_message_id: str,
     metadata: dict[str, Any] | None = None,
     path: str | Path | None = None,
+    layer: str = "lightweight",
+    first_sequence: int | None = None,
 ) -> dict:
-    """Create the initial working summary for a conversation."""
+    """Create a summary in the specified layer."""
 
     content = _validate_content(content)
     metadata = _validate_metadata(metadata)
+    layer = _validate_layer(layer)
+
+    first_sequence = _validate_sequence(
+        first_sequence,
+        "first_sequence",
+    )
 
     if not isinstance(conversation_id, str) or not conversation_id.strip():
         raise ValueError("Conversation ID cannot be empty.")
@@ -139,21 +298,33 @@ def create_summary(
         if conversation is None:
             raise LookupError("Conversation not found.")
 
-        if _get_existing_summary(conn, conversation_id) is not None:
+        if _get_existing_summary(
+            conn,
+            conversation_id,
+            layer,
+        ) is not None:
             raise ValueError(
-                "A summary already exists for this conversation."
+                f"A {layer} summary already exists for this conversation."
             )
 
-        position = _get_checkpoint_position(
+        through_sequence = _get_checkpoint_position(
             conn,
             conversation_id,
             through_message_id,
         )
 
+        if (
+            first_sequence is not None
+            and first_sequence > through_sequence
+        ):
+            raise ValueError(
+                "first_sequence cannot exceed through_sequence."
+            )
+
         message_count = _count_messages_through(
             conn,
             conversation_id,
-            position,
+            through_sequence,
         )
 
         conn.execute(
@@ -161,18 +332,24 @@ def create_summary(
             INSERT INTO conversation_summaries (
                 id,
                 conversation_id,
+                layer,
                 content,
                 through_message_id,
+                first_sequence,
+                through_sequence,
                 message_count,
                 metadata_json
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 summary_id,
                 conversation_id,
+                layer,
                 content,
                 through_message_id,
+                first_sequence,
+                through_sequence,
                 message_count,
                 json.dumps(metadata, ensure_ascii=False),
             ),
@@ -190,17 +367,9 @@ def create_summary(
     return _summary_to_dict(row)
 
 
-def get_summary(
-    conversation_id: str,
-    path: str | Path | None = None,
-) -> dict | None:
-    """Retrieve the current working summary for a conversation."""
-
-    with connect(path) as conn:
-        row = _get_existing_summary(conn, conversation_id)
-
-    return _summary_to_dict(row)
-
+# ============================================================
+# SUMMARY UPDATES
+# ============================================================
 
 def update_summary(
     conversation_id: str,
@@ -208,12 +377,18 @@ def update_summary(
     through_message_id: str,
     metadata: dict[str, Any] | None = None,
     path: str | Path | None = None,
+    layer: str | None = None,
+    first_sequence: int | None = None,
 ) -> dict | None:
     """
-    Replace the working summary and advance its checkpoint.
+    Replace a summary and advance its checkpoint.
 
-    Metadata is preserved when no replacement metadata is supplied.
-    The checkpoint cannot move backwards.
+    Only the selected layer is modified.
+
+    Metadata and known starting boundaries are preserved
+    when replacement values are not supplied.
+
+    Checkpoints cannot move backwards.
     """
 
     content = _validate_content(content)
@@ -221,13 +396,25 @@ def update_summary(
     if not isinstance(through_message_id, str) or not through_message_id.strip():
         raise ValueError("Checkpoint message ID cannot be empty.")
 
+    if layer is not None:
+        _validate_layer(layer)
+
     if metadata is not None:
         metadata = _validate_metadata(metadata)
+
+    first_sequence = _validate_sequence(
+        first_sequence,
+        "first_sequence",
+    )
 
     with connect(path) as conn:
         conn.execute("BEGIN IMMEDIATE")
 
-        existing = _get_existing_summary(conn, conversation_id)
+        existing = _get_existing_summary(
+            conn,
+            conversation_id,
+            layer,
+        )
 
         if existing is None:
             return None
@@ -238,9 +425,11 @@ def update_summary(
             through_message_id,
         )
 
-        old_position = None
+        old_position = existing["through_sequence"]
 
-        if existing["through_message_id"]:
+        # Support legacy rows whose sequence checkpoint was not
+        # populated during migration.
+        if old_position is None and existing["through_message_id"]:
             old_position = _get_checkpoint_position(
                 conn,
                 conversation_id,
@@ -255,6 +444,28 @@ def update_summary(
                 "Summary checkpoint cannot move backwards."
             )
 
+        preserved_first_sequence = existing["first_sequence"]
+
+        if (
+            first_sequence is not None
+            and preserved_first_sequence is not None
+            and first_sequence != preserved_first_sequence
+        ):
+            raise ValueError(
+                "A known summary starting boundary cannot be changed."
+            )
+
+        if preserved_first_sequence is None:
+            preserved_first_sequence = first_sequence
+
+        if (
+            preserved_first_sequence is not None
+            and preserved_first_sequence > new_position
+        ):
+            raise ValueError(
+                "first_sequence cannot exceed through_sequence."
+            )
+
         message_count = _count_messages_through(
             conn,
             conversation_id,
@@ -267,6 +478,8 @@ def update_summary(
                 UPDATE conversation_summaries
                 SET content = ?,
                     through_message_id = ?,
+                    first_sequence = ?,
+                    through_sequence = ?,
                     message_count = ?,
                     updated_at = strftime(
                         '%Y-%m-%dT%H:%M:%fZ', 'now'
@@ -276,16 +489,21 @@ def update_summary(
                 (
                     content,
                     through_message_id,
+                    preserved_first_sequence,
+                    new_position,
                     message_count,
                     existing["id"],
                 ),
             )
+
         else:
             conn.execute(
                 """
                 UPDATE conversation_summaries
                 SET content = ?,
                     through_message_id = ?,
+                    first_sequence = ?,
+                    through_sequence = ?,
                     message_count = ?,
                     metadata_json = ?,
                     updated_at = strftime(
@@ -296,6 +514,8 @@ def update_summary(
                 (
                     content,
                     through_message_id,
+                    preserved_first_sequence,
+                    new_position,
                     message_count,
                     json.dumps(metadata, ensure_ascii=False),
                     existing["id"],
@@ -314,21 +534,47 @@ def update_summary(
     return _summary_to_dict(row)
 
 
+# ============================================================
+# SUMMARY DELETION
+# ============================================================
+
 def delete_summary(
     conversation_id: str,
     path: str | Path | None = None,
+    layer: str | None = None,
 ) -> bool:
-    """Delete the working summary without deleting conversation messages."""
+    """
+    Delete a summary without deleting original conversation messages.
+
+    When layer is specified, only that layer is deleted.
+
+    When layer is omitted, all summaries for the conversation
+    are deleted, preserving the previous API behaviour.
+    """
+
+    if layer is not None:
+        _validate_layer(layer)
 
     with connect(path) as conn:
         conn.execute("BEGIN IMMEDIATE")
 
-        cursor = conn.execute(
-            """
-            DELETE FROM conversation_summaries
-            WHERE conversation_id = ?
-            """,
-            (conversation_id,),
-        )
+        if layer is None:
+            cursor = conn.execute(
+                """
+                DELETE FROM conversation_summaries
+                WHERE conversation_id = ?
+                """,
+                (conversation_id,),
+            )
+
+        else:
+            cursor = conn.execute(
+                """
+                DELETE FROM conversation_summaries
+                WHERE conversation_id = ?
+                  AND layer = ?
+                """,
+                (conversation_id, layer),
+            )
 
     return cursor.rowcount > 0

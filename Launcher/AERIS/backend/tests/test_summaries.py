@@ -7,6 +7,7 @@ from app.database import connect, initialize_database
 from app.chat.summaries import (
     create_summary,
     get_summary,
+    get_summaries,
     update_summary,
     delete_summary,
 )
@@ -228,6 +229,234 @@ class SummaryTests(unittest.TestCase):
 
         self.assertEqual(count, 0)
 
+    def test_lightweight_and_deep_summaries_can_coexist(self):
+        lightweight = create_summary(
+            "c1",
+            "Recent conversation developments",
+            "m2",
+            layer="lightweight",
+            path=self.db,
+        )
+
+        deep = create_summary(
+            "c1",
+            "Consolidated historical context",
+            "m3",
+            layer="deep",
+            path=self.db,
+        )
+
+        self.assertEqual(lightweight["layer"], "lightweight")
+        self.assertEqual(deep["layer"], "deep")
+
+        self.assertEqual(
+            get_summary(
+                "c1",
+                path=self.db,
+                layer="lightweight",
+            )["content"],
+            "Recent conversation developments",
+        )
+
+        self.assertEqual(
+            get_summary(
+                "c1",
+                path=self.db,
+                layer="deep",
+            )["content"],
+            "Consolidated historical context",
+        )
+
+    def test_default_summary_lookup_prefers_lightweight(self):
+        create_summary(
+            "c1",
+            "Legacy context",
+            "m2",
+            layer="legacy",
+            path=self.db,
+        )
+
+        create_summary(
+            "c1",
+            "Recent context",
+            "m3",
+            layer="lightweight",
+            path=self.db,
+        )
+
+        summary = get_summary("c1", path=self.db)
+
+        self.assertEqual(summary["layer"], "lightweight")
+        self.assertEqual(summary["content"], "Recent context")
+
+    def test_default_summary_lookup_falls_back_to_legacy(self):
+        create_summary(
+            "c1",
+            "Preserved historical context",
+            "m2",
+            layer="legacy",
+            path=self.db,
+        )
+
+        summary = get_summary("c1", path=self.db)
+
+        self.assertEqual(summary["layer"], "legacy")
+
+    def test_get_summaries_returns_all_layers(self):
+        create_summary(
+            "c1",
+            "Lightweight",
+            "m2",
+            layer="lightweight",
+            path=self.db,
+        )
+
+        create_summary(
+            "c1",
+            "Deep",
+            "m3",
+            layer="deep",
+            path=self.db,
+        )
+
+        summaries = get_summaries("c1", path=self.db)
+
+        self.assertEqual(
+            {summary["layer"] for summary in summaries},
+            {"lightweight", "deep"},
+        )
+
+    def test_update_summary_changes_only_selected_layer(self):
+        create_summary(
+            "c1",
+            "Original lightweight",
+            "m2",
+            layer="lightweight",
+            path=self.db,
+        )
+
+        create_summary(
+            "c1",
+            "Original deep",
+            "m3",
+            layer="deep",
+            path=self.db,
+        )
+
+        updated = update_summary(
+            "c1",
+            "Updated deep",
+            "m3",
+            layer="deep",
+            path=self.db,
+        )
+
+        self.assertEqual(updated["content"], "Updated deep")
+
+        lightweight = get_summary(
+            "c1",
+            path=self.db,
+            layer="lightweight",
+        )
+
+        deep = get_summary(
+            "c1",
+            path=self.db,
+            layer="deep",
+        )
+
+        self.assertEqual(
+            lightweight["content"],
+            "Original lightweight",
+        )
+
+        self.assertEqual(
+            deep["content"],
+            "Updated deep",
+        )
+
+    def test_summary_checkpoints_use_message_sequences(self):
+        summary = create_summary(
+            "c1",
+            "Initial summary",
+            "m2",
+            first_sequence=1,
+            path=self.db,
+        )
+
+        self.assertEqual(summary["first_sequence"], 1)
+        self.assertEqual(summary["through_sequence"], 2)
+
+        updated = update_summary(
+            "c1",
+            "Updated summary",
+            "m3",
+            path=self.db,
+        )
+
+        self.assertEqual(updated["first_sequence"], 1)
+        self.assertEqual(updated["through_sequence"], 3)
+
+    def test_delete_summary_can_target_one_layer(self):
+        create_summary(
+            "c1",
+            "Lightweight",
+            "m2",
+            layer="lightweight",
+            path=self.db,
+        )
+
+        create_summary(
+            "c1",
+            "Deep",
+            "m3",
+            layer="deep",
+            path=self.db,
+        )
+
+        self.assertTrue(
+            delete_summary(
+                "c1",
+                path=self.db,
+                layer="lightweight",
+            )
+        )
+
+        self.assertIsNone(
+            get_summary(
+                "c1",
+                path=self.db,
+                layer="lightweight",
+            )
+        )
+
+        self.assertIsNotNone(
+            get_summary(
+                "c1",
+                path=self.db,
+                layer="deep",
+            )
+        )
+
+    def test_invalid_summary_layer_is_rejected(self):
+        with self.assertRaises(ValueError):
+            create_summary(
+                "c1",
+                "Invalid layer",
+                "m2",
+                layer="temporary",
+                path=self.db,
+            )
+
+    def test_summary_starting_boundary_cannot_exceed_checkpoint(self):
+        with self.assertRaises(ValueError):
+            create_summary(
+                "c1",
+                "Invalid summary",
+                "m2",
+                first_sequence=3,
+                path=self.db,
+            )
 
 if __name__ == "__main__":
     unittest.main()
