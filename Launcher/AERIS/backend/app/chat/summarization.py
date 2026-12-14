@@ -768,6 +768,7 @@ async def summarize_conversation(
     minimum_messages: int = MIN_MESSAGES_TO_SUMMARIZE,
     keep_alive: str | int | None = None,
     path: str | Path | None = None,
+    raise_on_error: bool = False,
 ) -> dict[str, Any] | None:
     """
     Generate and persist lightweight or deep conversation summaries.
@@ -1078,8 +1079,12 @@ async def summarize_conversation(
             conversation_id,
         )
 
-        # No existing summary is deliberately deleted
-        # before successful generation and persistence.
+        if raise_on_error:
+            raise
+
+        # Interactive callers can retain the last valid summary.
+        # Background maintenance opts into propagation so the persistent
+        # job queue can retry rather than silently completing failed work.
         return (
             current_lightweight
             or deep_base
