@@ -182,7 +182,7 @@ def _confirmation_matches_proposal(
         r"\b(?:yes|yeah|yep|sure|agreed|agree|approved|accept|accepted|"
         r"confirmed|correct|exactly|sounds good|works for me|i agree|"
         r"i approve|let's use|lets use|we'll use|we will use|go with|"
-        r"go ahead)\\b",
+        r"go ahead)\b",
         confirmation_text,
     )
     if not affirmative:
@@ -191,7 +191,7 @@ def _confirmation_matches_proposal(
     # A bare "yes" directly after the proposal is a normal conversational
     # confirmation. Longer replies must refer to the proposed subject.
     if confirmation_sequence == proposal_sequence + 1 and re.fullmatch(
-        r"\s*(?:yes|yeah|yep|sure|agreed|correct|exactly)[.! ]*\\s*",
+        r"\s*(?:yes|yeah|yep|sure|agreed|correct|exactly)[.! ]*\s*",
         confirmation_text,
     ):
         return True
