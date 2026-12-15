@@ -98,6 +98,143 @@ def enqueue_conversation_maintenance(
         return _job_dict(row)
 
 
+def enqueue_existing_conversations(
+    *,
+    limit: int = 1000,
+    min_unprocessed_messages: int = 10,
+    path=None,
+) -> list[dict[str, Any]]:
+    """Queue existing conversations that have real maintenance work.
+
+    This startup sweep catches dormant conversations created before the
+    background worker existed. It is deliberately bounded and does not
+    enqueue short conversations that cannot yet produce a summary.
+    """
+
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("limit must be a positive integer.")
+    if (
+        isinstance(min_unprocessed_messages, bool)
+        or not isinstance(min_unprocessed_messages, int)
+        or min_unprocessed_messages < 1
+    ):
+        raise ValueError("min_unprocessed_messages must be positive.")
+
+    with connect(path) as conn:
+        conversations = conn.execute(
+            """
+            SELECT id, model, updated_at
+            FROM conversations
+            WHERE model IS NOT NULL AND TRIM(model) <> ''
+            ORDER BY updated_at DESC, rowid DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+        due = []
+        for conversation in conversations:
+            conversation_id = conversation["id"]
+            summary = conn.execute(
+                """
+                SELECT COALESCE(
+                    MAX(COALESCE(
+                        summaries.through_sequence,
+                        checkpoint.sequence_number,
+                        0
+                    )),
+                    0
+                ) AS through_sequence
+                FROM conversation_summaries AS summaries
+                LEFT JOIN messages AS checkpoint
+                  ON checkpoint.id = summaries.through_message_id
+                WHERE summaries.conversation_id = ?
+                  AND summaries.layer IN ('lightweight', 'deep', 'legacy')
+                """,
+                (conversation_id,),
+            ).fetchone()
+            summary_sequence = int(summary["through_sequence"] or 0)
+
+            pending_messages = conn.execute(
+                """
+                SELECT COUNT(*) AS message_count
+                FROM messages
+                WHERE conversation_id = ?
+                  AND sequence_number > ?
+                  AND role IN ('user', 'assistant')
+                """,
+                (conversation_id, summary_sequence),
+            ).fetchone()["message_count"]
+
+            deep = conn.execute(
+                """
+                SELECT COALESCE(
+                    MAX(COALESCE(
+                        summaries.through_sequence,
+                        checkpoint.sequence_number,
+                        0
+                    )),
+                    0
+                ) AS through_sequence
+                FROM conversation_summaries AS summaries
+                LEFT JOIN messages AS checkpoint
+                  ON checkpoint.id = summaries.through_message_id
+                WHERE summaries.conversation_id = ?
+                  AND summaries.layer = 'deep'
+                """,
+                (conversation_id,),
+            ).fetchone()
+            deep_sequence = int(deep["through_sequence"] or 0)
+
+            state = conn.execute(
+                """
+                SELECT last_memory_sequence
+                FROM conversation_maintenance_state
+                WHERE conversation_id = ?
+                """,
+                (conversation_id,),
+            ).fetchone()
+            memory_sequence = (
+                int(state["last_memory_sequence"] or 0)
+                if state is not None
+                else 0
+            )
+
+            summary_due = pending_messages >= min_unprocessed_messages
+            extraction_due = deep_sequence > memory_sequence
+            if not summary_due and not extraction_due:
+                continue
+
+            # Lower values run first. Newer conversations and larger
+            # unsummarised backlogs receive a modest priority advantage.
+            age_hours = conn.execute(
+                """
+                SELECT MAX(
+                    0,
+                    (julianday('now') - julianday(?)) * 24
+                ) AS age_hours
+                """,
+                (conversation["updated_at"],),
+            ).fetchone()["age_hours"]
+            age_hours = float(age_hours or 0)
+            base_priority = 1 if age_hours < 1 else 5 if age_hours < 24 else 10
+            backlog_bonus = min(3, int(pending_messages) // 50)
+            priority = max(1, base_priority - backlog_bonus)
+            due.append((conversation_id, conversation["model"], priority))
+
+    queued = []
+    for conversation_id, model, priority in due:
+        queued.append(
+            enqueue_conversation_maintenance(
+                conversation_id,
+                model,
+                priority=priority,
+                path=path,
+            )
+        )
+    return queued
+
+
 def recover_interrupted_jobs(path=None) -> int:
     """Return jobs left running by a crashed backend to the pending queue."""
 

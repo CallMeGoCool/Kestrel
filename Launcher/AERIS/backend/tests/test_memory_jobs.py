@@ -5,12 +5,14 @@ import unittest
 from pathlib import Path
 
 from app.database import connect, initialize_database
-from app.chat.conversations import create_conversation, delete_conversation
+from app.chat.conversations import add_message, create_conversation, delete_conversation
+from app.chat.summaries import create_summary
 from app.memory.jobs import (
     advance_memory_extraction_cursor,
     claim_next_maintenance_job,
     complete_maintenance_job,
     enqueue_conversation_maintenance,
+    enqueue_existing_conversations,
     fail_maintenance_job,
     get_maintenance_state,
     list_maintenance_jobs,
@@ -161,6 +163,84 @@ class MemoryJobTests(unittest.TestCase):
         )
         self.assertEqual(len(failed), 1)
         self.assertEqual(failed[0]["attempts"], 5)
+
+    def test_startup_sweep_queues_conversations_with_summary_backlog(self):
+        for index in range(10):
+            add_message(
+                self.first["id"],
+                "user" if index % 2 == 0 else "assistant",
+                f"Backlog message {index}.",
+                path=self.db,
+            )
+        for index in range(4):
+            add_message(
+                self.second["id"],
+                "user" if index % 2 == 0 else "assistant",
+                f"Short conversation {index}.",
+                path=self.db,
+            )
+
+        queued = enqueue_existing_conversations(path=self.db)
+
+        self.assertEqual(len(queued), 1)
+        self.assertEqual(queued[0]["conversation_id"], self.first["id"])
+        self.assertEqual(queued[0]["model"], "test-model")
+
+    def test_startup_sweep_queues_unextracted_deep_summary(self):
+        messages = [
+            add_message(
+                self.first["id"],
+                "user" if index % 2 == 0 else "assistant",
+                f"Deep history {index}.",
+                path=self.db,
+            )
+            for index in range(4)
+        ]
+        create_summary(
+            self.first["id"],
+            "Deep summary.",
+            messages[-1]["id"],
+            layer="deep",
+            path=self.db,
+        )
+        advance_memory_extraction_cursor(
+            self.first["id"],
+            2,
+            path=self.db,
+        )
+
+        queued = enqueue_existing_conversations(path=self.db)
+
+        self.assertEqual(len(queued), 1)
+        self.assertEqual(queued[0]["conversation_id"], self.first["id"])
+
+    def test_startup_sweep_does_not_requeue_completed_conversations(self):
+        messages = [
+            add_message(
+                self.first["id"],
+                "user" if index % 2 == 0 else "assistant",
+                f"History {index}.",
+                path=self.db,
+            )
+            for index in range(10)
+        ]
+        create_summary(
+            self.first["id"],
+            "Summary.",
+            messages[-1]["id"],
+            layer="deep",
+            path=self.db,
+        )
+        advance_memory_extraction_cursor(
+            self.first["id"],
+            messages[-1]["sequence_number"],
+            path=self.db,
+        )
+
+        self.assertEqual(
+            enqueue_existing_conversations(path=self.db),
+            [],
+        )
 
     def test_interrupted_jobs_are_recovered(self):
         enqueue_conversation_maintenance(

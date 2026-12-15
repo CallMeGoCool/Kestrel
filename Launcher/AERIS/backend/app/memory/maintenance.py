@@ -15,6 +15,7 @@ from app.memory.jobs import (
     advance_memory_extraction_cursor,
     claim_next_maintenance_job,
     complete_maintenance_job,
+    enqueue_existing_conversations,
     fail_maintenance_job,
     get_maintenance_state,
     prune_completed_maintenance_jobs,
@@ -262,6 +263,7 @@ async def maintenance_worker_loop(
 
     await asyncio.to_thread(recover_interrupted_jobs, path=path)
     await asyncio.to_thread(prune_completed_maintenance_jobs, path=path)
+    await asyncio.to_thread(enqueue_existing_conversations, path=path)
 
     while not stop_event.is_set():
         job = await asyncio.to_thread(
