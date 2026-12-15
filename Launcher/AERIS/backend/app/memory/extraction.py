@@ -237,11 +237,22 @@ async def extract_memory_candidates(
 
     for candidate in candidates:
         try:
+            category = candidate.get("category", "general")
+            requested_scope = candidate.get("scope", "conversation")
+            # Model-generated scope is advisory, never a reason to leak
+            # project-specific decisions into universal memory.
+            if requested_scope == "universal" and category not in {
+                "preference", "personal_context"
+            }:
+                requested_scope = "project" if project_id else "conversation"
+            if requested_scope == "project" and not project_id:
+                requested_scope = "conversation"
+
             stored = create_memory_candidate(
                 candidate["content"],
                 candidate["evidence"],
-                category=candidate.get("category", "general"),
-                scope=candidate.get("scope", "conversation"),
+                category=category,
+                scope=requested_scope,
                 importance=candidate.get("importance", 0.5),
                 confidence=candidate.get("confidence", 0.5),
                 metadata={

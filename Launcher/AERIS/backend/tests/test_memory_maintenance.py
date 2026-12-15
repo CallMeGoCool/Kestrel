@@ -181,6 +181,26 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(deep)
         self.assertEqual(state["last_memory_sequence"], 0)
 
+    def test_extraction_batches_preserve_long_message_tail(self):
+        long_content = "A" * 13000 + "UNIQUE_TAIL_EVIDENCE"
+        batches = _build_extraction_batches([{
+            "id": "long-message",
+            "role": "user",
+            "content": long_content,
+            "sequence_number": 1,
+        }])
+        chunks = [
+            message["content"]
+            for batch in batches
+            for message in batch
+        ]
+        self.assertEqual("".join(chunks), long_content)
+        self.assertTrue(all(
+            message["id"] == "long-message"
+            for batch in batches for message in batch
+        ))
+        self.assertIn("UNIQUE_TAIL_EVIDENCE", chunks[-1])
+
     def test_extraction_batches_are_bounded_and_preserve_source_ids(self):
         messages = [
             {

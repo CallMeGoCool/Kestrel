@@ -255,6 +255,32 @@ class MemoryCandidateTests(unittest.TestCase):
         self.assertEqual(candidate["status"], "pending")
         self.assertIn("related memory", candidate["validation_note"])
 
+    def test_contradictory_memory_is_kept_pending(self):
+        from app.memory.service import create_memory
+
+        create_memory(
+            "The user prefers concise answers.",
+            scope="universal",
+            category="preference",
+            path=self.db,
+        )
+        message = self.add(
+            self.first, "user", "I do not prefer concise answers."
+        )
+        candidate = create_memory_candidate(
+            "The user does not prefer concise answers.",
+            [{
+                "message_id": message["id"],
+                "quote": "I do not prefer concise answers.",
+                "kind": "user_statement",
+            }],
+            scope="universal",
+            category="preference",
+            path=self.db,
+        )
+        self.assertEqual(candidate["status"], "pending")
+        self.assertIn("conflicting memory", candidate["validation_note"])
+
     def test_repeated_extraction_is_idempotent(self):
         message = self.add(
             self.first, "user", "I use SQLite."

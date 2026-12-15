@@ -45,26 +45,31 @@ def _build_extraction_batches(
         if not isinstance(content, str) or not content.strip():
             continue
 
-        # Keep an exact prefix so any quoted evidence is still an exact
-        # substring of the original persisted message.
-        bounded = content[:EXTRACTION_BATCH_CHARS]
-        item = {
-            "id": message["id"],
-            "role": message["role"],
-            "content": bounded,
-            "sequence_number": message.get("sequence_number"),
-        }
+        # Split very long messages into contiguous chunks. Each chunk keeps
+        # the original message ID, and every quote remains a substring of
+        # the persisted source message. Never silently discard the tail.
+        chunks = [
+            content[index:index + EXTRACTION_BATCH_CHARS]
+            for index in range(0, len(content), EXTRACTION_BATCH_CHARS)
+        ]
+        for chunk in chunks:
+            item = {
+                "id": message["id"],
+                "role": message["role"],
+                "content": chunk,
+                "sequence_number": message.get("sequence_number"),
+            }
 
-        if current and (
-            len(current) >= EXTRACTION_BATCH_MESSAGES
-            or current_chars + len(bounded) > EXTRACTION_BATCH_CHARS
-        ):
-            batches.append(current)
-            current = []
-            current_chars = 0
+            if current and (
+                len(current) >= EXTRACTION_BATCH_MESSAGES
+                or current_chars + len(chunk) > EXTRACTION_BATCH_CHARS
+            ):
+                batches.append(current)
+                current = []
+                current_chars = 0
 
-        current.append(item)
-        current_chars += len(bounded)
+            current.append(item)
+            current_chars += len(chunk)
 
     if current:
         batches.append(current)
@@ -226,16 +231,9 @@ async def process_conversation_maintenance_job(
         stats["duplicate_candidates"] += batch_stats["duplicate"]
         stats["invalid_candidates"] += batch_stats["invalid"]
 
-        last_sequence = batch[-1].get("sequence_number")
-        if isinstance(last_sequence, int) and not isinstance(last_sequence, bool):
-            advance_memory_extraction_cursor(
-                conversation_id,
-                last_sequence,
-                path=path,
-            )
-
-    # Advance past non-chat/system/tool rows too. Candidate extraction is
-    # idempotent, and the cursor only moves after each successful batch.
+    # Advance only after every batch succeeds. This is important when one
+    # oversized source message spans multiple batches: sequence numbers do
+    # not distinguish its chunks. Replayed earlier batches are idempotent.
     advance_memory_extraction_cursor(
         conversation_id,
         target_sequence,

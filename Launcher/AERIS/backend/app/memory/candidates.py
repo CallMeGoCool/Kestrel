@@ -223,6 +223,14 @@ def _candidate_fingerprint(
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _is_negated(text: str) -> bool:
+    """Conservative polarity marker for obvious direct contradictions."""
+    return bool(re.search(
+        r"\b(?:not|never|no|without|avoid|avoids|dislike|dislikes|hate|hates|cannot|can't|won't|don't|doesn't|isn't)\b",
+        text.casefold(),
+    ))
+
+
 def _find_duplicate_memory(
     conn: sqlite3.Connection,
     content: str,
@@ -276,12 +284,26 @@ def _find_duplicate_memory(
         if not candidate_terms or not existing_terms:
             continue
 
-        union = candidate_terms | existing_terms
-        similarity = len(candidate_terms & existing_terms) / len(union)
+        candidate_negated = _is_negated(content)
+        existing_negated = _is_negated(row["content"])
+        negation_terms = {
+            "not", "never", "no", "without", "avoid", "avoids",
+            "dislike", "dislikes", "hate", "hates", "cannot",
+            "can", "t", "won", "don", "doesn", "isn",
+        }
+        candidate_base = candidate_terms - negation_terms
+        existing_base = existing_terms - negation_terms
+        if not candidate_base or not existing_base:
+            continue
+
+        union = candidate_base | existing_base
+        similarity = len(candidate_base & existing_base) / len(union)
         length_ratio = (
-            min(len(candidate_terms), len(existing_terms))
-            / max(len(candidate_terms), len(existing_terms))
+            min(len(candidate_base), len(existing_base))
+            / max(len(candidate_base), len(existing_base))
         )
+        if similarity >= 0.65 and candidate_negated != existing_negated:
+            return row, "conflict"
         if similarity >= 0.92 and length_ratio >= 0.85:
             return row, "near"
         if similarity >= 0.65:
@@ -369,7 +391,7 @@ def _promote_candidate(
         )
         return duplicate["id"]
 
-    if duplicate is not None and duplicate_kind == "related":
+    if duplicate is not None and duplicate_kind in {"related", "conflict"}:
         conn.execute(
             """
             UPDATE memory_candidates
@@ -378,7 +400,11 @@ def _promote_candidate(
             WHERE id = ?
             """,
             (
-                "A related memory already exists. Kept pending to avoid an unsafe automatic merge.",
+                (
+                    "A conflicting memory exists. Kept pending for explicit review."
+                    if duplicate_kind == "conflict"
+                    else "A related memory already exists. Kept pending to avoid an unsafe automatic merge."
+                ),
                 candidate["id"],
             ),
         )
