@@ -289,7 +289,7 @@ def _find_duplicate_memory(
         negation_terms = {
             "not", "never", "no", "without", "avoid", "avoids",
             "dislike", "dislikes", "hate", "hates", "cannot",
-            "can", "t", "won", "don", "doesn", "isn",
+            "can", "t", "won", "don", "does", "doesn", "isn",
         }
         candidate_base = candidate_terms - negation_terms
         existing_base = existing_terms - negation_terms
