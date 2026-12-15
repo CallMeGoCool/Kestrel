@@ -113,7 +113,7 @@ def _validate_evidence(
 
         row = conn.execute(
             """
-            SELECT id, conversation_id, role, content
+            SELECT id, conversation_id, role, content, sequence_number
             FROM messages
             WHERE id = ?
             """,
@@ -151,25 +151,82 @@ def _validate_evidence(
             "source_role": role,
             "evidence_kind": kind,
             "quote": quote.strip(),
+            "source_content": row["content"],
+            "sequence_number": row["sequence_number"],
         })
 
     return source_conversation_id, validated
 
 
-def _has_automatic_validation(evidence: list[dict[str, str]]) -> bool:
-    has_user_statement = any(
+def _confirmation_matches_proposal(
+    proposal: dict[str, Any],
+    confirmation: dict[str, Any],
+) -> bool:
+    """Require a temporally adjacent, relevant user acceptance."""
+    proposal_sequence = proposal.get("sequence_number")
+    confirmation_sequence = confirmation.get("sequence_number")
+    if (
+        not isinstance(proposal_sequence, int)
+        or not isinstance(confirmation_sequence, int)
+        or confirmation_sequence <= proposal_sequence
+        or confirmation_sequence - proposal_sequence > 2
+    ):
+        return False
+
+    proposal_text = str(proposal.get("source_content") or proposal["quote"])
+    confirmation_text = str(
+        confirmation.get("source_content") or confirmation["quote"]
+    ).casefold()
+
+    affirmative = re.search(
+        r"\\b(?:yes|yeah|yep|sure|agreed|agree|approved|accept|accepted|"
+        r"confirmed|correct|exactly|sounds good|works for me|i agree|"
+        r"i approve|let's use|lets use|we'll use|we will use|go with|"
+        r"go ahead)\\b",
+        confirmation_text,
+    )
+    if not affirmative:
+        return False
+
+    # A bare "yes" directly after the proposal is a normal conversational
+    # confirmation. Longer replies must refer to the proposed subject.
+    if confirmation_sequence == proposal_sequence + 1 and re.fullmatch(
+        r"\\s*(?:yes|yeah|yep|sure|agreed|correct|exactly)[.! ]*\\s*",
+        confirmation_text,
+    ):
+        return True
+
+    ignored = {
+        "the", "and", "for", "with", "that", "this", "will", "would",
+        "could", "should", "use", "using", "yes", "yeah", "yep", "sure",
+        "agree", "agreed", "approved", "accept", "accepted", "confirmed",
+        "correct", "exactly", "let", "lets", "we", "i", "it", "a", "an",
+    }
+    proposal_terms = _tokens(proposal_text) - ignored
+    confirmation_terms = _tokens(confirmation_text) - ignored
+    return bool(proposal_terms & confirmation_terms)
+
+
+def _has_automatic_validation(evidence: list[dict[str, Any]]) -> bool:
+    if any(
         item["evidence_kind"] == "user_statement"
         for item in evidence
+    ):
+        return True
+
+    proposals = [
+        item for item in evidence
+        if item["evidence_kind"] == "assistant_proposal"
+    ]
+    confirmations = [
+        item for item in evidence
+        if item["evidence_kind"] == "user_confirmation"
+    ]
+    return any(
+        _confirmation_matches_proposal(proposal, confirmation)
+        for proposal in proposals
+        for confirmation in confirmations
     )
-    has_proposal = any(
-        item["evidence_kind"] == "assistant_proposal"
-        for item in evidence
-    )
-    has_confirmation = any(
-        item["evidence_kind"] == "user_confirmation"
-        for item in evidence
-    )
-    return has_user_statement or (has_proposal and has_confirmation)
 
 
 def _resolve_scope(

@@ -136,6 +136,33 @@ class MemoryCandidateTests(unittest.TestCase):
         self.assertEqual(candidate["status"], "validated")
         self.assertIsNotNone(candidate["promoted_memory_id"])
 
+    def test_unrelated_user_confirmation_does_not_validate_proposal(self):
+        proposal = self.add(
+            self.first, "assistant", "We can use SQLite as the local database."
+        )
+        unrelated = self.add(
+            self.first, "user", "Yes, I enjoyed the weekend."
+        )
+        candidate = create_memory_candidate(
+            "The project uses SQLite as its local database.",
+            [
+                {
+                    "message_id": proposal["id"],
+                    "quote": "We can use SQLite as the local database.",
+                    "kind": "assistant_proposal",
+                },
+                {
+                    "message_id": unrelated["id"],
+                    "quote": "Yes, I enjoyed the weekend.",
+                    "kind": "user_confirmation",
+                },
+            ],
+            category="accepted_decision",
+            path=self.db,
+        )
+        self.assertEqual(candidate["status"], "pending")
+        self.assertIsNone(candidate["promoted_memory_id"])
+
     def test_inexact_evidence_quote_is_rejected(self):
         message = self.add(
             self.first,
