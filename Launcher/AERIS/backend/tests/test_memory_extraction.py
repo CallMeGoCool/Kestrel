@@ -127,6 +127,39 @@ class MemoryExtractionTests(unittest.IsolatedAsyncioTestCase):
             1,
         )
 
+    async def test_project_decision_cannot_be_promoted_to_universal_scope(self):
+        message = self.add("user", "The AERIS project uses SQLite.")
+        output = json.dumps({
+            "candidates": [{
+                "content": "The AERIS project uses SQLite.",
+                "category": "technical_decision",
+                "scope": "universal",
+                "evidence": [{
+                    "message_id": message["id"],
+                    "kind": "user_statement",
+                    "quote": "The AERIS project uses SQLite.",
+                }],
+            }]
+        })
+        stats = await extract_memory_candidates(
+            FakeProvider(output),
+            "test-model",
+            [{
+                "id": message["id"],
+                "role": "user",
+                "content": message["content"],
+            }],
+            path=self.db,
+        )
+
+        memories = list_memories(
+            conversation_id=self.conversation["id"],
+            path=self.db,
+        )
+        self.assertEqual(stats["validated"], 1)
+        self.assertEqual(len(memories), 1)
+        self.assertEqual(memories[0]["scope"], "conversation")
+
     async def test_assistant_only_extraction_stays_pending(self):
         message = self.add("assistant", "I suggest using SQLite.")
         output = json.dumps({
