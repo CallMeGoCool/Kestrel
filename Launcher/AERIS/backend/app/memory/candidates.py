@@ -166,10 +166,14 @@ def _confirmation_matches_proposal(
     proposal_sequence = proposal.get("sequence_number")
     confirmation_sequence = confirmation.get("sequence_number")
     if (
-        not isinstance(proposal_sequence, int)
-        or not isinstance(confirmation_sequence, int)
-        or confirmation_sequence <= proposal_sequence
-        or confirmation_sequence - proposal_sequence > 2
+        isinstance(proposal_sequence, int)
+        and not isinstance(proposal_sequence, bool)
+        and isinstance(confirmation_sequence, int)
+        and not isinstance(confirmation_sequence, bool)
+        and (
+            confirmation_sequence <= proposal_sequence
+            or confirmation_sequence - proposal_sequence > 2
+        )
     ):
         return False
 
