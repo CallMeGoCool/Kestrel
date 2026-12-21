@@ -415,8 +415,9 @@ def _promote_candidate(
         candidate["conversation_id"],
     )
 
-    if duplicate is not None and duplicate_kind in {"exact", "near"}:
-        # Preserve the new evidence on the already-existing memory.
+    if duplicate is not None and duplicate_kind == "exact":
+        # Exact duplicates share one canonical memory while preserving
+        # every independently verified source as provenance.
         for item in evidence:
             conn.execute(
                 """
@@ -434,11 +435,6 @@ def _promote_candidate(
                 ),
             )
 
-        note = (
-            "Exact duplicate of an existing active memory."
-            if duplicate_kind == "exact"
-            else "Near-duplicate of an existing active memory."
-        )
         conn.execute(
             """
             UPDATE memory_candidates
@@ -448,11 +444,34 @@ def _promote_candidate(
                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
             WHERE id = ?
             """,
-            (note, duplicate["id"], candidate["id"]),
+            (
+                "Exact duplicate of an existing active memory.",
+                duplicate["id"],
+                candidate["id"],
+            ),
         )
         return duplicate["id"]
 
-    if duplicate is not None and duplicate_kind in {"related", "conflict"}:
+    if (
+        duplicate is not None
+        and duplicate_kind in {"near", "related", "conflict"}
+        and not manually_approved
+    ):
+        # Similarity and polarity checks are advisory safeguards. They must
+        # never merge or overwrite distinct memories automatically. A human
+        # reviewer may explicitly approve the candidate as a separate memory.
+        if duplicate_kind == "conflict":
+            note = (
+                "A conflicting memory exists. Kept pending for explicit review."
+            )
+        elif duplicate_kind == "near":
+            note = (
+                "A near-duplicate memory exists. Kept pending for explicit review."
+            )
+        else:
+            note = (
+                "A related memory already exists. Kept pending to avoid an unsafe automatic merge."
+            )
         conn.execute(
             """
             UPDATE memory_candidates
@@ -460,14 +479,7 @@ def _promote_candidate(
                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
             WHERE id = ?
             """,
-            (
-                (
-                    "A conflicting memory exists. Kept pending for explicit review."
-                    if duplicate_kind == "conflict"
-                    else "A related memory already exists. Kept pending to avoid an unsafe automatic merge."
-                ),
-                candidate["id"],
-            ),
+            (note, candidate["id"]),
         )
         return None
 
