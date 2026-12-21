@@ -14,6 +14,7 @@ from app.memory.jobs import (
 )
 from app.memory.maintenance import (
     _build_extraction_batches,
+    _extraction_batch_char_budget,
     process_conversation_maintenance_job,
 )
 from app.memory.service import list_memories
@@ -200,6 +201,37 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
             for batch in batches for message in batch
         ))
         self.assertIn("UNIQUE_TAIL_EVIDENCE", chunks[-1])
+
+    def test_extraction_batch_budget_shrinks_for_smaller_contexts(self):
+        small = _extraction_batch_char_budget(2048)
+        normal = _extraction_batch_char_budget(4096)
+        large = _extraction_batch_char_budget(8192)
+
+        self.assertGreaterEqual(small, 512)
+        self.assertLess(small, normal)
+        self.assertLessEqual(normal, large)
+        self.assertLessEqual(large, 12000)
+
+    def test_extraction_batches_honor_dynamic_character_budget(self):
+        content = "A" * 2500 + "TAIL"
+        batches = _build_extraction_batches(
+            [{
+                "id": "bounded-message",
+                "role": "user",
+                "content": content,
+                "sequence_number": 1,
+            }],
+            max_chars=1000,
+        )
+        chunks = [
+            message["content"]
+            for batch in batches
+            for message in batch
+        ]
+
+        self.assertEqual("".join(chunks), content)
+        self.assertTrue(all(len(chunk) <= 1000 for chunk in chunks))
+        self.assertEqual(chunks[-1][-4:], "TAIL")
 
     def test_extraction_batches_are_bounded_and_preserve_source_ids(self):
         messages = [
