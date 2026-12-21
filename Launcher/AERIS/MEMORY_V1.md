@@ -121,6 +121,8 @@ for candidate review is intentionally outside this backend memory milestone.
 
 The backend unit/integration suite is run by
 `.github/workflows/aeris-backend-tests.yml` on relevant pushes and pull
-requests. The suite uses fake model providers; GitHub Actions cannot access a
-developer's local Ollama daemon. A local Ollama smoke test is still needed to
-verify model-specific response quality and real generation latency.
+requests. GitHub Actions run #48 passed all 242 tests on 2026-12-21
+(commit `d410aea`). The suite uses fake model providers; GitHub Actions
+cannot access a developer's local Ollama daemon. A local Ollama smoke test is
+still needed to verify model-specific response quality and real generation
+latency.
