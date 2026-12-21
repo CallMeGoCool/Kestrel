@@ -10,7 +10,11 @@ from typing import Any
 from app.chat.conversations import get_conversation, get_messages
 from app.chat.summaries import get_summary
 from app.chat.summarization import summarize_conversation
-from app.memory.extraction import extract_memory_candidates
+from app.chat.context_manager import estimate_tokens
+from app.memory.extraction import (
+    MEMORY_EXTRACTION_SYSTEM_PROMPT,
+    extract_memory_candidates,
+)
 from app.memory.jobs import (
     advance_memory_extraction_cursor,
     claim_next_maintenance_job,
@@ -32,10 +36,44 @@ EXTRACTION_BATCH_MESSAGES = 24
 EXTRACTION_BATCH_CHARS = 12_000
 
 
+def _extraction_batch_char_budget(context_length: int) -> int:
+    """Reserve room for the extraction prompt, model output and safety margin."""
+
+    if (
+        isinstance(context_length, bool)
+        or not isinstance(context_length, int)
+        or context_length < 1
+    ):
+        raise ValueError("Context length must be a positive integer.")
+
+    output_reserve = min(1024, max(256, context_length // 4))
+    system_tokens = estimate_tokens([{
+        "role": "system",
+        "content": MEMORY_EXTRACTION_SYSTEM_PROMPT,
+    }])
+    available_tokens = (
+        context_length - output_reserve - 256 - system_tokens - 128
+    )
+
+    # Keep a small minimum chunk for low-context models. If even this
+    # minimum cannot fit, the provider will report the generation error and
+    # the persistent job will retry rather than advancing its cursor.
+    return max(512, min(EXTRACTION_BATCH_CHARS, available_tokens * 4))
+
+
 def _build_extraction_batches(
     messages: list[dict[str, Any]],
+    *,
+    max_chars: int = EXTRACTION_BATCH_CHARS,
 ) -> list[list[dict[str, Any]]]:
     """Split source messages into bounded batches without changing IDs."""
+
+    if (
+        isinstance(max_chars, bool)
+        or not isinstance(max_chars, int)
+        or max_chars < 1
+    ):
+        raise ValueError("Maximum batch characters must be positive.")
 
     batches = []
     current = []
@@ -50,8 +88,8 @@ def _build_extraction_batches(
         # the original message ID, and every quote remains a substring of
         # the persisted source message. Never silently discard the tail.
         chunks = [
-            content[index:index + EXTRACTION_BATCH_CHARS]
-            for index in range(0, len(content), EXTRACTION_BATCH_CHARS)
+            content[index:index + max_chars]
+            for index in range(0, len(content), max_chars)
         ]
         for chunk in chunks:
             item = {
@@ -63,7 +101,7 @@ def _build_extraction_batches(
 
             if current and (
                 len(current) >= EXTRACTION_BATCH_MESSAGES
-                or current_chars + len(chunk) > EXTRACTION_BATCH_CHARS
+                or current_chars + len(chunk) > max_chars
             ):
                 batches.append(current)
                 current = []
@@ -213,7 +251,10 @@ async def process_conversation_maintenance_job(
         )
     ]
 
-    batches = _build_extraction_batches(source_messages)
+    batches = _build_extraction_batches(
+        source_messages,
+        max_chars=_extraction_batch_char_budget(context_length),
+    )
 
     for batch in batches:
         async with _maintenance_generation_slot(generation_coordinator):
