@@ -211,7 +211,7 @@ async def extract_memory_candidates(
         messages=prompt,
         options={
             "temperature": 0.1,
-            "num_predict": 1024,
+            "num_predict": min(1024, max(256, context_length // 4)),
         },
         stream=True,
         think=True,
