@@ -299,7 +299,7 @@ class MemoryCandidateTests(unittest.TestCase):
             "configuration, database design, testing strategy, and system "
             "integration."
         )
-        create_memory(
+        existing = create_memory(
             existing_content,
             scope="universal",
             category="preference",
@@ -381,7 +381,7 @@ class MemoryCandidateTests(unittest.TestCase):
         self.assertTrue(reviewed["promoted_memory_id"])
         self.assertNotEqual(
             reviewed["promoted_memory_id"],
-            list_memories(conversation_id=self.first["id"], path=self.db)[0]["id"],
+            existing["id"],
         )
         self.assertEqual(
             len(list_memories(conversation_id=self.first["id"], path=self.db)),
