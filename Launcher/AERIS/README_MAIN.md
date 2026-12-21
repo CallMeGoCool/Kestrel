@@ -836,9 +836,11 @@ This section is deliberately explicit so that plans are not mistaken for complet
 
 ### 14.2 Current implementation state
 
-The app is still at foundation/scaffold stage. The frontend is currently the Vite starter scaffold. The backend has a basic FastAPI health/root endpoint and the SQLite/chat foundation.
+The backend now includes the generic Ollama model registry, persistent conversations, assistant profiles, streaming chat, balanced context construction, layered summarisation and Memory V1 maintenance/retrieval. The Memory V1 backend suite passed 242 tests in GitHub Actions (run #48, 2026-12-21); a real local Ollama smoke test remains outstanding.
 
-The generic Ollama integration and actual streaming chat endpoint have **not yet been implemented**.
+The frontend has moved beyond the original Vite scaffold into the first integrated chat workspace implementation. It includes conversation history and management, dynamic model discovery, Universal Chat and assistant-profile selection, per-conversation model/assistant switching without deleting or recreating message history, streaming chat, thinking and context-window controls, and a context/summary/memory inspector. The context meter displays Ollama's prompt-token usage from the last completed request against the selected runtime context setting.
+
+The tools control is currently a UI placeholder: the backend tool registry and per-conversation tool activation are not implemented yet. Attachments and rich Markdown rendering are also still pending. The frontend build and browser-level integration checks must pass before this UI milestone is considered verified.
 
 ### 14.3 Recommended build sequence
 
