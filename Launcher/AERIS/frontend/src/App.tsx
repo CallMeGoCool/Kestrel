@@ -230,7 +230,7 @@ function App() {
     <div className="aeris-shell">
       <aside className="sidebar">
         <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
-        <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat <kbd>Ctrl K</kbd></button>
+        <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat</button>
         <div className="sidebar-label">YOUR WORKSPACE</div>
         <div className="history-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /></div>
         <div className="conversation-list">
