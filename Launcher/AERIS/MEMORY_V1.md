@@ -81,9 +81,11 @@ between summarisation and extraction batches, so it does not hold the model
 while doing SQLite bookkeeping and it does not interrupt an active response.
 
 Long messages are split into contiguous extraction chunks without dropping
-their tails. The extraction cursor advances only after every batch succeeds.
-If a later batch fails, already completed batches can safely be replayed
-because candidate extraction is idempotent.
+their tails. Batch sizes are adjusted to the selected model's available
+context, reserving room for the extraction instructions, source metadata,
+model output and a safety margin. The extraction cursor advances only after
+every batch succeeds. If a later batch fails, already completed batches can
+safely be replayed because candidate extraction is idempotent.
 
 ## Model and thinking policy
 
