@@ -348,7 +348,7 @@ class MemoryCandidateTests(unittest.TestCase):
             "configuration, database design, testing strategy, and system "
             "integration."
         )
-        create_memory(
+        existing = create_memory(
             existing_content,
             scope="universal",
             category="preference",
