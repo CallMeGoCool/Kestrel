@@ -282,6 +282,112 @@ class MemoryCandidateTests(unittest.TestCase):
         self.assertEqual(candidate["status"], "pending")
         self.assertIn("related memory", candidate["validation_note"])
 
+    def test_near_duplicate_is_kept_pending_instead_of_merged(self):
+        from app.memory.service import create_memory
+
+        existing_content = (
+            "The user consistently prefers concise, direct, structured, "
+            "practical answers when discussing technical projects, software "
+            "architecture, debugging, implementation planning, model "
+            "configuration, database design, testing strategy, and system "
+            "integration."
+        )
+        candidate_content = (
+            "The user consistently prefers concise, direct, structured, "
+            "actionable answers when discussing technical projects, software "
+            "architecture, debugging, implementation planning, model "
+            "configuration, database design, testing strategy, and system "
+            "integration."
+        )
+        create_memory(
+            existing_content,
+            scope="universal",
+            category="preference",
+            path=self.db,
+        )
+        message = self.add(
+            self.first,
+            "user",
+            "I prefer actionable answers when discussing technical projects.",
+        )
+
+        candidate = create_memory_candidate(
+            candidate_content,
+            [{
+                "message_id": message["id"],
+                "quote": "I prefer actionable answers when discussing technical projects.",
+                "kind": "user_statement",
+            }],
+            scope="universal",
+            category="preference",
+            path=self.db,
+        )
+
+        self.assertEqual(candidate["status"], "pending")
+        self.assertIsNone(candidate["promoted_memory_id"])
+        self.assertIn("near-duplicate", candidate["validation_note"])
+        self.assertEqual(
+            len(list_memories(conversation_id=self.first["id"], path=self.db)),
+            1,
+        )
+
+    def test_manually_approved_near_duplicate_is_created_separately(self):
+        from app.memory.service import create_memory
+
+        existing_content = (
+            "The user consistently prefers concise, direct, structured, "
+            "practical answers when discussing technical projects, software "
+            "architecture, debugging, implementation planning, model "
+            "configuration, database design, testing strategy, and system "
+            "integration."
+        )
+        candidate_content = (
+            "The user consistently prefers concise, direct, structured, "
+            "actionable answers when discussing technical projects, software "
+            "architecture, debugging, implementation planning, model "
+            "configuration, database design, testing strategy, and system "
+            "integration."
+        )
+        create_memory(
+            existing_content,
+            scope="universal",
+            category="preference",
+            path=self.db,
+        )
+        message = self.add(
+            self.first,
+            "user",
+            "I prefer actionable answers when discussing technical projects.",
+        )
+
+        candidate = create_memory_candidate(
+            candidate_content,
+            [{
+                "message_id": message["id"],
+                "quote": "I prefer actionable answers when discussing technical projects.",
+                "kind": "user_statement",
+            }],
+            scope="universal",
+            category="preference",
+            path=self.db,
+        )
+        reviewed = review_memory_candidate(
+            candidate["id"],
+            "approve",
+            path=self.db,
+        )
+
+        self.assertEqual(reviewed["status"], "validated")
+        self.assertTrue(reviewed["promoted_memory_id"])
+        self.assertNotEqual(
+            reviewed["promoted_memory_id"],
+            list_memories(conversation_id=self.first["id"], path=self.db)[0]["id"],
+        )
+        self.assertEqual(
+            len(list_memories(conversation_id=self.first["id"], path=self.db)),
+            2,
+        )
+
     def test_contradictory_memory_is_kept_pending(self):
         from app.memory.service import create_memory
 
