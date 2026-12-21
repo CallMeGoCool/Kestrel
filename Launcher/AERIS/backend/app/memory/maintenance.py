@@ -52,7 +52,7 @@ def _extraction_batch_char_budget(context_length: int) -> int:
         "content": MEMORY_EXTRACTION_SYSTEM_PROMPT,
     }])
     available_tokens = (
-        context_length - output_reserve - 256 - system_tokens - 128
+        context_length - output_reserve - 256 - system_tokens - 512
     )
 
     # Keep a small minimum chunk for low-context models. If even this
