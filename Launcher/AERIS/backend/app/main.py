@@ -14,6 +14,8 @@ from app.api.memory import router as memory_router
 from app.api.search import router as search_router
 from app.api.skills import router as skills_router
 from app.api.tools import router as tools_router
+from app.api.preferences import router as preferences_router
+from app.api.comfyui import router as comfyui_router
 from app.chat.seed_assistants import seed_starter_assistants
 from app.database import initialize_database
 from app.memory.maintenance import maintenance_worker_loop
@@ -43,8 +45,6 @@ async def lifespan(app: FastAPI):
         try:
             await asyncio.wait_for(worker, timeout=20)
         except asyncio.TimeoutError:
-            # Leave any in-flight job marked running; startup recovery will
-            # safely return it to the pending queue on the next process start.
             worker.cancel()
             try:
                 await worker
@@ -56,9 +56,7 @@ app = FastAPI(
     title="AERIS API",
     description="Local AI workspace backend",
     version="0.1.0",
-    lifespan=lifespan,
 )
-
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,52 +66,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(
+for api_router in (
     profiles_router,
-    prefix="/api"
-)
-
-# API routers
-app.include_router(
     models_router,
-    prefix="/api"
-)
-
-app.include_router(
     chat_router,
-    prefix="/api"
-)
-
-app.include_router(
     conversations_router,
-    prefix="/api"
-)
-
-app.include_router(
     inspection_router,
-    prefix="/api"
-)
-
-app.include_router(
     memory_router,
-    prefix="/api"
-)
-
-app.include_router(
     search_router,
-    prefix="/api"
-)
-app.include_router(skills_router, prefix="/api")
-app.include_router(tools_router, prefix="/api")
+    skills_router,
+    tools_router,
+    preferences_router,
+    comfyui_router,
+):
+    app.include_router(api_router, prefix="/api")
 
 
 @app.get("/")
 async def root():
-    return {
-        "name": "AERIS",
-        "status": "online",
-        "version": "0.1.0"
-    }
+    return {"name": "AERIS", "status": "online", "version": "0.1.0"}
 
 
 @app.get("/health")
