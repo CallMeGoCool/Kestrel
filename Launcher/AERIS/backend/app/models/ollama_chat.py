@@ -44,59 +44,59 @@ class OllamaChatProvider(ModelProvider):
         """Check whether Ollama is reachable."""
 
         try:
+            async with httpx.AsyncClient(
+                timeout=5.0
+            ) as client:
+                response = await client.get(
+                    f"{self.base_url}/api/tags"
+                )
+
+                return response.status_code == 200
+
+        except httpx.HTTPError:
+            return False
+
+    async def get_context_length(
+        self,
+        model: str,
+    ) -> int | None:
+        """Return the model's context capacity without blocking the event loop."""
+
+        return await asyncio.to_thread(
+            get_model_context_length,
+            model,
+            self.base_url,
+        )
+
+    async def chat(
+        self,
+        request: ChatRequest,
+    ) -> AsyncIterator[ChatChunk]:
+        """Generate a response from Ollama."""
+
+        if not request.model or not request.model.strip():
+            raise ValueError("Model name cannot be empty.")
+
+        if not request.messages:
+            raise ValueError("Messages cannot be empty.")
+
+        payload = {
+            "model": request.model,
+            "messages": request.messages,
+            "stream": request.stream,
+        }
+
+        if request.options:
+            payload["options"] = request.options
+
+        if request.think is not None:
+            payload["think"] = request.think
+
+        if request.keep_alive is not None:
+            payload["keep_alive"] = request.keep_alive
+
+        try:
             async with gpu_resources.ollama_slot():
-                async with httpx.AsyncClient(
-                    timeout=5.0
-                ) as client:
-                    response = await client.get(
-                        f"{self.base_url}/api/tags"
-                    )
-
-                    return response.status_code == 200
-
-            except httpx.HTTPError:
-                return False
-
-        async def get_context_length(
-            self,
-            model: str,
-        ) -> int | None:
-            """Return the model's context capacity without blocking the event loop."""
-
-            return await asyncio.to_thread(
-                get_model_context_length,
-                model,
-                self.base_url,
-            )
-
-        async def chat(
-            self,
-            request: ChatRequest,
-        ) -> AsyncIterator[ChatChunk]:
-            """Generate a response from Ollama."""
-
-            if not request.model or not request.model.strip():
-                raise ValueError("Model name cannot be empty.")
-
-            if not request.messages:
-                raise ValueError("Messages cannot be empty.")
-
-            payload = {
-                "model": request.model,
-                "messages": request.messages,
-                "stream": request.stream,
-            }
-
-            if request.options:
-                payload["options"] = request.options
-
-            if request.think is not None:
-                payload["think"] = request.think
-
-            if request.keep_alive is not None:
-                payload["keep_alive"] = request.keep_alive
-
-            try:
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(
                         self.timeout,
