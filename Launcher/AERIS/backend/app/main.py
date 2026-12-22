@@ -56,6 +56,7 @@ app = FastAPI(
     title="AERIS API",
     description="Local AI workspace backend",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
