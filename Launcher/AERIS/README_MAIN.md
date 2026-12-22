@@ -1085,7 +1085,7 @@ That is the test of whether we have built a universal platform rather than a col
 - Chat requests accept `web_search: true`. The backend requires the workspace Web Search capability to be enabled, searches before generation, and appends returned snippets/URLs to the model-only copy of the current user turn as untrusted evidence. The original message remains unchanged in conversation storage.
 - Web Search is off by default. Enable it via the tools API before sending a chat request with `web_search: true`.
 
-The current ComfyUI milestone adds API readiness checks and safe lifecycle management, but does not yet submit image-generation workflows or coordinate Ollama/ComfyUI GPU ownership. The full Web Research page retrieval/citation pipeline and end-to-end image generation remain subsequent implementation work.
+The current ComfyUI backend milestone adds API readiness checks, safe lifecycle management, API-format workflow submission, persistent job records and a shared Ollama/ComfyUI GPU lock. The user-facing prompt-preparation/generation experience, model/workflow presets, real Windows GPU handoff verification and full Web Research page retrieval/citation pipeline remain subsequent implementation work.
 
 
 ## Workspace preferences and ComfyUI lifecycle foundation
@@ -1097,5 +1097,7 @@ The current ComfyUI milestone adds API readiness checks and safe lifecycle manag
 - Readiness is determined by successful ComfyUI `/system_stats` and `/queue` API responses; launching a process is not treated as proof that the API is ready.
 - AERIS detects an already-running ComfyUI instance and treats it as externally owned. Stop requests only target a process recorded as AERIS-launched; externally launched processes are never terminated by AERIS.
 - To let AERIS launch ComfyUI, set `COMFYUI_LAUNCH_SCRIPT` to the full path of the launch script and optionally set `COMFYUI_BASE_URL` (default `http://127.0.0.1:8188`). The existing instance can be detected without configuring a launch script.
-- The ComfyUI capability remains unavailable in the Tools activation list until image workflow submission and the shared Ollama/ComfyUI GPU resource handoff are implemented. The lifecycle API is an initial foundation, not a claim that image generation is ready.
+- ComfyUI API endpoints include `GET /api/tools/comfyui/status`, `POST /api/tools/comfyui/start`, `POST /api/tools/comfyui/stop`, `POST /api/tools/comfyui/generate`, `GET /api/tools/comfyui/jobs`, `GET /api/tools/comfyui/gpu-status`, and `GET /api/tools/comfyui/image`. Generation accepts a ComfyUI API-format workflow object and persists the latest 50 job records in SQLite settings.
+- All AERIS Ollama chat calls enter the shared GPU lock. ComfyUI workflow calls acquire exclusive ownership, request Ollama to unload active models with `keep_alive: 0`, and verify the Ollama process list is empty before submission. After the job, AERIS calls ComfyUI's model-release endpoint. If release cannot be confirmed, Ollama requests remain blocked until the release retry endpoint succeeds.
+- The ComfyUI capability remains unavailable in the Tools activation list until the user-facing prompt preparation, workflow selection, output gallery and Windows handoff tests are complete. The backend workflow API is an integration foundation, not a claim that the end-to-end image generation experience is ready.
 - These additions have focused backend tests, but the latest commit must still pass CI and the process lifecycle must be exercised on the target Windows machine before being considered verified.
