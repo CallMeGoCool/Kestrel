@@ -532,7 +532,7 @@ For consequential actions, present a review/confirmation step. Do not claim an a
 
 | Skill | Purpose | Dependencies |
 |---|---|---|
-| Web Research | Search, fetch, analyse and cite web sources | Existing search service |
+| Web Research | Search, fetch, analyse and cite web sources | AERIS search tool and page-fetch adapter |
 | ComfyUI Generation | Generate images/video through workflows | ComfyUI |
 | Coding Assistant | Help inspect, create, modify and test code | File/project tools; execution sandbox |
 | Knowledge Base / RAG | Ingest and retrieve information from documents | Extraction pipeline, index/vector store |
@@ -542,6 +542,17 @@ For consequential actions, present a review/confirmation step. Do not claim an a
 
 This is an intended initial catalogue, not a claim that these skills are already implemented.
 
+
+### 7.6 Local-first skills and MCP compatibility
+
+AERIS should support both native capabilities and MCP interoperability:
+- Native tools and locally stored skills are the primary path.
+- Skills should be readable, versioned local instruction bundles with optional supporting resources.
+- Multiple assistants may reuse shared skills without duplicating their contents.
+- MCP client/server compatibility is an optional integration layer for external tools and resources, not a requirement for core AERIS operation.
+- Installing or updating a skill/server is a user-initiated action. Newly discovered capabilities remain disabled until explicitly enabled.
+- Skill instructions cannot grant themselves permissions. Tool permissions, allowlists and confirmation rules are enforced independently by AERIS.
+- Core chat, local skills and native local tools must continue working without internet access. Remote MCP servers and web search are optional external capabilities.
 ---
 
 ## 8. Web research integration
