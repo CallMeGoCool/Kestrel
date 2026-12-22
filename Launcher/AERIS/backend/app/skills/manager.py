@@ -27,7 +27,7 @@ def _read_skill(directory: Path, root: Path) -> dict[str, Any] | None:
         if len(instructions) > 200_000: return None
         tags = manifest.get("tags", [])
         if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags): tags = []
-        return {"id": sid, "name": name.strip(), "version": version, "description": description.strip(), "tags": tags[:20], "instructions": instructions, "path": str(resolved)}
+        return {"id": sid, "name": name.strip(), "version": version, "description": description.strip(), "tags": tags[:20], "instructions": instructions}
     except (OSError, ValueError, TypeError): return None
 def discover_skills(*, root: Path | None = None, path=None) -> list[dict[str, Any]]:
     directory = (root or skills_root()).resolve()
