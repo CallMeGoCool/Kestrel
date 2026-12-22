@@ -1,0 +1,75 @@
+"""Tests for the AERIS-local web search service."""
+
+import unittest
+from unittest.mock import patch
+
+from app.services import web_search
+
+
+class WebSearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_general_search_falls_back_to_next_configured_provider(self):
+        def unavailable(query, limit):
+            raise web_search.SearchServiceError("not configured")
+
+        def successful(query, limit):
+            return [{
+                "title": "Example",
+                "url": "https://example.com",
+                "snippet": "A useful result.",
+            }]
+
+        with patch.dict(
+            web_search.PROVIDERS,
+            {"tavily": unavailable, "exa": successful},
+            clear=False,
+        ):
+            result = await web_search.search("test query")
+
+        self.assertEqual(result["provider"], "exa")
+        self.assertEqual(result["query"], "test query")
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["results"][0]["url"], "https://example.com")
+
+    async def test_academic_intent_tries_arxiv_first(self):
+        calls = []
+
+        def arxiv(query, limit):
+            calls.append("arxiv")
+            return [{
+                "title": "Paper",
+                "url": "https://arxiv.org/abs/1234.5678",
+                "snippet": "Abstract.",
+            }]
+
+        with patch.dict(
+            web_search.PROVIDERS,
+            {"tavily": lambda query, limit: []},
+            clear=False,
+        ):
+            with patch.object(web_search, "_arxiv", arxiv):
+                result = await web_search.search("signal processing", intent="academic")
+
+        self.assertEqual(calls, ["arxiv"])
+        self.assertEqual(result["provider"], "arxiv")
+
+    async def test_result_normalization_deduplicates_urls_and_rejects_non_http(self):
+        results = web_search._clean_results([
+            {"title": "First", "url": "https://example.com", "content": "A"},
+            {"title": "Duplicate", "url": "https://example.com", "content": "B"},
+            {"title": "Unsafe", "url": "javascript:alert(1)", "content": "C"},
+        ], 10)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["title"], "First")
+
+    async def test_empty_query_is_rejected(self):
+        with self.assertRaises(ValueError):
+            await web_search.search("   ")
+
+    async def test_unknown_explicit_provider_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Unknown search provider"):
+            await web_search.search("test", provider="unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()
