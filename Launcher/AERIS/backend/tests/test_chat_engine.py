@@ -219,11 +219,16 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             pass
 
         first_job = claim_next_maintenance_job(path=self.db_path)
-        first_maintenance_provider = FakeProvider(
-            chunks=[
-                ChatChunk(content="Initial conversation summary."),
-                ChatChunk(content='{"candidates": []}'),
-                ChatChunk(done=True),
+        first_maintenance_provider = ScriptedProvider(
+            responses=[
+                [
+                    ChatChunk(content="Initial conversation summary."),
+                    ChatChunk(done=True),
+                ],
+                [
+                    ChatChunk(content='{"candidates": []}'),
+                    ChatChunk(done=True),
+                ],
             ],
             context_length=4096,
         )
@@ -258,11 +263,16 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             pass
 
         second_job = claim_next_maintenance_job(path=self.db_path)
-        second_maintenance_provider = FakeProvider(
-            chunks=[
-                ChatChunk(content="Updated conversation summary."),
-                ChatChunk(content='{"candidates": []}'),
-                ChatChunk(done=True),
+        second_maintenance_provider = ScriptedProvider(
+            responses=[
+                [
+                    ChatChunk(content="Updated conversation summary."),
+                    ChatChunk(done=True),
+                ],
+                [
+                    ChatChunk(content='{"candidates": []}'),
+                    ChatChunk(done=True),
+                ],
             ],
             context_length=4096,
         )
