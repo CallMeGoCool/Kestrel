@@ -166,26 +166,6 @@ def enqueue_existing_conversations(
                 (conversation_id, summary_sequence),
             ).fetchone()["message_count"]
 
-            deep = conn.execute(
-                """
-                SELECT COALESCE(
-                    MAX(COALESCE(
-                        summaries.through_sequence,
-                        checkpoint.sequence_number,
-                        0
-                    )),
-                    0
-                ) AS through_sequence
-                FROM conversation_summaries AS summaries
-                LEFT JOIN messages AS checkpoint
-                  ON checkpoint.id = summaries.through_message_id
-                WHERE summaries.conversation_id = ?
-                  AND summaries.layer = 'deep'
-                """,
-                (conversation_id,),
-            ).fetchone()
-            deep_sequence = int(deep["through_sequence"] or 0)
-
             state = conn.execute(
                 """
                 SELECT last_memory_sequence
