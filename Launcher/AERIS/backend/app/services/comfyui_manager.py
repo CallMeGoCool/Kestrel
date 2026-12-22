@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import uuid
+import uuid
 import time
 from pathlib import Path
 from typing import Any
@@ -144,6 +146,85 @@ class ComfyUIManager:
                 pass
             self._save(status="not_running", owner=None, pid=None)
             return {"status": "stopped", "owner": "aeris", "pid": pid}
+
+    def list_jobs(self) -> list[dict[str, Any]]:
+        jobs = get_setting("aeris.comfyui.jobs", [])
+        return jobs if isinstance(jobs, list) else []
+
+    def _save_job(self, job: dict[str, Any]) -> None:
+        jobs = self.list_jobs()
+        jobs = [item for item in jobs if item.get("id") != job.get("id")]
+        jobs.insert(0, job)
+        set_setting("aeris.comfyui.jobs", jobs[:50])
+
+    async def run_workflow(
+        self, workflow: dict[str, Any], timeout: int = 600
+    ) -> dict[str, Any]:
+        """Submit a ComfyUI API-format workflow and persist its job state."""
+        current = await self.status()
+        if current["status"] not in {"ready", "busy"}:
+            await self.start()
+
+        job_id = str(uuid.uuid4())
+        job: dict[str, Any] = {
+            "id": job_id, "status": "submitting",
+            "created_at": time.time(), "updated_at": time.time(),
+            "prompt_id": None, "outputs": [], "error": None,
+        }
+        self._save_job(job)
+        prompt_id = None
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                submitted = await client.post(
+                    f"{self.base_url}/prompt", json={"prompt": workflow}
+                )
+                submitted.raise_for_status()
+                submission = submitted.json()
+                prompt_id = submission.get("prompt_id")
+                if not isinstance(prompt_id, str) or not prompt_id:
+                    raise RuntimeError(
+                        "ComfyUI did not return a prompt_id: "
+                        + str(submission.get("error") or submission.get("node_errors") or "unknown error")
+                    )
+                job.update(status="queued", prompt_id=prompt_id, updated_at=time.time())
+                self._save_job(job)
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    history_response = await client.get(f"{self.base_url}/history/{prompt_id}")
+                    history_response.raise_for_status()
+                    history = history_response.json()
+                    record = history.get(prompt_id) if isinstance(history, dict) else None
+                    if isinstance(record, dict) and "outputs" in record:
+                        outputs = []
+                        for node_id, node_output in record.get("outputs", {}).items():
+                            images = node_output.get("images", []) if isinstance(node_output, dict) else []
+                            for image in images:
+                                if isinstance(image, dict) and image.get("filename"):
+                                    outputs.append({
+                                        "node_id": str(node_id),
+                                        "filename": image.get("filename"),
+                                        "subfolder": image.get("subfolder", ""),
+                                        "type": image.get("type", "output"),
+                                    })
+                        job.update(status="completed", outputs=outputs, updated_at=time.time())
+                        self._save_job(job)
+                        return job
+                    queue_response = await client.get(f"{self.base_url}/queue")
+                    queue_response.raise_for_status()
+                    queue = queue_response.json()
+                    running = queue.get("queue_running", []) if isinstance(queue, dict) else []
+                    is_running = any(
+                        isinstance(item, (list, tuple)) and len(item) > 1 and item[1] == prompt_id
+                        for item in running
+                    )
+                    job.update(status="running" if is_running else "queued", updated_at=time.time())
+                    self._save_job(job)
+                    await asyncio.sleep(1)
+            raise TimeoutError(f"ComfyUI job {prompt_id} did not finish within {timeout} seconds.")
+        except Exception as exc:
+            job.update(status="failed", error=str(exc), updated_at=time.time())
+            self._save_job(job)
+            raise
 
     async def release_models(self) -> None:
         """Ask ComfyUI to release loaded models/VRAM after its queue drains."""
