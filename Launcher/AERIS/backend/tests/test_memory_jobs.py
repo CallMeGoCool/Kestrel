@@ -102,6 +102,36 @@ class MemoryJobTests(unittest.TestCase):
             get_maintenance_state(self.first["id"], path=self.db)["last_error"]
         )
 
+    def test_messages_added_during_running_job_schedule_follow_up(self):
+        job = enqueue_conversation_maintenance(
+            self.first["id"], "model", path=self.db
+        )
+        claimed = claim_next_maintenance_job(path=self.db)
+        self.assertEqual(claimed["id"], job["id"])
+
+        # Make the start boundary deterministic for this race-condition test.
+        with connect(self.db) as conn:
+            conn.execute(
+                """
+                UPDATE maintenance_jobs
+                SET started_at = '2000-01-01T00:00:00.000Z'
+                WHERE id = ?
+                """,
+                (job["id"],),
+            )
+
+        add_message(self.first["id"], "user", "A new request.", path=self.db)
+        add_message(self.first["id"], "assistant", "A new response.", path=self.db)
+
+        self.assertTrue(complete_maintenance_job(job["id"], path=self.db))
+        pending = list_maintenance_jobs(
+            conversation_id=self.first["id"],
+            status="pending",
+            path=self.db,
+        )
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["id"], job["id"])
+
     def test_failure_returns_job_to_pending_for_retry(self):
         enqueue_conversation_maintenance(
             self.first["id"], "model", path=self.db
