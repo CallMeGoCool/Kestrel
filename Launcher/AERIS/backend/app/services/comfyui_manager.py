@@ -1,0 +1,138 @@
+"""Safe lifecycle and readiness management for a local ComfyUI instance.
+
+AERIS never terminates a ComfyUI process it did not launch itself.
+The manager deliberately separates process launch from API readiness.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.database import get_setting, set_setting
+
+STATE_KEY = "aeris.comfyui.lifecycle"
+DEFAULT_URL = "http://127.0.0.1:8188"
+
+class ComfyUIManager:
+    def __init__(self, base_url: str | None = None, launch_script: str | None = None):
+        self.base_url = (base_url or os.getenv("COMFYUI_BASE_URL", DEFAULT_URL)).rstrip("/")
+        configured = launch_script or os.getenv("COMFYUI_LAUNCH_SCRIPT", "")
+        self.launch_script = Path(configured).expanduser() if configured else None
+        self._lock = asyncio.Lock()
+
+    def _state(self) -> dict[str, Any]:
+        value = get_setting(STATE_KEY, {})
+        return value if isinstance(value, dict) else {}
+
+    def _save(self, **changes: Any) -> dict[str, Any]:
+        state = {**self._state(), **changes}
+        set_setting(STATE_KEY, state)
+        return state
+
+    async def _probe(self) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=2.5) as client:
+                stats, queue = await asyncio.gather(
+                    client.get(f"{self.base_url}/system_stats"),
+                    client.get(f"{self.base_url}/queue"),
+                )
+            if stats.status_code != 200 or queue.status_code != 200:
+                return {"ready": False, "error": f"ComfyUI returned HTTP {stats.status_code}/{queue.status_code}."}
+            stats_data, queue_data = stats.json(), queue.json()
+            running = queue_data.get("queue_running", [])
+            pending = queue_data.get("queue_pending", [])
+            return {
+                "ready": True,
+                "queue_running": len(running) if isinstance(running, list) else 0,
+                "queue_pending": len(pending) if isinstance(pending, list) else 0,
+                "system": stats_data,
+            }
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"ready": False, "error": str(exc)}
+
+    async def status(self) -> dict[str, Any]:
+        probe = await self._probe()
+        state = self._state()
+        if probe["ready"]:
+            owner = state.get("owner") if state.get("owner") == "aeris" else "external"
+            status = "busy" if probe.get("queue_running", 0) else "ready"
+            self._save(owner=owner, status=status, last_seen=time.time())
+            return {"status": status, "owner": owner, "base_url": self.base_url,
+                    "pid": state.get("pid") if owner == "aeris" else None, **probe}
+        return {"status": "not_running", "owner": state.get("owner"),
+                "base_url": self.base_url, "pid": state.get("pid"), **probe}
+
+    async def start(self, readiness_timeout: float = 45.0) -> dict[str, Any]:
+        async with self._lock:
+            current = await self.status()
+            if current["status"] in {"ready", "busy"}:
+                return current
+            if self.launch_script is None:
+                raise RuntimeError("Set COMFYUI_LAUNCH_SCRIPT to the ComfyUI launch script before starting it from AERIS.")
+            script = self.launch_script.resolve()
+            if not script.is_file():
+                raise FileNotFoundError(f"ComfyUI launch script not found: {script}")
+            self._save(status="starting", owner="aeris", launch_started_at=time.time(), error=None)
+            try:
+                if os.name == "nt":
+                    process = await asyncio.to_thread(
+                        subprocess.Popen, ["cmd.exe", "/c", str(script)],
+                        cwd=str(script.parent), stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS,
+                    )
+                else:
+                    process = await asyncio.to_thread(
+                        subprocess.Popen, [str(script)], cwd=str(script.parent),
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, start_new_session=True,
+                    )
+                self._save(pid=process.pid, owner="aeris", status="starting")
+            except Exception as exc:
+                self._save(status="error", error=str(exc))
+                raise
+            deadline = time.monotonic() + readiness_timeout
+            while time.monotonic() < deadline:
+                probe = await self._probe()
+                if probe["ready"]:
+                    self._save(status="ready", owner="aeris", pid=process.pid, error=None)
+                    return {"status": "ready", "owner": "aeris", "base_url": self.base_url,
+                            "pid": process.pid, **probe}
+                await asyncio.sleep(1)
+            self._save(status="error", error="ComfyUI process launched, but its API did not become ready before the timeout.")
+            raise TimeoutError("ComfyUI process launched, but its API did not become ready before the timeout.")
+
+    async def stop(self) -> dict[str, Any]:
+        async with self._lock:
+            state = self._state()
+            if state.get("owner") != "aeris" or not isinstance(state.get("pid"), int):
+                return {"status": "not_stopped", "reason": "AERIS does not own this ComfyUI process."}
+            pid = state["pid"]
+            try:
+                if os.name == "nt":
+                    result = await asyncio.to_thread(
+                        subprocess.run, ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    if result.returncode not in (0, 128):
+                        raise RuntimeError(result.stderr.strip() or "Could not stop AERIS-owned ComfyUI process.")
+                else:
+                    os.kill(pid, 15)
+            except ProcessLookupError:
+                pass
+            self._save(status="not_running", owner=None, pid=None)
+            return {"status": "stopped", "owner": "aeris", "pid": pid}
+
+    async def release_models(self) -> None:
+        """Ask ComfyUI to release loaded models/VRAM after its queue drains."""
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(f"{self.base_url}/free", json={"unload_models": True, "free_memory": True})
+            response.raise_for_status()
+
+manager = ComfyUIManager()
