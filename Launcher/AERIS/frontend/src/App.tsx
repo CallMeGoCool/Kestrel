@@ -7,7 +7,9 @@ type Profile = { id: string; name: string; description: string; system_prompt: s
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown> }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
-type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }\ntype SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
+type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
+type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
+type WorkspacePreferences = { model: string | null; assistant_profile_id: string | null; thinking: boolean; context_by_model: Record<string, number> }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + '/api' + path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
@@ -31,6 +33,7 @@ function App() {
   const [profile, setProfile] = useState('')
   const [contextLimit, setContextLimit] = useState(4096)
   const [thinking, setThinking] = useState(false)
+  const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
   const [draft, setDraft] = useState('')
   const [search, setSearch] = useState('')
   const [connection, setConnection] = useState('checking')
@@ -38,7 +41,8 @@ function App() {
   const [error, setError] = useState('')
   const [usage, setUsage] = useState<Usage | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
-  const [toolItems, setToolItems] = useState<ToolItem[]>([])\n  const [skillItems, setSkillItems] = useState<SkillItem[]>([])
+  const [toolItems, setToolItems] = useState<ToolItem[]>([])
+  const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
   const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
@@ -94,22 +98,33 @@ function App() {
           api<{ models: Model[] }>('/models'),
           api<Profile[]>('/profiles'),
           api<Conversation[]>('/conversations?limit=100'),
-          api<ToolItem[]>('/tools'),\n          api<SkillItem[]>('/skills'),
+          api<ToolItem[]>('/tools'),
+          api<SkillItem[]>('/skills'),
+          api<WorkspacePreferences>('/preferences'),
         ])
         if (!alive) return
         setConnection(results[0] ? 'online' : 'offline')
         setModels(results[1].models ?? [])
         setProfiles(results[2])
         setConversations(results[3])
-        setToolItems(results[4])\n        setSkillItems(results[5])
-        const firstModel = results[1].models?.[0]?.name ?? ''
+        setToolItems(results[4])
+        setSkillItems(results[5])
+        setWorkspacePreferences(results[6])
+        setThinking(results[6].thinking ?? false)
+        const availableModels = results[1].models ?? []
+        const firstModel = availableModels.some((item) => item.name === results[6].model)
+          ? (results[6].model ?? '') : (availableModels[0]?.name ?? '')
+        const preferredProfile = results[2].some((item) => item.id === results[6].assistant_profile_id)
+          ? (results[6].assistant_profile_id ?? '') : (results[2].find((item) => item.is_default)?.id ?? '')
         setModel(firstModel)
-        setProfile(results[2].find((item) => item.is_default)?.id ?? '')
+        setProfile(preferredProfile)
+        setContextLimit(results[6].context_by_model?.[firstModel] ?? 4096)
         if (results[3].length) {
           const first = results[3][0]
           setActive(first)
           setModel(first.model ?? firstModel)
           setProfile(first.assistant_profile_id ?? '')
+          setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
           await loadMessages(first.id)
           await refreshInspector(first.id)
         }
@@ -123,6 +138,15 @@ function App() {
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, busy])
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
 
+  async function saveWorkspacePreferences(patch: Partial<WorkspacePreferences>) {
+    try {
+      const updated = await api<WorkspacePreferences>('/preferences', { method: 'PATCH', body: JSON.stringify(patch) })
+      setWorkspacePreferences(updated)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not save workspace preferences.')
+    }
+  }
+
   async function toggleTool(toolId: string, enabled: boolean) {
     setToolBusy(true)
     try {
@@ -132,7 +156,16 @@ function App() {
     finally { setToolBusy(false) }
   }
 
-  async function toggleSkill(skillId: string, enabled: boolean) {\n    setToolBusy(true)\n    try {\n      const updated = await api<SkillItem>('/skills/' + skillId + '/activation', { method: 'PUT', body: JSON.stringify({ enabled }) })\n      setSkillItems((items) => items.map((item) => item.id === skillId ? updated : item))\n    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update skill.') }\n    finally { setToolBusy(false) }\n  }\n\n  async function newChat() {
+  async function toggleSkill(skillId: string, enabled: boolean) {
+    setToolBusy(true)
+    try {
+      const updated = await api<SkillItem>('/skills/' + skillId + '/activation', { method: 'PUT', body: JSON.stringify({ enabled }) })
+      setSkillItems((items) => items.map((item) => item.id === skillId ? updated : item))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update skill.') }
+    finally { setToolBusy(false) }
+  }
+
+  async function newChat() {
     abortRef.current?.abort()
     setActive(null); setMessages([]); setUsage(null); setDraft(''); setError(''); setBusy(false)
     setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
@@ -141,11 +174,21 @@ function App() {
   async function openChat(item: Conversation) {
     if (busy) return
     setError(''); setActive(item); setModel(item.model ?? models[0]?.name ?? ''); setProfile(item.assistant_profile_id ?? ''); setUsage(null)
+    const selectedModel = item.model ?? models[0]?.name ?? ''
+    setContextLimit(workspacePreferences.context_by_model[selectedModel] ?? 4096)
+    void saveWorkspacePreferences({ model: selectedModel, assistant_profile_id: item.assistant_profile_id })
     try { await loadMessages(item.id); await refreshInspector(item.id) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load conversation.') }
   }
   async function changeSetting(kind: 'model' | 'assistant', value: string) {
-    if (kind === 'model') setModel(value); else setProfile(value)
+    if (kind === 'model') {
+      setModel(value)
+      setContextLimit(workspacePreferences.context_by_model[value] ?? 4096)
+      void saveWorkspacePreferences({ model: value })
+    } else {
+      setProfile(value)
+      void saveWorkspacePreferences({ assistant_profile_id: value || null })
+    }
     if (!active) return
     try {
       const payload = kind === 'model' ? { model: value } : { assistant_profile_id: value || null }
@@ -224,7 +267,9 @@ function App() {
         const result = await reader.read()
         if (result.done) break
         buffer += decoder.decode(result.value, { stream: true })
-        const blocks = buffer.split('\n\n')
+        const blocks = buffer.split('
+
+')
         buffer = blocks.pop() ?? ''
         for (const block of blocks) processBlock(block)
       }
@@ -265,7 +310,7 @@ function App() {
           <div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}><option value="">Universal Chat</option>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => setContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div>
-          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => setThinking((value) => !value)} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
+          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
           <div className="config-spacer" /><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
         </section>
         {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
