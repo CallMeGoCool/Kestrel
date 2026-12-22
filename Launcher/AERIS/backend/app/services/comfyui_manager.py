@@ -45,6 +45,8 @@ class ComfyUIManager:
             if stats.status_code != 200 or queue.status_code != 200:
                 return {"ready": False, "error": f"ComfyUI returned HTTP {stats.status_code}/{queue.status_code}."}
             stats_data, queue_data = stats.json(), queue.json()
+            if not isinstance(stats_data, dict) or not isinstance(queue_data, dict):
+                return {"ready": False, "error": "ComfyUI returned an unexpected status payload."}
             running = queue_data.get("queue_running", [])
             pending = queue_data.get("queue_pending", [])
             return {
@@ -56,11 +58,25 @@ class ComfyUIManager:
         except (httpx.HTTPError, ValueError) as exc:
             return {"ready": False, "error": str(exc)}
 
+    @staticmethod
+    def _pid_is_alive(pid: Any) -> bool:
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
     async def status(self) -> dict[str, Any]:
         probe = await self._probe()
         state = self._state()
         if probe["ready"]:
-            owner = state.get("owner") if state.get("owner") == "aeris" else "external"
+            # A persisted owner flag alone is not enough: the launched process
+            # may have exited while a user-started instance took its place.
+            owner = "aeris" if state.get("owner") == "aeris" and self._pid_is_alive(state.get("pid")) else "external"
             status = "busy" if probe.get("queue_running", 0) else "ready"
             self._save(owner=owner, status=status, last_seen=time.time())
             return {"status": status, "owner": owner, "base_url": self.base_url,
