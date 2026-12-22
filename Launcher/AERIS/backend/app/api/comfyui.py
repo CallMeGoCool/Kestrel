@@ -40,6 +40,9 @@ async def stop_comfyui():
 @router.post("/generate")
 async def generate_with_comfyui(payload: WorkflowRequest):
     try:
+        current = await manager.status()
+        if current["status"] not in {"ready", "busy"}:
+            await manager.start()
         async with gpu_resources.comfyui_slot(manager.release_models):
             return await manager.run_workflow(payload.workflow, timeout=payload.timeout)
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
