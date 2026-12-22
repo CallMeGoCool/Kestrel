@@ -322,6 +322,8 @@ The database foundation anticipates two broad categories:
 Memory must be handled conservatively:
 - Store useful, relevant information rather than every trivial detail.
 - Track sources for memory items.
+- Extract memories through the latest successfully persisted summary checkpoint, including lightweight summaries; do not wait for a deep consolidation cycle.
+- Preserve follow-up maintenance work when new messages arrive while a maintenance job is running.
 - Distinguish user-provided facts from model inferences.
 - Allow review and correction.
 - Do not allow deleting one conversation to accidentally delete independent persistent memories.
@@ -544,17 +546,16 @@ This is an intended initial catalogue, not a claim that these skills are already
 
 ## 8. Web research integration
 
-An existing local search service is available and should be integrated rather than unnecessarily recreated.
+AERIS has its own isolated local search service. The existing ResearchAssistant service remains untouched and is not a runtime dependency.
 
-Known endpoint:
-- `http://127.0.0.1:8000/search`
+AERIS endpoint:
+- `http://127.0.0.1:8001/api/search`
 
-Existing source:
-- `C:\AI_Studio\Projects\ResearchAssistant\search_service.py`
+Provider credentials are stored locally in `Launcher/AERIS/backend/.env` (see `.env.example`). Supported providers are optional; unconfigured providers are skipped.
 
 The Web Research skill should eventually:
 1. Interpret the research question.
-2. Search using the existing service.
+2. Search using the AERIS search adapter.
 3. Select relevant results.
 4. Fetch pages when supported.
 5. Extract useful content.
@@ -563,9 +564,7 @@ The Web Research skill should eventually:
 8. Attach citations/source links to claims.
 9. Report retrieval failures or missing evidence honestly.
 
-The search service is a separate local service. AERIS should call it through a well-defined adapter rather than duplicating its implementation.
-
----
+The search adapter is a discrete AERIS tool; research planning and synthesis belong to the Web Research skill.
 
 ## 9. ComfyUI integration and media generation
 
@@ -580,7 +579,7 @@ Installation:
 Start script:
 - `D:\AI Tools\ComfyUI_windows_portable\run_nvidia_gpu.bat`
 
-ComfyUI should run on demand rather than being assumed to be permanently active.
+AERIS can connect to an already-running ComfyUI instance or launch and manage its own instance. When the ComfyUI tool is enabled, its server may remain running in the background; generation checkpoints/LoRAs should be unloaded when idle where the workflow supports it. Disabling the tool may stop only an AERIS-owned process, never a process launched independently by the user.
 
 ### 9.1 Intended workflow
 
@@ -624,7 +623,7 @@ These are the current development constraints, not permanent application require
 
 ### 10.2 Resource coordination
 
-Ollama and ComfyUI may compete for GPU memory. AERIS should eventually provide a central resource coordinator that:
+The development GPU is an RTX 3050 Laptop GPU with 6 GB VRAM. Use exclusive GPU ownership between Ollama inference and ComfyUI generation initially; do not attempt concurrent GPU-heavy workloads. AERIS should provide a central resource coordinator that:
 - Tracks active GPU workloads.
 - Knows which services/models are active where possible.
 - Serialises conflicting GPU-heavy operations.
@@ -640,12 +639,12 @@ Ollama and ComfyUI may compete for GPU memory. AERIS should eventually provide a
 Example:
 - A chat generation is using Ollama.
 - The user requests image generation through ComfyUI.
-- AERIS checks resource availability.
-- If necessary, it pauses/finishes or unloads the Ollama model using a supported mechanism.
-- It verifies resource release.
-- It starts or activates ComfyUI and runs the generation.
-- It retrieves the result.
-- It returns to the previous service state when appropriate.
+- AERIS finishes all LLM prompt preparation and tool planning.
+- AERIS unloads the Ollama model through its supported API (`keep_alive: 0`) and verifies that GPU memory has been released.
+- AERIS connects to an existing ComfyUI instance or launches its managed instance if the tool is enabled.
+- ComfyUI loads the required generation models, runs the workflow and returns the output.
+- AERIS unloads ComfyUI generation models where supported and verifies resource release.
+- Ollama becomes available again for subsequent chat/inference.
 
 Exact policy must be tested against actual Ollama/ComfyUI behaviour. Never blindly kill processes or claim VRAM is free without checking.
 
@@ -671,7 +670,7 @@ Planned launcher responsibilities:
 - Start required services.
 - Detect services that are already running.
 - Avoid duplicate processes.
-- Start ComfyUI only when needed.
+- Start ComfyUI when the tool is enabled and no compatible instance is already running; it may remain running in the background while enabled.
 - Start/stop AERIS backend and frontend.
 - Provide health/status checks.
 - Stop only processes it owns or can safely identify.
@@ -704,7 +703,7 @@ Existing launcher scripts should be reviewed and corrected before being treated 
 - Ollama local HTTP API.
 
 **Search**
-- Existing local search service.
+- AERIS-owned local FastAPI search service with optional external provider adapters; provider credentials remain in AERIS-local environment files.
 
 **Image/video generation**
 - ComfyUI API.
@@ -1000,12 +999,12 @@ These are important collaboration rules for future development.
 | Conversation deletion | Immediate permanent deletion after explicit confirmation |
 | Independent persistent memory | Must survive deletion of an individual conversation |
 | Attachments | Multimodal, processed by file type |
-| Skills | Discoverable, user-controlled activation |
+| Skills | Native local skills plus MCP compatibility; local-first |
 | Newly discovered skills | Disabled until user enables them |
-| Web research | Integrate existing local search service |
+| Web research | AERIS-owned isolated search service; existing ResearchAssistant service untouched |
 | Media generation | ComfyUI integration |
-| GPU coordination | Central resource manager planned |
-| ComfyUI lifecycle | On demand |
+| GPU coordination | Exclusive Ollama/ComfyUI ownership on 6 GB VRAM |
+| ComfyUI lifecycle | Connect to existing or launch/manage; keep server running while tool enabled |
 | Desktop packaging | Possible later; not first milestone |
 
 ### Decisions still open
