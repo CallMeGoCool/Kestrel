@@ -62,6 +62,50 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["title"], "First")
 
+    async def test_firecrawl_nested_web_results_are_normalized(self):
+        with patch.dict("os.environ", {"FIRECRAWL_API_KEY": "test-key"}):
+            with patch.object(
+                web_search,
+                "_request_json",
+                return_value={
+                    "data": {
+                        "web": [{
+                            "title": "Firecrawl result",
+                            "url": "https://example.com/firecrawl",
+                            "description": "Search snippet.",
+                        }]
+                    }
+                },
+            ):
+                results = web_search._firecrawl("test", 5)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["title"], "Firecrawl result")
+        self.assertEqual(results[0]["snippet"], "Search snippet.")
+
+    async def test_langsearch_webpages_value_is_normalized(self):
+        with patch.dict("os.environ", {"LANGSEARCH_API_KEY": "test-key"}):
+            with patch.object(
+                web_search,
+                "_request_json",
+                return_value={
+                    "data": {
+                        "webPages": {
+                            "value": [{
+                                "name": "LangSearch result",
+                                "url": "https://example.com/langsearch",
+                                "snippet": "Search summary.",
+                            }]
+                        }
+                    }
+                },
+            ):
+                results = web_search._langsearch("test", 5)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["title"], "LangSearch result")
+        self.assertEqual(results[0]["snippet"], "Search summary.")
+
     async def test_empty_query_is_rejected(self):
         with self.assertRaises(ValueError):
             await web_search.search("   ")
