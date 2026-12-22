@@ -35,6 +35,10 @@ async def start_comfyui():
 
 @router.post("/stop")
 async def stop_comfyui():
+    gpu = gpu_resources.status()
+    current = await manager.status()
+    if gpu["owner"] == "comfyui" or current.get("queue_running", 0):
+        raise HTTPException(status_code=409, detail="ComfyUI is processing a job and cannot be stopped yet.")
     return await manager.stop()
 
 @router.post("/generate")
