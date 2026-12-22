@@ -40,5 +40,24 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
         release.assert_awaited_once()
         self.assertEqual(result["owner"], "idle")
 
+    async def test_startup_releases_idle_comfyui_models_before_allowing_ollama(self):
+        manager = GPUResourceManager()
+        release = AsyncMock()
+        status = AsyncMock(return_value={"status": "ready", "queue_running": 0, "queue_pending": 0})
+        result = await manager.recover_startup(status, release)
+        release.assert_awaited_once()
+        self.assertEqual(result["owner"], "idle")
+
+    async def test_startup_blocks_ollama_when_comfyui_queue_is_active(self):
+        manager = GPUResourceManager()
+        release = AsyncMock()
+        status = AsyncMock(return_value={"status": "busy", "queue_running": 1, "queue_pending": 0})
+        result = await manager.recover_startup(status, release)
+        release.assert_not_awaited()
+        self.assertEqual(result["owner"], "comfyui_release_error")
+        with self.assertRaises(GPUResourceError):
+            async with manager.ollama_slot():
+                pass
+
 if __name__ == "__main__":
     unittest.main()
