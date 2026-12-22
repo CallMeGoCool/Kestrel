@@ -214,6 +214,29 @@ class MemoryJobTests(unittest.TestCase):
         self.assertEqual(len(queued), 1)
         self.assertEqual(queued[0]["conversation_id"], self.first["id"])
 
+    def test_startup_sweep_queues_unextracted_lightweight_summary(self):
+        messages = [
+            add_message(
+                self.first["id"],
+                "user" if index % 2 == 0 else "assistant",
+                f"Lightweight history {index}.",
+                path=self.db,
+            )
+            for index in range(4)
+        ]
+        create_summary(
+            self.first["id"],
+            "Lightweight summary.",
+            messages[-1]["id"],
+            layer="lightweight",
+            path=self.db,
+        )
+
+        queued = enqueue_existing_conversations(path=self.db)
+
+        self.assertEqual(len(queued), 1)
+        self.assertEqual(queued[0]["conversation_id"], self.first["id"])
+
     def test_startup_sweep_does_not_requeue_completed_conversations(self):
         messages = [
             add_message(
