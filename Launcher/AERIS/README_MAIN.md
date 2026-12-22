@@ -1085,4 +1085,17 @@ That is the test of whether we have built a universal platform rather than a col
 - Chat requests accept `web_search: true`. The backend requires the workspace Web Search capability to be enabled, searches before generation, and appends returned snippets/URLs to the model-only copy of the current user turn as untrusted evidence. The original message remains unchanged in conversation storage.
 - Web Search is off by default. Enable it via the tools API before sending a chat request with `web_search: true`.
 
-These endpoints establish the backend contracts. The full Web Research page retrieval/citation pipeline, and ComfyUI lifecycle/GPU manager remain subsequent implementation work.
+The current ComfyUI milestone adds API readiness checks and safe lifecycle management, but does not yet submit image-generation workflows or coordinate Ollama/ComfyUI GPU ownership. The full Web Research page retrieval/citation pipeline and end-to-end image generation remain subsequent implementation work.
+
+
+## Workspace preferences and ComfyUI lifecycle foundation
+
+- Workspace defaults are stored in SQLite (not browser-only storage) through `GET /api/preferences` and `PATCH /api/preferences`. The initial preference set remembers the last model, assistant profile, Thinking Mode state, and context-window size per model.
+- Conversation-specific model and assistant selections remain stored on their conversation. Opening a conversation restores those values without overwriting its history.
+- The frontend restores the saved workspace defaults on startup and persists model, assistant, Thinking Mode and per-model context-window changes.
+- ComfyUI lifecycle endpoints are available at `GET /api/tools/comfyui/status`, `POST /api/tools/comfyui/start`, and `POST /api/tools/comfyui/stop`.
+- Readiness is determined by successful ComfyUI `/system_stats` and `/queue` API responses; launching a process is not treated as proof that the API is ready.
+- AERIS detects an already-running ComfyUI instance and treats it as externally owned. Stop requests only target a process recorded as AERIS-launched; externally launched processes are never terminated by AERIS.
+- To let AERIS launch ComfyUI, set `COMFYUI_LAUNCH_SCRIPT` to the full path of the launch script and optionally set `COMFYUI_BASE_URL` (default `http://127.0.0.1:8188`). The existing instance can be detected without configuring a launch script.
+- The ComfyUI capability remains unavailable in the Tools activation list until image workflow submission and the shared Ollama/ComfyUI GPU resource handoff are implemented. The lifecycle API is an initial foundation, not a claim that image generation is ready.
+- These additions have focused backend tests, but the latest commit must still pass CI and the process lifecycle must be exercised on the target Windows machine before being considered verified.
