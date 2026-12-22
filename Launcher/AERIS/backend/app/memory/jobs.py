@@ -181,7 +181,7 @@ def enqueue_existing_conversations(
             )
 
             summary_due = pending_messages >= min_unprocessed_messages
-            extraction_due = deep_sequence > memory_sequence
+            extraction_due = summary_sequence > memory_sequence
             if not summary_due and not extraction_due:
                 continue
 
