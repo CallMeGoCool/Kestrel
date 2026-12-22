@@ -59,6 +59,8 @@ async def retry_gpu_release():
         if current.get("queue_running", 0) or current.get("queue_pending", 0):
             raise HTTPException(status_code=409, detail="ComfyUI still has queued or running jobs. Wait for its queue to drain before releasing GPU memory.")
         return await gpu_resources.retry_comfyui_release(manager.release_models)
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"ComfyUI GPU release is still unconfirmed: {exc}") from exc
 
