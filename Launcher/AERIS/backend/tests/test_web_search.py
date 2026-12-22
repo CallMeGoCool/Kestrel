@@ -109,15 +109,11 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
     async def test_search_api_is_registered(self):
         from app.main import app
 
-        routes = [
-            route
-            for route in app.routes
-            if getattr(route, "path", None) == "/api/search"
-        ]
-        self.assertTrue(routes)
-        methods = set().union(*(route.methods or set() for route in routes))
-        self.assertIn("GET", methods)
-        self.assertIn("POST", methods)
+        # FastAPI may defer included-router expansion until OpenAPI is built.
+        paths = app.openapi()["paths"]
+        self.assertIn("/api/search", paths)
+        self.assertIn("get", paths["/api/search"])
+        self.assertIn("post", paths["/api/search"])
 
     async def test_empty_query_is_rejected(self):
         with self.assertRaises(ValueError):
