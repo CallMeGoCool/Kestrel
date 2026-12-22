@@ -1,0 +1,112 @@
+"""Exclusive GPU handoff between Ollama and ComfyUI.
+
+All AERIS-managed Ollama requests enter the Ollama slot. Image workflows
+enter the ComfyUI slot, unload Ollama models, and must release ComfyUI
+models before Ollama is allowed to resume.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Awaitable, Callable
+
+import httpx
+
+class GPUResourceError(RuntimeError):
+    pass
+
+class GPUResourceManager:
+    def __init__(self):
+        self.ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+        self._lock = asyncio.Lock()
+        self._owner = "idle"
+        self._last_error: str | None = None
+
+    def status(self) -> dict[str, Any]:
+        return {"owner": self._owner, "last_error": self._last_error,
+                "exclusive": self._owner in {"ollama", "comfyui", "comfyui_release_error"}}
+
+    async def _unload_ollama(self, timeout: float = 30.0) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.get(f"{self.ollama_url}/api/ps")
+                response.raise_for_status()
+                running = response.json().get("models", [])
+                for item in running:
+                    name = item.get("name") or item.get("model")
+                    if not name:
+                        continue
+                    unload = await client.post(
+                        f"{self.ollama_url}/api/generate",
+                        json={"model": name, "prompt": "", "stream": False, "keep_alive": 0},
+                    )
+                    unload.raise_for_status()
+                deadline = asyncio.get_running_loop().time() + timeout
+                while True:
+                    check = await client.get(f"{self.ollama_url}/api/ps")
+                    check.raise_for_status()
+                    remaining = check.json().get("models", [])
+                    if not remaining:
+                        return
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise GPUResourceError("Ollama models did not unload before the GPU handoff timeout.")
+                    await asyncio.sleep(0.5)
+        except GPUResourceError:
+            raise
+        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            if os.getenv("AERIS_ALLOW_UNREACHABLE_OLLAMA_FOR_GPU_HANDOFF", "").lower() == "true":
+                return
+            raise GPUResourceError(
+                "AERIS could not verify that Ollama released its GPU models; ComfyUI generation was blocked for safety."
+            ) from exc
+
+    @asynccontextmanager
+    async def ollama_slot(self) -> AsyncIterator[None]:
+        async with self._lock:
+            if self._owner == "comfyui_release_error":
+                raise GPUResourceError(
+                    "ComfyUI model release could not be confirmed. Retry the ComfyUI release before using Ollama."
+                )
+            self._owner = "ollama"
+            self._last_error = None
+            try:
+                yield
+            finally:
+                self._owner = "idle"
+
+    @asynccontextmanager
+    async def comfyui_slot(
+        self, release_models: Callable[[], Awaitable[None]]
+    ) -> AsyncIterator[None]:
+        async with self._lock:
+            self._owner = "comfyui"
+            self._last_error = None
+            try:
+                await self._unload_ollama()
+                yield
+            finally:
+                try:
+                    await release_models()
+                except Exception as exc:
+                    self._owner = "comfyui_release_error"
+                    self._last_error = str(exc)
+                    raise GPUResourceError(
+                        "ComfyUI finished, but its model/VRAM release could not be confirmed. Ollama remains blocked."
+                    ) from exc
+                else:
+                    self._owner = "idle"
+                    self._last_error = None
+
+    async def retry_comfyui_release(
+        self, release_models: Callable[[], Awaitable[None]]
+    ) -> dict[str, Any]:
+        async with self._lock:
+            if self._owner != "comfyui_release_error":
+                return self.status()
+            await release_models()
+            self._owner = "idle"
+            self._last_error = None
+            return self.status()
+
+gpu_resources = GPUResourceManager()
