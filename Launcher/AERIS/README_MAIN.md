@@ -1073,3 +1073,16 @@ The platform must remain useful even if:
 That is the test of whether we have built a universal platform rather than a collection of hardcoded demos.
 
 **Build AERIS as the ecosystem. Let every model, assistant, tool and skill plug into it.**
+
+
+## Skills, assistants and capability registry (initial implementation)
+
+- Local skills live in `Launcher/AERIS/skills/` as a `skill.json` manifest plus `SKILL.md` instructions. Discovery validates IDs and paths, rejects symlink/path escapes, and never executes skill contents.
+- Newly discovered skills are disabled by default. Activation is persisted in SQLite settings and exposed through `GET /api/skills` and `PUT /api/skills/{id}/activation`.
+- Starter instruction bundles: Web Research and Image Generation. These provide guidance only; they do not grant network, filesystem, process, or GPU permissions.
+- Starter assistant profiles (Code Master, Research Assistant, Writer, System Assistant) are seeded idempotently on startup. Existing user profiles are preserved.
+- `GET /api/tools` and `PUT /api/tools/{id}/activation` expose persisted capability activation. Web Search is a quick-toggle capability; ComfyUI is registered but intentionally unavailable until its managed integration is implemented.
+- Chat requests accept `web_search: true`. The backend requires the workspace Web Search capability to be enabled, searches before generation, and appends returned snippets/URLs to the model-only copy of the current user turn as untrusted evidence. The original message remains unchanged in conversation storage.
+- Web Search is off by default. Enable it via the tools API before sending a chat request with `web_search: true`.
+
+These endpoints establish the backend contracts. The full Web Research page retrieval/citation pipeline, and ComfyUI lifecycle/GPU manager remain subsequent implementation work.
