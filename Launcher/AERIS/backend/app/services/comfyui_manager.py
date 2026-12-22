@@ -91,6 +91,17 @@ class ComfyUIManager:
             current = await self.status()
             if current["status"] in {"ready", "busy"}:
                 return current
+            previous = self._state()
+            if previous.get("owner") == "aeris" and self._pid_is_alive(previous.get("pid")):
+                deadline = time.monotonic() + readiness_timeout
+                while time.monotonic() < deadline:
+                    probe = await self._probe()
+                    if probe["ready"]:
+                        self._save(status="ready", owner="aeris", error=None)
+                        return {"status": "ready", "owner": "aeris", "base_url": self.base_url,
+                                "pid": previous.get("pid"), **probe}
+                    await asyncio.sleep(1)
+                raise TimeoutError("The previously launched ComfyUI process is still running, but its API is not ready.")
             if self.launch_script is None:
                 raise RuntimeError("Set COMFYUI_LAUNCH_SCRIPT to the ComfyUI launch script before starting it from AERIS.")
             script = self.launch_script.resolve()
@@ -146,6 +157,18 @@ class ComfyUIManager:
                 pass
             self._save(status="not_running", owner=None, pid=None)
             return {"status": "stopped", "owner": "aeris", "pid": pid}
+
+    async def _cancel_prompt(self, prompt_id: str) -> None:
+        """Best-effort cancellation before GPU models are released."""
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            try:
+                await client.post(f"{self.base_url}/interrupt")
+            except httpx.HTTPError:
+                pass
+            try:
+                await client.post(f"{self.base_url}/queue", json={"delete": [prompt_id]})
+            except httpx.HTTPError:
+                pass
 
     def list_jobs(self) -> list[dict[str, Any]]:
         jobs = get_setting("aeris.comfyui.jobs", [])
@@ -222,6 +245,8 @@ class ComfyUIManager:
                     await asyncio.sleep(1)
             raise TimeoutError(f"ComfyUI job {prompt_id} did not finish within {timeout} seconds.")
         except Exception as exc:
+            if prompt_id:
+                await self._cancel_prompt(prompt_id)
             job.update(status="failed", error=str(exc), updated_at=time.time())
             self._save_job(job)
             raise
