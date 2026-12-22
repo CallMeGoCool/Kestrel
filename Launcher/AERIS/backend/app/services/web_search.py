@@ -95,6 +95,7 @@ def _clean_results(items: list[dict[str, Any]], limit: int) -> list[dict[str, st
             or item.get("snippet")
             or item.get("text")
             or item.get("description")
+            or item.get("markdown")
             or ""
         ).strip()
         if not url.startswith(("https://", "http://")) or url in seen:
@@ -143,7 +144,13 @@ def _langsearch(query: str, limit: int) -> list[dict[str, str]]:
     )
     result = data.get("data", data)
     if isinstance(result, dict):
-        result = result.get("webPages", result.get("results", []))
+        pages = result.get("webPages")
+        if isinstance(pages, dict):
+            result = pages.get("value", pages.get("results", []))
+        elif isinstance(pages, list):
+            result = pages
+        else:
+            result = result.get("results", result.get("items", []))
     return _clean_results(result if isinstance(result, list) else [], limit)
 
 
