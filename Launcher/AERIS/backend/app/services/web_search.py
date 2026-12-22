@@ -165,6 +165,8 @@ def _firecrawl(query: str, limit: int) -> list[dict[str, str]]:
         payload={"query": query, "limit": limit},
     )
     results = data.get("data", data.get("results", []))
+    if isinstance(results, dict):
+        results = results.get("web", results.get("results", []))
     return _clean_results(results if isinstance(results, list) else [], limit)
 
 
