@@ -8,9 +8,8 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
-import uuid
-import uuid
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
