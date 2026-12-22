@@ -7,7 +7,7 @@ type Profile = { id: string; name: string; description: string; system_prompt: s
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown> }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
-type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
+type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }\ntype SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + '/api' + path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
@@ -38,7 +38,7 @@ function App() {
   const [error, setError] = useState('')
   const [usage, setUsage] = useState<Usage | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
-  const [toolItems, setToolItems] = useState<ToolItem[]>([])
+  const [toolItems, setToolItems] = useState<ToolItem[]>([])\n  const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
   const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
@@ -94,14 +94,14 @@ function App() {
           api<{ models: Model[] }>('/models'),
           api<Profile[]>('/profiles'),
           api<Conversation[]>('/conversations?limit=100'),
-          api<ToolItem[]>('/tools'),
+          api<ToolItem[]>('/tools'),\n          api<SkillItem[]>('/skills'),
         ])
         if (!alive) return
         setConnection(results[0] ? 'online' : 'offline')
         setModels(results[1].models ?? [])
         setProfiles(results[2])
         setConversations(results[3])
-        setToolItems(results[4])
+        setToolItems(results[4])\n        setSkillItems(results[5])
         const firstModel = results[1].models?.[0]?.name ?? ''
         setModel(firstModel)
         setProfile(results[2].find((item) => item.is_default)?.id ?? '')
@@ -132,7 +132,7 @@ function App() {
     finally { setToolBusy(false) }
   }
 
-  async function newChat() {
+  async function toggleSkill(skillId: string, enabled: boolean) {\n    setToolBusy(true)\n    try {\n      const updated = await api<SkillItem>('/skills/' + skillId + '/activation', { method: 'PUT', body: JSON.stringify({ enabled }) })\n      setSkillItems((items) => items.map((item) => item.id === skillId ? updated : item))\n    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update skill.') }\n    finally { setToolBusy(false) }\n  }\n\n  async function newChat() {
     abortRef.current?.abort()
     setActive(null); setMessages([]); setUsage(null); setDraft(''); setError(''); setBusy(false)
     setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
@@ -268,7 +268,7 @@ function App() {
           <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => setThinking((value) => !value)} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
           <div className="config-spacer" /><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
         </section>
-        {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & capabilities <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}</div>}
+        {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
 
         <section className="message-scroll">
           {!messages.length && !busy ? <div className="welcome-panel"><div className="welcome-emblem"><span>✳</span></div><div className="welcome-kicker">YOUR LOCAL AI, ONE WORKSPACE</div><h2>What would you like<br />to work on?</h2><p>Choose a model, bring an assistant into the conversation,<br className="desktop-break" /> and pick up right where you left off.</p><div className="suggestion-grid">
