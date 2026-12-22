@@ -16,6 +16,8 @@ from app.api.skills import router as skills_router
 from app.api.tools import router as tools_router
 from app.api.preferences import router as preferences_router
 from app.api.comfyui import router as comfyui_router
+from app.services.comfyui_manager import manager as comfyui_manager
+from app.services.gpu_resource_manager import gpu_resources
 from app.chat.seed_assistants import seed_starter_assistants
 from app.database import initialize_database
 from app.memory.maintenance import maintenance_worker_loop
@@ -27,6 +29,7 @@ async def lifespan(app: FastAPI):
 
     initialize_database()
     seed_starter_assistants()
+    await gpu_resources.recover_startup(comfyui_manager.status, comfyui_manager.release_models)
     stop_event = asyncio.Event()
     worker = asyncio.create_task(
         maintenance_worker_loop(
