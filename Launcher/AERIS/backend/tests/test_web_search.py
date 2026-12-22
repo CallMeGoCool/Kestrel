@@ -106,6 +106,19 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[0]["title"], "LangSearch result")
         self.assertEqual(results[0]["snippet"], "Search summary.")
 
+    async def test_search_api_is_registered(self):
+        from app.main import app
+
+        routes = [
+            route
+            for route in app.routes
+            if getattr(route, "path", None) == "/api/search"
+        ]
+        self.assertTrue(routes)
+        methods = set().union(*(route.methods or set() for route in routes))
+        self.assertIn("GET", methods)
+        self.assertIn("POST", methods)
+
     async def test_empty_query_is_rejected(self):
         with self.assertRaises(ValueError):
             await web_search.search("   ")
