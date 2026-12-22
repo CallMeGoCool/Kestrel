@@ -7,6 +7,7 @@ type Profile = { id: string; name: string; description: string; system_prompt: s
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown> }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
+type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + '/api' + path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
@@ -37,6 +38,9 @@ function App() {
   const [error, setError] = useState('')
   const [usage, setUsage] = useState<Usage | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [toolItems, setToolItems] = useState<ToolItem[]>([])
+  const [toolBusy, setToolBusy] = useState(false)
+  const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
   const [summary, setSummary] = useState<unknown>(null)
   const [memories, setMemories] = useState<Record<string, unknown>[]>([])
@@ -90,12 +94,14 @@ function App() {
           api<{ models: Model[] }>('/models'),
           api<Profile[]>('/profiles'),
           api<Conversation[]>('/conversations?limit=100'),
+          api<ToolItem[]>('/tools'),
         ])
         if (!alive) return
         setConnection(results[0] ? 'online' : 'offline')
         setModels(results[1].models ?? [])
         setProfiles(results[2])
         setConversations(results[3])
+        setToolItems(results[4])
         const firstModel = results[1].models?.[0]?.name ?? ''
         setModel(firstModel)
         setProfile(results[2].find((item) => item.is_default)?.id ?? '')
@@ -116,6 +122,15 @@ function App() {
   }, [loadMessages, refreshInspector])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, busy])
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
+
+  async function toggleTool(toolId: string, enabled: boolean) {
+    setToolBusy(true)
+    try {
+      const updated = await api<ToolItem>('/tools/' + toolId + '/activation', { method: 'PUT', body: JSON.stringify({ enabled }) })
+      setToolItems((items) => items.map((item) => item.id === toolId ? updated : item))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update tool.') }
+    finally { setToolBusy(false) }
+  }
 
   async function newChat() {
     abortRef.current?.abort()
@@ -177,7 +192,7 @@ function App() {
       }
       const response = await fetch(API + '/api/chat/' + conversation.id, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, think: thinking, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
+        body: JSON.stringify({ content, think: thinking, web_search: webSearch, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
         signal: controller.signal,
       })
       if (!response.ok || !response.body) {
@@ -250,10 +265,10 @@ function App() {
           <div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}><option value="">Universal Chat</option>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => setContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div>
-          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => setThinking((value) => !value)} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button>
-          <div className="config-spacer" /><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">0</span></button>
+          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => setThinking((value) => !value)} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
+          <div className="config-spacer" /><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
         </section>
-        {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & capabilities <button onClick={() => setToolsOpen(false)}>×</button></div><div className="tools-empty-icon">⌘</div><strong>No tools registered yet</strong><p>The selector is ready for the AERIS tool registry. Once tools are connected, enable them per conversation here.</p><span className="coming-soon">TOOL REGISTRY · NOT CONNECTED</span></div>}
+        {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & capabilities <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}</div>}
 
         <section className="message-scroll">
           {!messages.length && !busy ? <div className="welcome-panel"><div className="welcome-emblem"><span>✳</span></div><div className="welcome-kicker">YOUR LOCAL AI, ONE WORKSPACE</div><h2>What would you like<br />to work on?</h2><p>Choose a model, bring an assistant into the conversation,<br className="desktop-break" /> and pick up right where you left off.</p><div className="suggestion-grid">
