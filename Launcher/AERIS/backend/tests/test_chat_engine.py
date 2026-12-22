@@ -222,6 +222,7 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
         first_maintenance_provider = FakeProvider(
             chunks=[
                 ChatChunk(content="Initial conversation summary."),
+                ChatChunk(content='{"candidates": []}'),
                 ChatChunk(done=True),
             ],
             context_length=4096,
@@ -260,6 +261,7 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
         second_maintenance_provider = FakeProvider(
             chunks=[
                 ChatChunk(content="Updated conversation summary."),
+                ChatChunk(content='{"candidates": []}'),
                 ChatChunk(done=True),
             ],
             context_length=4096,
