@@ -12,6 +12,9 @@ from app.api.chat import router as chat_router, provider as chat_provider
 from app.api.inspection import router as inspection_router
 from app.api.memory import router as memory_router
 from app.api.search import router as search_router
+from app.api.skills import router as skills_router
+from app.api.tools import router as tools_router
+from app.chat.seed_assistants import seed_starter_assistants
 from app.database import initialize_database
 from app.memory.maintenance import maintenance_worker_loop
 
@@ -21,6 +24,7 @@ async def lifespan(app: FastAPI):
     """Start and gracefully stop persistent background maintenance."""
 
     initialize_database()
+    seed_starter_assistants()
     stop_event = asyncio.Event()
     worker = asyncio.create_task(
         maintenance_worker_loop(
@@ -99,6 +103,8 @@ app.include_router(
     search_router,
     prefix="/api"
 )
+app.include_router(skills_router, prefix="/api")
+app.include_router(tools_router, prefix="/api")
 
 
 @app.get("/")
