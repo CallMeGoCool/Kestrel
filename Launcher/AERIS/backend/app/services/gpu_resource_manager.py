@@ -98,6 +98,36 @@ class GPUResourceManager:
                     self._owner = "idle"
                     self._last_error = None
 
+    async def recover_startup(
+        self,
+        get_comfyui_status: Callable[[], Awaitable[dict[str, Any]]],
+        release_models: Callable[[], Awaitable[None]],
+    ) -> dict[str, Any]:
+        """Reconcile persisted external GPU processes before serving Ollama."""
+        async with self._lock:
+            self._owner = "comfyui"
+            try:
+                status = await get_comfyui_status()
+                if status.get("status") not in {"ready", "busy"}:
+                    self._owner = "idle"
+                    self._last_error = None
+                    return self.status()
+                if status.get("queue_running", 0) or status.get("queue_pending", 0):
+                    self._owner = "comfyui_release_error"
+                    self._last_error = (
+                        "ComfyUI had queued/running work when AERIS started. "
+                        "Wait for its queue to drain, then retry GPU release."
+                    )
+                    return self.status()
+                await release_models()
+            except Exception as exc:
+                self._owner = "comfyui_release_error"
+                self._last_error = f"Startup GPU reconciliation failed: {exc}"
+                return self.status()
+            self._owner = "idle"
+            self._last_error = None
+            return self.status()
+
     async def retry_comfyui_release(
         self, release_models: Callable[[], Awaitable[None]]
     ) -> dict[str, Any]:
