@@ -26,6 +26,7 @@ class ComfyUIManager:
         configured = launch_script or os.getenv("COMFYUI_LAUNCH_SCRIPT", "")
         self.launch_script = Path(configured).expanduser() if configured else None
         self._lock = asyncio.Lock()
+        self._tasks: dict[str, asyncio.Task] = {}
 
     def _state(self) -> dict[str, Any]:
         value = get_setting(STATE_KEY, {})
@@ -179,15 +180,46 @@ class ComfyUIManager:
         jobs.insert(0, job)
         set_setting("aeris.comfyui.jobs", jobs[:50])
 
+    async def enqueue_workflow(self, workflow: dict[str, Any], timeout: int, runner) -> dict[str, Any]:
+        """Persist a job immediately and execute it independently of the HTTP request."""
+        job_id = str(uuid.uuid4())
+        job = {"id": job_id, "status": "queued", "created_at": time.time(),
+               "updated_at": time.time(), "prompt_id": None, "outputs": [], "error": None}
+        self._save_job(job)
+        async def work():
+            try:
+                await runner(workflow, timeout, job_id)
+            except asyncio.CancelledError:
+                job.update(status="interrupted", error="AERIS stopped while this job was active.", updated_at=time.time())
+                self._save_job(job)
+                raise
+            finally:
+                self._tasks.pop(job_id, None)
+        task = asyncio.create_task(work(), name=f"aeris-comfyui-{job_id}")
+        self._tasks[job_id] = task
+        return job
+
+    def recover_interrupted_jobs(self) -> int:
+        """Mark in-flight records interrupted after a backend restart."""
+        jobs = self.list_jobs()
+        changed = 0
+        for job in jobs:
+            if job.get("status") in {"submitting", "queued", "running"}:
+                job.update(status="interrupted", error="Backend restarted before this job completed. Submit it again if needed.", updated_at=time.time())
+                changed += 1
+        if changed:
+            set_setting("aeris.comfyui.jobs", jobs[:50])
+        return changed
+
     async def run_workflow(
-        self, workflow: dict[str, Any], timeout: int = 600
+        self, workflow: dict[str, Any], timeout: int = 600, job_id: str | None = None
     ) -> dict[str, Any]:
         """Submit a ComfyUI API-format workflow and persist its job state."""
         current = await self.status()
         if current["status"] not in {"ready", "busy"}:
             await self.start()
 
-        job_id = str(uuid.uuid4())
+        job_id = job_id or str(uuid.uuid4())
         job: dict[str, Any] = {
             "id": job_id, "status": "submitting",
             "created_at": time.time(), "updated_at": time.time(),
