@@ -5,7 +5,7 @@ from app.database import get_setting, set_setting
 router = APIRouter(prefix="/tools", tags=["Tools"])
 CATALOG = {
  "web_search": {"name":"Web Search","description":"Search the public web from the chat composer.","mode":"quick_toggle","implemented":True},
- "comfyui": {"name":"ComfyUI","description":"Generate images through a local ComfyUI server.","mode":"managed_tool","implemented":False},
+ "comfyui": {"name":"ComfyUI","description":"Generate images through a local ComfyUI server.","mode":"managed_tool","implemented":True},
 }
 class ToolActivation(BaseModel):
     enabled: bool
