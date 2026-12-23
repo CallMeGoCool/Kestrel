@@ -193,6 +193,9 @@ class ComfyUIManager:
                 job.update(status="interrupted", error="AERIS stopped while this job was active.", updated_at=time.time())
                 self._save_job(job)
                 raise
+            except Exception as exc:
+                job.update(status="failed", error=str(exc), updated_at=time.time())
+                self._save_job(job)
             finally:
                 self._tasks.pop(job_id, None)
         task = asyncio.create_task(work(), name=f"aeris-comfyui-{job_id}")
