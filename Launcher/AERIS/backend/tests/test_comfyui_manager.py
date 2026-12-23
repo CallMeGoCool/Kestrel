@@ -38,5 +38,38 @@ class ComfyUIManagerTests(unittest.IsolatedAsyncioTestCase):
         kill.assert_called_once_with(321, 15)
         self.assertEqual(result["status"], "stopped")
 
+    async def test_enqueue_returns_before_runner_finishes_and_persists_job(self):
+        manager = ComfyUIManager()
+        stored = []
+        gate = __import__("asyncio").Event()
+        async def runner(workflow, timeout, job_id):
+            await gate.wait()
+            stored.append(job_id)
+        with patch.object(manager, "_save_job") as save:
+            job = await manager.enqueue_workflow({"1": {}}, 90, runner)
+            self.assertEqual(job["status"], "queued")
+            self.assertIn(job["id"], manager._tasks)
+            gate.set()
+            await manager._tasks[job["id"]]
+        self.assertEqual(stored, [job["id"]])
+        self.assertNotIn(job["id"], manager._tasks)
+        self.assertGreaterEqual(save.call_count, 1)
+
+    def test_recover_marks_inflight_jobs_interrupted(self):
+        manager = ComfyUIManager()
+        jobs = [
+            {"id": "a", "status": "queued"},
+            {"id": "b", "status": "running"},
+            {"id": "c", "status": "completed"},
+        ]
+        with patch("app.services.comfyui_manager.get_setting", return_value=jobs), \
+             patch("app.services.comfyui_manager.set_setting") as save:
+            changed = manager.recover_interrupted_jobs()
+        self.assertEqual(changed, 2)
+        self.assertEqual(jobs[0]["status"], "interrupted")
+        self.assertEqual(jobs[1]["status"], "interrupted")
+        self.assertEqual(jobs[2]["status"], "completed")
+        save.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()
