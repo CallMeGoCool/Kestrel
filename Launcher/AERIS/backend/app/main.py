@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
 
     initialize_database()
     seed_starter_assistants()
+    comfyui_manager.recover_interrupted_jobs()
     await gpu_resources.recover_startup(comfyui_manager.status, comfyui_manager.release_models)
     stop_event = asyncio.Event()
     worker = asyncio.create_task(
