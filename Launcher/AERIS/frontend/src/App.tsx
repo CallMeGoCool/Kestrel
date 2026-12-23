@@ -278,9 +278,7 @@ function App() {
         const result = await reader.read()
         if (result.done) break
         buffer += decoder.decode(result.value, { stream: true })
-        const blocks = buffer.split('
-
-')
+        const blocks = buffer.split('\n\n')
         buffer = blocks.pop() ?? ''
         for (const block of blocks) processBlock(block)
       }
