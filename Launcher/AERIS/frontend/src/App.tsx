@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import ComfyUIPanel from './ComfyUIPanel'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
@@ -41,6 +42,7 @@ function App() {
   const [error, setError] = useState('')
   const [usage, setUsage] = useState<Usage | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [imageStudioOpen, setImageStudioOpen] = useState(false)
   const [toolItems, setToolItems] = useState<ToolItem[]>([])
   const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
@@ -320,8 +322,9 @@ function App() {
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}><option value="">Universal Chat</option>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div>
           <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
-          <div className="config-spacer" /><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
+          <div className="config-spacer" /><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
         </section>
+        {imageStudioOpen && <ComfyUIPanel ollamaModel={model} onClose={() => setImageStudioOpen(false)} />}
         {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
 
         <section className="message-scroll">
