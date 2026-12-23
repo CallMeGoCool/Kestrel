@@ -1,6 +1,7 @@
 """ComfyUI lifecycle, workflow and output endpoints."""
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+import os
 from fastapi.responses import Response
 import httpx
 
@@ -26,6 +27,50 @@ async def gpu_status():
 async def comfyui_jobs():
     return manager.list_jobs()
 
+@router.get("/models")
+async def comfyui_models():
+    """Return installed checkpoint names from ComfyUI's live node catalogue."""
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(f"{manager.base_url}/object_info/CheckpointLoaderSimple")
+            response.raise_for_status()
+        payload = response.json()
+        node = payload.get("CheckpointLoaderSimple", {}) if isinstance(payload, dict) else {}
+        required = node.get("input", {}).get("required", {}) if isinstance(node, dict) else {}
+        choices = required.get("ckpt_name", [[]]) if isinstance(required, dict) else [[]]
+        return {"checkpoints": choices[0] if choices and isinstance(choices[0], list) else []}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read installed ComfyUI checkpoints: {exc}") from exc
+
+class PromptPreparationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=256)
+    prompt: str = Field(min_length=1, max_length=12000)
+
+@router.post("/prepare-prompt")
+async def prepare_prompt(payload: PromptPreparationRequest):
+    """Use Ollama to turn a rough image idea into a descriptive generation prompt."""
+    ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    try:
+        async with gpu_resources.ollama_slot():
+            async with httpx.AsyncClient(timeout=120) as client:
+                response = await client.post(f"{ollama_url}/api/chat", json={
+                    "model": payload.model,
+                    "stream": False,
+                    "messages": [
+                        {"role": "system", "content": "Rewrite the user's idea as one detailed, coherent image-generation prompt. Describe subject, composition, environment, lighting, materials, visual style and camera perspective where relevant. Preserve the user's intent. Return only the prompt, with no commentary or quotes."},
+                        {"role": "user", "content": payload.prompt},
+                    ],
+                    "options": {"temperature": 0.6},
+                })
+                response.raise_for_status()
+                prepared = response.json().get("message", {}).get("content", "").strip()
+                if not prepared:
+                    raise RuntimeError("Ollama returned an empty prepared prompt.")
+                return {"prompt": prepared}
+    except (GPUResourceError, httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
 @router.post("/start")
 async def start_comfyui():
     try:
@@ -47,8 +92,10 @@ async def generate_with_comfyui(payload: WorkflowRequest):
         current = await manager.status()
         if current["status"] not in {"ready", "busy"}:
             await manager.start()
-        async with gpu_resources.comfyui_slot(manager.release_models):
-            return await manager.run_workflow(payload.workflow, timeout=payload.timeout)
+        async def run_job(workflow, timeout, job_id):
+            async with gpu_resources.comfyui_slot(manager.release_models):
+                await manager.run_workflow(workflow, timeout=timeout, job_id=job_id)
+        return await manager.enqueue_workflow(payload.workflow, payload.timeout, run_job)
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
