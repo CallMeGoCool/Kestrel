@@ -59,7 +59,7 @@ class ComfyUIModelCatalogTests(unittest.TestCase):
         flux = result["architectures"]["flux2_klein_gguf"]
         self.assertFalse(flux["ready"])
         self.assertIn("VAELoader", flux["missing_nodes"])
-        self.assertIn("VAE", flux["missing_components"])
+        self.assertIn("FLUX.2 VAE", flux["missing_components"])
 
 
 if __name__ == "__main__":
