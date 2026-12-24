@@ -167,8 +167,8 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
         <label>NEGATIVE PROMPT<textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2}/></label>
         {isFlux && <p className="studio-hint">FLUX.2 Klein preset: CFG 1.0 · Euler · Simple scheduler. Negative prompts have little to no effect at CFG 1.0.</p>}
         <div className="studio-fields">
-          <label>WIDTH<select value={width} onChange={(event) => setWidth(Number(event.target.value))}>{(isFlux ? [512, 640, 768, 896, 1024] : [512, 576, 640, 704, 768]).map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
-          <label>HEIGHT<select value={height} onChange={(event) => setHeight(Number(event.target.value))}>{(isFlux ? [512, 640, 768, 896, 1024] : [512, 576, 640, 704, 768]).map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
+          <label>WIDTH<select value={isFlux ? width : Math.min(width, 768)} onChange={(event) => setWidth(Number(event.target.value))}>{(isFlux ? [512, 640, 768, 896, 1024] : [512, 576, 640, 704, 768]).map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
+          <label>HEIGHT<select value={isFlux ? height : Math.min(height, 768)} onChange={(event) => setHeight(Number(event.target.value))}>{(isFlux ? [512, 640, 768, 896, 1024] : [512, 576, 640, 704, 768]).map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
           <label>STEPS<select value={isFlux ? fluxSteps : checkpointSteps} onChange={(event) => isFlux ? setFluxSteps(Number(event.target.value)) : setCheckpointSteps(Number(event.target.value))}>{(isFlux ? [4, 6, 8, 12, 16, 20] : [12, 16, 20, 24, 28, 32]).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
           <label>SEED<input type="number" value={seed} onChange={(event) => setSeed(Number(event.target.value))}/></label>
         </div>
