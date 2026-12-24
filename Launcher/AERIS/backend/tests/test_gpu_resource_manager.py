@@ -11,6 +11,18 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manager.status()["owner"], "ollama")
         self.assertEqual(manager.status()["owner"], "idle")
 
+    async def test_ollama_slot_times_out_when_another_gpu_owner_holds_the_lock(self):
+        manager = GPUResourceManager()
+        await manager._lock.acquire()
+        manager._owner = "comfyui"
+        try:
+            with self.assertRaisesRegex(GPUResourceError, "could not acquire it"):
+                async with manager.ollama_slot(timeout=0.01):
+                    pass
+        finally:
+            manager._owner = "idle"
+            manager._lock.release()
+
     async def test_comfyui_slot_unloads_ollama_and_releases_comfyui_models(self):
         manager = GPUResourceManager()
         release = AsyncMock()
