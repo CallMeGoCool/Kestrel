@@ -1,6 +1,7 @@
 """ComfyUI lifecycle, model discovery, workflow and output endpoints."""
 import asyncio
 import os
+import logging
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -10,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.services.comfyui_manager import manager
 from app.services.comfyui_workflows import build_flux2_klein_workflow
 from app.services.gpu_resource_manager import gpu_resources, GPUResourceError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/tools/comfyui", tags=["ComfyUI"])
 
@@ -210,28 +213,67 @@ class PromptPreparationRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
 
 
+def _build_prompt_refinement_payload(model: str, prompt: str) -> dict:
+    """Build a bounded, non-reasoning Ollama request for image-prompt refinement."""
+    return {
+        "model": model,
+        "stream": False,
+        "think": False,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "Rewrite the user's idea as one detailed, coherent image-generation prompt. "
+                    "Describe subject, composition, environment, lighting, materials, visual style "
+                    "and camera perspective where relevant. Preserve the user's intent. Do not add "
+                    "unrequested sexual content, identity details, or scene elements. Return only "
+                    "the finished prompt, with no commentary, analysis, or quotes."
+                ),
+            },
+            {"role": "user", "content": prompt},
+        ],
+        "options": {"temperature": 0.35, "num_predict": 320},
+    }
+
+
+def _extract_prepared_prompt(response_data: dict) -> str:
+    """Extract only the user-facing prompt, never the model's private reasoning field."""
+    message = response_data.get("message", {})
+    if not isinstance(message, dict):
+        raise RuntimeError("Ollama returned an unexpected response structure.")
+    prepared = message.get("content", "")
+    if not isinstance(prepared, str) or not prepared.strip():
+        if message.get("thinking"):
+            raise RuntimeError(
+                "Ollama returned reasoning but no image prompt. Retry with a model that supports think=false."
+            )
+        raise RuntimeError("Ollama returned an empty prepared prompt.")
+    return prepared.strip()
+
+
 @router.post("/prepare-prompt")
 async def prepare_prompt(payload: PromptPreparationRequest):
     """Use Ollama to turn a rough image idea into a descriptive generation prompt."""
     ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    logger.info("Image prompt refinement requested for Ollama model %s", payload.model)
     try:
-        async with gpu_resources.ollama_slot():
-            async with httpx.AsyncClient(timeout=120) as client:
-                response = await client.post(f"{ollama_url}/api/chat", json={
-                    "model": payload.model,
-                    "stream": False,
-                    "messages": [
-                        {"role": "system", "content": "Rewrite the user's idea as one detailed, coherent image-generation prompt. Describe subject, composition, environment, lighting, materials, visual style and camera perspective where relevant. Preserve the user's intent. Return only the prompt, with no commentary or quotes."},
-                        {"role": "user", "content": payload.prompt},
-                    ],
-                    "options": {"temperature": 0.6},
-                })
+        # Image generation and chat share one GPU. Fail clearly if a long-running
+        # ComfyUI job owns it rather than leaving the UI spinning indefinitely.
+        async with gpu_resources.ollama_slot(timeout=45):
+            logger.info("GPU slot acquired for image prompt refinement (%s)", payload.model)
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(180.0, connect=10.0)
+            ) as client:
+                response = await client.post(
+                    f"{ollama_url}/api/chat",
+                    json=_build_prompt_refinement_payload(payload.model, payload.prompt),
+                )
                 response.raise_for_status()
-                prepared = response.json().get("message", {}).get("content", "").strip()
-                if not prepared:
-                    raise RuntimeError("Ollama returned an empty prepared prompt.")
+                prepared = _extract_prepared_prompt(response.json())
+                logger.info("Image prompt refinement completed (%s)", payload.model)
                 return {"prompt": prepared}
     except (GPUResourceError, httpx.HTTPError, RuntimeError) as exc:
+        logger.warning("Image prompt refinement failed (%s): %s", payload.model, exc)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
