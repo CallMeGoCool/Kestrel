@@ -1,15 +1,18 @@
 """ComfyUI lifecycle, model discovery, workflow and output endpoints."""
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+import asyncio
 import os
-from fastapi.responses import Response
+
 import httpx
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.comfyui_manager import manager
 from app.services.comfyui_workflows import build_flux2_klein_workflow
 from app.services.gpu_resource_manager import gpu_resources, GPUResourceError
 
 router = APIRouter(prefix="/tools/comfyui", tags=["ComfyUI"])
+
 
 class WorkflowRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -62,7 +65,7 @@ async def _read_node_catalog() -> dict:
         "SaveImage",
     )
     async with httpx.AsyncClient(timeout=20) as client:
-        responses = await __import__("asyncio").gather(*(
+        responses = await asyncio.gather(*(
             client.get(f"{manager.base_url}/object_info/{name}") for name in node_names
         ))
     catalog = {}
@@ -138,10 +141,9 @@ def _model_catalog_response(catalog: dict) -> dict:
     }
 
 
-async def _get_model_catalog() -> tuple[dict, dict]:
+async def _get_model_catalog() -> dict:
     try:
-        raw = await _read_node_catalog()
-        return raw, _model_catalog_response(raw)
+        return _model_catalog_response(await _read_node_catalog())
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f"Could not read the ComfyUI node/model catalogue: {exc}") from exc
 
@@ -149,14 +151,13 @@ async def _get_model_catalog() -> tuple[dict, dict]:
 @router.get("/models")
 async def comfyui_models():
     """Return installed models and architecture readiness from ComfyUI's node catalogue."""
-    _, result = await _get_model_catalog()
-    return result
+    return await _get_model_catalog()
 
 
 @router.post("/workflow/flux2-klein")
 async def create_flux2_klein_workflow(payload: Flux2KleinWorkflowRequest):
     """Validate selected installed components and build a FLUX.2 Klein API graph."""
-    raw, models = await _get_model_catalog()
+    models = await _get_model_catalog()
     architecture = models["architectures"]["flux2_klein_gguf"]
     if not architecture["ready"]:
         detail = "FLUX.2 Klein workflow is not ready. "
