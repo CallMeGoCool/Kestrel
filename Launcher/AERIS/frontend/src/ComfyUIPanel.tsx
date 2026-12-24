@@ -59,6 +59,7 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
   const [seed, setSeed] = useState(-1)
   const [jobs, setJobs] = useState<Job[]>([])
   const [preparing, setPreparing] = useState(false)
+  const [preparePhase, setPreparePhase] = useState('')
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -100,13 +101,23 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
 
   async function prepare() {
     if (!ollamaModel || !prompt.trim()) return
-    setPreparing(true); setError('')
+    setPreparing(true); setError(''); setNotice(''); setPreparePhase('Checking GPU availability…')
     try {
+      const gpu = await request<{ owner?: string }>('/gpu-status')
+      if (gpu.owner === 'comfyui' || gpu.owner === 'ollama') {
+        setPreparePhase('Waiting for GPU access…')
+      } else {
+        setPreparePhase('Sending prompt to Ollama…')
+      }
       const result = await request<{ prompt: string }>('/prepare-prompt', { method: 'POST', body: JSON.stringify({ model: ollamaModel, prompt }) })
       setPrompt(result.prompt)
       setNotice('Prompt refined with ' + ollamaModel + '.')
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Prompt preparation failed.') }
-    finally { setPreparing(false) }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Prompt preparation failed.')
+    } finally {
+      setPreparing(false)
+      setPreparePhase('')
+    }
   }
 
   async function generate() {
@@ -163,7 +174,7 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
         </> : <label>CHECKPOINT<select value={checkpoint} onChange={(event) => setCheckpoint(event.target.value)} disabled={!catalog?.checkpoints?.length}><option value="">Choose installed checkpoint</option>{(catalog?.checkpoints ?? []).map(name => <option key={name} value={name}>{name}</option>)}</select></label>}
 
         <label>IMAGE PROMPT<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the image you want to create…" rows={5}/></label>
-        <div className="studio-actions"><button className="studio-secondary" onClick={() => void prepare()} disabled={preparing || !prompt.trim() || !ollamaModel}>{preparing ? 'Refining…' : '✧ Refine with Ollama'}</button><span>Uses {ollamaModel || 'no selected Ollama model'} before GPU handoff</span></div>
+        <div className="studio-actions"><button className="studio-secondary" onClick={() => void prepare()} disabled={preparing || !prompt.trim() || !ollamaModel}>{preparing ? (preparePhase || 'Refining…') : '✧ Refine with Ollama'}</button><span>{preparing ? 'This can take a little while while Ollama loads the model.' : 'Uses ' + (ollamaModel || 'no selected Ollama model') + ' before GPU handoff'}</span></div>
         <label>NEGATIVE PROMPT<textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2}/></label>
         {isFlux && <p className="studio-hint">FLUX.2 Klein preset: CFG 1.0 · Euler · Simple scheduler. Negative prompts have little to no effect at CFG 1.0.</p>}
         <div className="studio-fields">
