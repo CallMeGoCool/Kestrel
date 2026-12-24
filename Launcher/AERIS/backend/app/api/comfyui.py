@@ -1,4 +1,4 @@
-"""ComfyUI lifecycle, workflow and output endpoints."""
+"""ComfyUI lifecycle, model discovery, workflow and output endpoints."""
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 import os
@@ -6,6 +6,7 @@ from fastapi.responses import Response
 import httpx
 
 from app.services.comfyui_manager import manager
+from app.services.comfyui_workflows import build_flux2_klein_workflow
 from app.services.gpu_resource_manager import gpu_resources, GPUResourceError
 
 router = APIRouter(prefix="/tools/comfyui", tags=["ComfyUI"])
@@ -15,37 +16,190 @@ class WorkflowRequest(BaseModel):
     workflow: dict = Field(min_length=1)
     timeout: int = Field(default=600, ge=30, le=3600)
 
+
+class Flux2KleinWorkflowRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unet_name: str = Field(min_length=1, max_length=255)
+    clip_name: str = Field(min_length=1, max_length=255)
+    vae_name: str = Field(min_length=1, max_length=255)
+    prompt: str = Field(min_length=1, max_length=12000)
+    negative_prompt: str = Field(default="", max_length=6000)
+    width: int = Field(default=1024, ge=512, le=1024, multiple_of=64)
+    height: int = Field(default=1024, ge=512, le=1024, multiple_of=64)
+    steps: int = Field(default=4, ge=1, le=32)
+    seed: int = Field(default=0, ge=0, le=18446744073709551615)
+    lora_name: str | None = Field(default=None, max_length=255)
+    lora_strength: float = Field(default=0.75, ge=-2.0, le=2.0)
+
+
 @router.get("/status")
 async def comfyui_status():
     return await manager.status()
+
 
 @router.get("/gpu-status")
 async def gpu_status():
     return gpu_resources.status()
 
+
 @router.get("/jobs")
 async def comfyui_jobs():
     return manager.list_jobs()
 
+
+async def _read_node_catalog() -> dict:
+    """Read only the node definitions needed by AERIS' supported workflows."""
+    node_names = (
+        "CheckpointLoaderSimple",
+        "UnetLoaderGGUF",
+        "CLIPLoaderGGUF",
+        "VAELoader",
+        "LoraLoaderModelOnly",
+        "CLIPTextEncode",
+        "EmptyFlux2LatentImage",
+        "KSampler",
+        "VAEDecode",
+        "SaveImage",
+    )
+    async with httpx.AsyncClient(timeout=20) as client:
+        responses = await __import__("asyncio").gather(*(
+            client.get(f"{manager.base_url}/object_info/{name}") for name in node_names
+        ))
+    catalog = {}
+    for name, response in zip(node_names, responses):
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, dict) and isinstance(payload.get(name), dict):
+            catalog[name] = payload[name]
+    return catalog
+
+
+def _combo_choices(catalog: dict, node_name: str, input_name: str) -> list[str]:
+    node = catalog.get(node_name, {})
+    required = node.get("input", {}).get("required", {})
+    spec = required.get(input_name) if isinstance(required, dict) else None
+    if isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], list):
+        return [str(value) for value in spec[0]]
+    return []
+
+
+def _model_catalog_response(catalog: dict) -> dict:
+    checkpoints = _combo_choices(catalog, "CheckpointLoaderSimple", "ckpt_name")
+    unets = _combo_choices(catalog, "UnetLoaderGGUF", "unet_name")
+    clips = _combo_choices(catalog, "CLIPLoaderGGUF", "clip_name")
+    clip_types = _combo_choices(catalog, "CLIPLoaderGGUF", "type")
+    vaes = _combo_choices(catalog, "VAELoader", "vae_name")
+    loras = _combo_choices(catalog, "LoraLoaderModelOnly", "lora_name")
+    required_nodes = (
+        "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode",
+        "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "SaveImage",
+    )
+    missing_nodes = [name for name in required_nodes if name not in catalog]
+    missing_components = []
+    if not unets:
+        missing_components.append("GGUF diffusion model")
+    if not clips:
+        missing_components.append("GGUF text encoder")
+    if "flux2" not in clip_types:
+        missing_components.append("FLUX.2 text-encoder type")
+    if not vaes:
+        missing_components.append("VAE")
+    ready = not missing_nodes and not missing_components
+    return {
+        "checkpoints": checkpoints,
+        "architectures": {
+            "flux2_klein_gguf": {
+                "id": "flux2_klein_gguf",
+                "label": "FLUX.2 Klein · GGUF",
+                "ready": ready,
+                "missing_nodes": missing_nodes,
+                "missing_components": missing_components,
+                "diffusion_models": unets,
+                "text_encoders": clips,
+                "clip_types": clip_types,
+                "vaes": vaes,
+                "loras": loras,
+                "lora_supported": "LoraLoaderModelOnly" in catalog,
+                "defaults": {
+                    "clip_type": "flux2",
+                    "width": 1024,
+                    "height": 1024,
+                    "steps": 4,
+                    "cfg": 1.0,
+                    "sampler_name": "euler",
+                    "scheduler": "simple",
+                    "lora_name": None,
+                },
+            }
+        },
+        "nodes": {name: True for name in catalog},
+    }
+
+
+async def _get_model_catalog() -> tuple[dict, dict]:
+    try:
+        raw = await _read_node_catalog()
+        return raw, _model_catalog_response(raw)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read the ComfyUI node/model catalogue: {exc}") from exc
+
+
 @router.get("/models")
 async def comfyui_models():
-    """Return installed checkpoint names from ComfyUI's live node catalogue."""
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.get(f"{manager.base_url}/object_info/CheckpointLoaderSimple")
-            response.raise_for_status()
-        payload = response.json()
-        node = payload.get("CheckpointLoaderSimple", {}) if isinstance(payload, dict) else {}
-        required = node.get("input", {}).get("required", {}) if isinstance(node, dict) else {}
-        choices = required.get("ckpt_name", [[]]) if isinstance(required, dict) else [[]]
-        return {"checkpoints": choices[0] if choices and isinstance(choices[0], list) else []}
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(status_code=503, detail=f"Could not read installed ComfyUI checkpoints: {exc}") from exc
+    """Return installed models and architecture readiness from ComfyUI's node catalogue."""
+    _, result = await _get_model_catalog()
+    return result
+
+
+@router.post("/workflow/flux2-klein")
+async def create_flux2_klein_workflow(payload: Flux2KleinWorkflowRequest):
+    """Validate selected installed components and build a FLUX.2 Klein API graph."""
+    raw, models = await _get_model_catalog()
+    architecture = models["architectures"]["flux2_klein_gguf"]
+    if not architecture["ready"]:
+        detail = "FLUX.2 Klein workflow is not ready. "
+        detail += "Missing nodes: " + (", ".join(architecture["missing_nodes"]) or "none") + ". "
+        detail += "Missing components: " + (", ".join(architecture["missing_components"]) or "none") + "."
+        raise HTTPException(status_code=409, detail=detail)
+
+    selections = (
+        ("unet_name", payload.unet_name, architecture["diffusion_models"]),
+        ("clip_name", payload.clip_name, architecture["text_encoders"]),
+        ("vae_name", payload.vae_name, architecture["vaes"]),
+    )
+    for field, value, choices in selections:
+        if value not in choices:
+            raise HTTPException(status_code=422, detail=f"Selected {field} is not present in the live ComfyUI catalogue.")
+
+    if payload.lora_name is not None:
+        if not architecture["lora_supported"] or payload.lora_name not in architecture["loras"]:
+            raise HTTPException(status_code=422, detail="Selected LoRA is not present in the live ComfyUI catalogue.")
+
+    return {
+        "architecture": "flux2_klein_gguf",
+        "workflow": build_flux2_klein_workflow(
+            unet_name=payload.unet_name,
+            clip_name=payload.clip_name,
+            vae_name=payload.vae_name,
+            prompt=payload.prompt,
+            negative_prompt=payload.negative_prompt,
+            width=payload.width,
+            height=payload.height,
+            steps=payload.steps,
+            seed=payload.seed,
+            lora_name=payload.lora_name,
+            lora_strength=payload.lora_strength,
+        ),
+    }
+
 
 class PromptPreparationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: str = Field(min_length=1, max_length=256)
     prompt: str = Field(min_length=1, max_length=12000)
+
 
 @router.post("/prepare-prompt")
 async def prepare_prompt(payload: PromptPreparationRequest):
@@ -71,12 +225,14 @@ async def prepare_prompt(payload: PromptPreparationRequest):
     except (GPUResourceError, httpx.HTTPError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+
 @router.post("/start")
 async def start_comfyui():
     try:
         return await manager.start()
     except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
 
 @router.post("/stop")
 async def stop_comfyui():
@@ -86,18 +242,22 @@ async def stop_comfyui():
         raise HTTPException(status_code=409, detail="ComfyUI is processing a job and cannot be stopped yet.")
     return await manager.stop()
 
+
 @router.post("/generate")
 async def generate_with_comfyui(payload: WorkflowRequest):
     try:
         current = await manager.status()
         if current["status"] not in {"ready", "busy"}:
             await manager.start()
+
         async def run_job(workflow, timeout, job_id):
             async with gpu_resources.comfyui_slot(manager.release_models):
                 await manager.run_workflow(workflow, timeout=timeout, job_id=job_id)
+
         return await manager.enqueue_workflow(payload.workflow, payload.timeout, run_job)
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
 
 @router.post("/gpu/retry-release")
 async def retry_gpu_release():
@@ -110,6 +270,7 @@ async def retry_gpu_release():
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"ComfyUI GPU release is still unconfirmed: {exc}") from exc
+
 
 @router.get("/image")
 async def get_comfyui_image(
