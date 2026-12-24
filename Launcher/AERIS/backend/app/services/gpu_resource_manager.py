@@ -62,8 +62,19 @@ class GPUResourceManager:
             ) from exc
 
     @asynccontextmanager
-    async def ollama_slot(self) -> AsyncIterator[None]:
-        async with self._lock:
+    async def ollama_slot(self, timeout: float | None = None) -> AsyncIterator[None]:
+        """Acquire the shared GPU slot, optionally failing instead of waiting forever."""
+        try:
+            if timeout is None:
+                await self._lock.acquire()
+            else:
+                await asyncio.wait_for(self._lock.acquire(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            raise GPUResourceError(
+                f"The GPU is currently occupied by {self._owner}; Ollama could not acquire it within {timeout:g} seconds."
+            ) from exc
+
+        try:
             if self._owner == "comfyui_release_error":
                 raise GPUResourceError(
                     "ComfyUI model release could not be confirmed. Retry the ComfyUI release before using Ollama."
@@ -74,6 +85,8 @@ class GPUResourceManager:
                 yield
             finally:
                 self._owner = "idle"
+        finally:
+            self._lock.release()
 
     @asynccontextmanager
     async def comfyui_slot(
