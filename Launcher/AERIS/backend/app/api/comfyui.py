@@ -90,25 +90,33 @@ def _combo_choices(catalog: dict, node_name: str, input_name: str) -> list[str]:
 
 def _model_catalog_response(catalog: dict) -> dict:
     checkpoints = _combo_choices(catalog, "CheckpointLoaderSimple", "ckpt_name")
-    unets = _combo_choices(catalog, "UnetLoaderGGUF", "unet_name")
-    clips = _combo_choices(catalog, "CLIPLoaderGGUF", "clip_name")
+    all_unets = _combo_choices(catalog, "UnetLoaderGGUF", "unet_name")
+    all_clips = _combo_choices(catalog, "CLIPLoaderGGUF", "clip_name")
     clip_types = _combo_choices(catalog, "CLIPLoaderGGUF", "type")
-    vaes = _combo_choices(catalog, "VAELoader", "vae_name")
+    all_vaes = _combo_choices(catalog, "VAELoader", "vae_name")
     loras = _combo_choices(catalog, "LoraLoaderModelOnly", "lora_name")
+
+    # Keep this architecture resolver conservative: a generic FLUX.2 GGUF
+    # installation should not be mislabeled as Klein just because it exposes
+    # the same loader node classes.
+    klein_unets = [name for name in all_unets if "klein" in name.lower()]
+    klein_clips = [name for name in all_clips if "qwen3" in name.lower()]
+    klein_vaes = [name for name in all_vaes if "flux2" in name.lower()]
+
     required_nodes = (
         "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode",
         "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "SaveImage",
     )
     missing_nodes = [name for name in required_nodes if name not in catalog]
     missing_components = []
-    if not unets:
-        missing_components.append("GGUF diffusion model")
-    if not clips:
-        missing_components.append("GGUF text encoder")
+    if not klein_unets:
+        missing_components.append("FLUX.2 Klein GGUF diffusion model")
+    if not klein_clips:
+        missing_components.append("Qwen3 GGUF text encoder")
     if "flux2" not in clip_types:
         missing_components.append("FLUX.2 text-encoder type")
-    if not vaes:
-        missing_components.append("VAE")
+    if not klein_vaes:
+        missing_components.append("FLUX.2 VAE")
     ready = not missing_nodes and not missing_components
     return {
         "checkpoints": checkpoints,
@@ -119,10 +127,10 @@ def _model_catalog_response(catalog: dict) -> dict:
                 "ready": ready,
                 "missing_nodes": missing_nodes,
                 "missing_components": missing_components,
-                "diffusion_models": unets,
-                "text_encoders": clips,
+                "diffusion_models": klein_unets,
+                "text_encoders": klein_clips,
                 "clip_types": clip_types,
-                "vaes": vaes,
+                "vaes": klein_vaes,
                 "loras": loras,
                 "lora_supported": "LoraLoaderModelOnly" in catalog,
                 "defaults": {
