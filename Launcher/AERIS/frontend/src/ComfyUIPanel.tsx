@@ -5,6 +5,7 @@ import AIImageEditDialog from './AIImageEditDialog'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 type Status = { status: string; owner?: string; queue_running?: number; queue_pending?: number; error?: string; system?: Record<string, unknown> }
+type GPUStatus = { owner: string; last_error?: string | null; waiting_ollama?: number; waiting_comfyui?: number; owner_since?: number | null }
 type Job = { id: string; status: string; phase?: string; progress?: number; created_at: number; updated_at: number; error?: string | null; metadata?: Record<string, unknown>; outputs?: { filename: string; subfolder?: string; type?: string }[] }
 type Architecture = {
   id: string
@@ -46,6 +47,7 @@ function makeCheckpointWorkflow(checkpoint: string, prompt: string, negative: st
 
 export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Props) {
   const [status, setStatus] = useState<Status | null>(null)
+  const [gpuStatus, setGpuStatus] = useState<GPUStatus | null>(null)
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null)
   const [architecture, setArchitecture] = useState('auto')
   const [checkpoint, setCheckpoint] = useState('')
@@ -83,8 +85,9 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
 
   const refresh = useCallback(async () => {
     try {
-      const [nextStatus, nextJobs, nextManualEdits] = await Promise.all([request<Status>('/status'), request<Job[]>('/jobs'), request<ManualEdit[]>('/manual-edits')])
+      const [nextStatus, nextJobs, nextManualEdits, nextGpuStatus] = await Promise.all([request<Status>('/status'), request<Job[]>('/jobs'), request<ManualEdit[]>('/manual-edits'), request<GPUStatus>('/gpu-status')])
       setStatus(nextStatus)
+      setGpuStatus(nextGpuStatus)
       setJobs(nextJobs)
       setManualEdits(nextManualEdits.map(item => ({ ...item, url: item.url.startsWith('http') ? item.url : API + item.url })))
       if (nextStatus.status === 'ready' || nextStatus.status === 'busy') {
@@ -158,6 +161,18 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
     }
   }
 
+  async function retryGPURelease() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request<GPUStatus>('/gpu/retry-release', { method: 'POST' })
+      setGpuStatus(result)
+      setNotice('GPU release recovery completed. Ollama can resume.')
+      await refresh()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'GPU release recovery failed.')
+    } finally { setBusy(false) }
+  }
+
   async function start() {
     setBusy(true); setError('')
     try { await request('/start', { method: 'POST' }); await refresh() }
@@ -223,7 +238,8 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
   return <div className="studio-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="studio-panel" role="dialog" aria-modal="true" aria-label="AERIS Image Studio">
       <header className="studio-header"><div><span>LOCAL MEDIA GENERATION</span><h2>Image Studio</h2></div><button onClick={onClose} aria-label="Close Image Studio">×</button></header>
-      <div className="studio-status"><span className={'studio-dot ' + (status?.status === 'ready' || status?.status === 'busy' ? 'online' : '')}/><strong>{status?.status ?? 'Checking ComfyUI…'}</strong><span>{status?.owner ? (status.owner === 'aeris' ? 'Managed by AERIS' : 'External instance') : ''}</span><span className="studio-queue">Queue {status?.queue_running ?? 0} running · {status?.queue_pending ?? 0} pending</span>{status?.status === 'not_running' && <button disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Start ComfyUI'}</button>}</div>
+      <div className="studio-status"><span className={'studio-dot ' + (status?.status === 'ready' || status?.status === 'busy' ? 'online' : '')}/><strong>{status?.status ?? 'Checking ComfyUI…'}</strong><span>{status?.owner ? (status.owner === 'aeris' ? 'Managed by AERIS' : 'External instance') : ''}</span><span className="studio-queue">Queue {status?.queue_running ?? 0} running · {status?.queue_pending ?? 0} pending</span><span className="studio-queue">GPU {gpuStatus?.owner ?? 'checking'} · {gpuStatus?.waiting_ollama ?? 0} Ollama / {gpuStatus?.waiting_comfyui ?? 0} image waiters</span>{gpuStatus?.owner === 'comfyui_release_error' && <button disabled={busy} onClick={() => void retryGPURelease()}>{busy ? 'Recovering…' : 'Retry GPU release'}</button>}{status?.status === 'not_running' && <button disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Start ComfyUI'}</button>}</div>
+      {gpuStatus?.last_error && <p className="studio-error">GPU recovery: {gpuStatus.last_error}</p>}
       {status?.status === 'not_running' && <p className="studio-hint">ComfyUI is not reachable. AERIS can launch it when COMFYUI_LAUNCH_SCRIPT is configured, or connect automatically when you start it yourself.</p>}
       <div className="studio-form">
         <label>WORKFLOW / ARCHITECTURE<select value={architecture} onChange={(event) => setArchitecture(event.target.value)}>
@@ -257,7 +273,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
         <button className="studio-generate" onClick={() => void generate()} disabled={generating || (isFlux ? !fluxReady : !selectedCheckpoint) || !prompt.trim() || !['ready', 'busy'].includes(status?.status ?? '')}>{generating ? 'Queueing…' : 'Generate image'}</button>
       </div>
       {notice && <p className="studio-notice">{notice}</p>}{error && <p className="studio-error">{error}</p>}
-      <div className="studio-history"><h3>JOB HISTORY {activeJob ? '· GENERATING' : ''}</h3>{jobs.length === 0 ? <p>No image jobs yet.</p> : jobs.slice(0, 8).map(job => <div className="studio-job" key={job.id}><div><strong>{job.status}</strong><small>{new Date(job.created_at * 1000).toLocaleString()}</small>{job.error && <small className="studio-error">{job.error}</small>}{job.metadata?.kind === 'ai_edit' && <small>AI edit · {String(job.metadata.vision_model ?? 'Vision model')}</small>}</div><span>{job.outputs?.length ?? 0} image(s)</span></div>)}</div>
+      <div className="studio-history"><h3>JOB HISTORY {activeJob ? '· GENERATING' : ''}</h3>{jobs.length === 0 ? <p>No image jobs yet.</p> : jobs.slice(0, 8).map(job => <div className="studio-job" key={job.id}><div><strong>{job.status}</strong><small>{job.phase ?? 'Image operation'} · {job.progress ?? 0}%</small><small>{new Date(job.created_at * 1000).toLocaleString()}</small>{job.error && <small className="studio-error">{job.error}</small>}{job.metadata?.kind === 'ai_edit' && <small>AI edit · {String(job.metadata.vision_model ?? 'Vision model')}</small>}</div><span>{job.outputs?.length ?? 0} image(s)</span></div>)}</div>
       {(latestImages.length > 0 || manualEdits.length > 0) && <div className="studio-gallery"><h3>IMAGE GALLERY · {latestImages.length + manualEdits.length}</h3>
         {latestImages.slice(0, 8).map(item => <div className="studio-image-card" key={item.jobId + item.filename}>
           <a href={imageUrl(item)} target="_blank" rel="noreferrer"><img src={imageUrl(item)} alt="Generated by AERIS" loading="lazy"/></a>
@@ -269,7 +285,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
         </div>)}
       </div>}
       {editorTarget && <ManualImageEditor src={editorTarget.src} title={editorTarget.title} onClose={() => setEditorTarget(null)} onSaved={image => { setManualEdits(current => [{ ...image, created_at: Date.now() / 1000 }, ...current]); setNotice('Edited copy saved to the local gallery.') }}/>}
-      {aiEditTarget && <AIImageEditDialog src={aiEditTarget.src} title={aiEditTarget.title} models={ollamaModels} onClose={() => setAiEditTarget(null)} onQueued={(job, preparedPrompt) => { setNotice('Qwen3.5 prepared the edit and FLUX.2 Klein job ' + job.id.slice(0, 8) + ' was queued.'); void refresh() }}/>}
+      {aiEditTarget && <AIImageEditDialog src={aiEditTarget.src} title={aiEditTarget.title} models={ollamaModels} onClose={() => setAiEditTarget(null)} onQueued={(job, _preparedPrompt) => { setNotice('Qwen3.5 prepared the edit and FLUX.2 Klein job ' + job.id.slice(0, 8) + ' was queued.'); void refresh() }}/>}
     </section>
   </div>
 }
