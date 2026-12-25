@@ -200,12 +200,17 @@ class ComfyUIManager:
             try:
                 await runner(workflow, timeout, job_id)
             except asyncio.CancelledError:
-                job.update(status="interrupted", phase="interrupted", error="AERIS stopped while this job was active.", finished_at=time.time(), updated_at=time.time())
-                self._save_job(job)
+                changes = {"status": "interrupted", "phase": "interrupted",
+                           "error": "AERIS stopped while this job was active.", "finished_at": time.time()}
+                if self.update_job(job_id, **changes) is None:
+                    job.update(changes, updated_at=time.time())
+                    self._save_job(job)
                 raise
             except Exception as exc:
-                job.update(status="failed", phase="failed", error=str(exc), finished_at=time.time(), updated_at=time.time())
-                self._save_job(job)
+                changes = {"status": "failed", "phase": "failed", "error": str(exc), "finished_at": time.time()}
+                if self.update_job(job_id, **changes) is None:
+                    job.update(changes, updated_at=time.time())
+                    self._save_job(job)
             finally:
                 self._tasks.pop(job_id, None)
         task = asyncio.create_task(work(), name=f"aeris-comfyui-{job_id}")
