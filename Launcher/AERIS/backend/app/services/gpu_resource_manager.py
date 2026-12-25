@@ -22,10 +22,25 @@ class GPUResourceManager:
         self._lock = asyncio.Lock()
         self._owner = "idle"
         self._last_error: str | None = None
+        self._owner_since: float | None = None
+        self._waiting_ollama = 0
+        self._waiting_comfyui = 0
+
+    def _set_owner(self, owner: str, error: str | None = None) -> None:
+        if owner != self._owner:
+            self._owner_since = asyncio.get_running_loop().time()
+        self._owner = owner
+        self._last_error = error
 
     def status(self) -> dict[str, Any]:
-        return {"owner": self._owner, "last_error": self._last_error,
-                "exclusive": self._owner in {"ollama", "comfyui", "comfyui_release_error"}}
+        return {
+            "owner": self._owner,
+            "last_error": self._last_error,
+            "owner_since": self._owner_since,
+            "waiting_ollama": self._waiting_ollama,
+            "waiting_comfyui": self._waiting_comfyui,
+            "exclusive": self._owner in {"ollama", "comfyui", "comfyui_release_error"},
+        }
 
     async def _unload_ollama(self, timeout: float = 30.0) -> None:
         try:
@@ -64,6 +79,7 @@ class GPUResourceManager:
     @asynccontextmanager
     async def ollama_slot(self, timeout: float | None = None) -> AsyncIterator[None]:
         """Acquire the shared GPU slot, optionally failing instead of waiting forever."""
+        self._waiting_ollama += 1
         try:
             if timeout is None:
                 await self._lock.acquire()
@@ -73,18 +89,19 @@ class GPUResourceManager:
             raise GPUResourceError(
                 f"The GPU is currently occupied by {self._owner}; Ollama could not acquire it within {timeout:g} seconds."
             ) from exc
+        finally:
+            self._waiting_ollama = max(0, self._waiting_ollama - 1)
 
         try:
             if self._owner == "comfyui_release_error":
                 raise GPUResourceError(
                     "ComfyUI model release could not be confirmed. Retry the ComfyUI release before using Ollama."
                 )
-            self._owner = "ollama"
-            self._last_error = None
+            self._set_owner("ollama")
             try:
                 yield
             finally:
-                self._owner = "idle"
+                self._set_owner("idle")
         finally:
             self._lock.release()
 
@@ -92,9 +109,13 @@ class GPUResourceManager:
     async def comfyui_slot(
         self, release_models: Callable[[], Awaitable[None]]
     ) -> AsyncIterator[None]:
-        async with self._lock:
-            self._owner = "comfyui"
-            self._last_error = None
+        self._waiting_comfyui += 1
+        try:
+            await self._lock.acquire()
+        finally:
+            self._waiting_comfyui = max(0, self._waiting_comfyui - 1)
+        try:
+            self._set_owner("comfyui")
             try:
                 await self._unload_ollama()
                 yield
@@ -102,14 +123,12 @@ class GPUResourceManager:
                 try:
                     await release_models()
                 except Exception as exc:
-                    self._owner = "comfyui_release_error"
-                    self._last_error = str(exc)
+                    self._set_owner("comfyui_release_error", str(exc))
                     raise GPUResourceError(
                         "ComfyUI finished, but its model/VRAM release could not be confirmed. Ollama remains blocked."
                     ) from exc
                 else:
-                    self._owner = "idle"
-                    self._last_error = None
+                    self._set_owner("idle")
 
     async def recover_startup(
         self,
@@ -122,11 +141,10 @@ class GPUResourceManager:
             try:
                 status = await get_comfyui_status()
                 if status.get("status") not in {"ready", "busy"}:
-                    self._owner = "idle"
-                    self._last_error = None
+                    self._set_owner("idle")
                     return self.status()
                 if status.get("queue_running", 0) or status.get("queue_pending", 0):
-                    self._owner = "comfyui_release_error"
+                    self._set_owner("comfyui_release_error")
                     self._last_error = (
                         "ComfyUI had queued/running work when AERIS started. "
                         "Wait for its queue to drain, then retry GPU release."
@@ -134,11 +152,9 @@ class GPUResourceManager:
                     return self.status()
                 await release_models()
             except Exception as exc:
-                self._owner = "comfyui_release_error"
-                self._last_error = f"Startup GPU reconciliation failed: {exc}"
+                self._set_owner("comfyui_release_error", f"Startup GPU reconciliation failed: {exc}")
                 return self.status()
-            self._owner = "idle"
-            self._last_error = None
+            self._set_owner("idle")
             return self.status()
 
     async def retry_comfyui_release(
@@ -148,8 +164,7 @@ class GPUResourceManager:
             if self._owner != "comfyui_release_error":
                 return self.status()
             await release_models()
-            self._owner = "idle"
-            self._last_error = None
+            self._set_owner("idle")
             return self.status()
 
 gpu_resources = GPUResourceManager()
