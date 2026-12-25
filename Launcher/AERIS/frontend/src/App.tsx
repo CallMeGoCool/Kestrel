@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import MessageRenderer from './MessageRenderer'
 import ComfyUIPanel from './ComfyUIPanel'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
@@ -387,7 +388,7 @@ function App() {
                 <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
                 <div className="message-body">
                   <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
-                  <div className="message-content">{item.content || (busy ? <span className="typing-caret">▋</span> : '')}</div>
+                  <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>
                   {imageJobId && <div className="message-generated-media">
                     {!imageJob && <span className="message-generated-status">Image job queued…</span>}
                     {imageJob && !['completed', 'failed', 'interrupted'].includes(imageJob.status) && <span className="message-generated-status">{imageJob.phase ?? imageJob.status} · {imageJob.progress ?? 0}%</span>}
