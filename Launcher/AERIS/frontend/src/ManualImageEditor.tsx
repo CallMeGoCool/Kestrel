@@ -16,7 +16,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const originalImageRef = useRef<HTMLImageElement | null>(null)
-  const baseSnapshotRef = useRef<HTMLCanvasElement | null>(null)
   const cropStart = useRef<Point | null>(null)
   const [brightness, setBrightness] = useState(100)
   const [contrast, setContrast] = useState(100)
@@ -51,7 +50,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       snapshot.width = image.naturalWidth
       snapshot.height = image.naturalHeight
       snapshot.getContext('2d')?.drawImage(image, 0, 0)
-      baseSnapshotRef.current = snapshot
       const context = canvas.getContext('2d')
       context?.drawImage(snapshot, 0, 0)
     }
@@ -63,7 +61,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       image.onerror = null
       imageRef.current = null
       originalImageRef.current = null
-      baseSnapshotRef.current = null
       const canvas = canvasRef.current
       const overlay = overlayRef.current
       if (canvas) { canvas.width = 0; canvas.height = 0 }
@@ -120,7 +117,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       snapshot.width = original.naturalWidth
       snapshot.height = original.naturalHeight
       snapshot.getContext('2d')?.drawImage(original, 0, 0)
-      baseSnapshotRef.current = snapshot
       canvas.width = original.naturalWidth
       canvas.height = original.naturalHeight
       overlay.width = original.naturalWidth
@@ -188,7 +184,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       overlay.width = nextWidth
       overlay.height = nextHeight
       source.getContext('2d')?.drawImage(transformedImage, 0, 0)
-      baseSnapshotRef.current = output
       overlay.getContext('2d')?.clearRect(0, 0, nextWidth, nextHeight)
       setCrop(null)
       setOutputWidth(nextWidth)
@@ -221,7 +216,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     source.height = overlay.height = height
     source.getContext('2d')?.drawImage(baseCrop, 0, 0)
     overlay.getContext('2d')?.clearRect(0, 0, width, height)
-    baseSnapshotRef.current = baseCrop
     setCrop(null)
     setOutputWidth(width)
     setOutputHeight(height)
