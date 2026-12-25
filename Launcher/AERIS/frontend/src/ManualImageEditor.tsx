@@ -113,10 +113,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const overlay = overlayRef.current
     if (original && canvas && overlay) {
       imageRef.current = original
-      const snapshot = document.createElement('canvas')
-      snapshot.width = original.naturalWidth
-      snapshot.height = original.naturalHeight
-      snapshot.getContext('2d')?.drawImage(original, 0, 0)
       canvas.width = original.naturalWidth
       canvas.height = original.naturalHeight
       overlay.width = original.naturalWidth
@@ -188,7 +184,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       setCrop(null)
       setOutputWidth(nextWidth)
       setOutputHeight(nextHeight)
-      setTransformNote('Transform applied. The editor history was reset; your original gallery image remains unchanged.')
+      setTransformNote('Transform applied. Your original gallery image remains unchanged.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not transform the image.')
     } finally {
