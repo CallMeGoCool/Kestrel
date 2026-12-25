@@ -1,5 +1,7 @@
 """ComfyUI lifecycle, model discovery, workflow and output endpoints."""
 import asyncio
+import base64
+import binascii
 import os
 import logging
 import uuid
@@ -13,7 +15,8 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.comfyui_manager import manager
-from app.services.comfyui_workflows import build_flux2_klein_workflow
+from app.services.comfyui_workflows import build_flux2_klein_workflow, build_flux2_klein_img2img_workflow
+from app.models.ollama import show_model
 from app.services.gpu_resource_manager import gpu_resources, GPUResourceError
 
 logger = logging.getLogger(__name__)
@@ -70,6 +73,8 @@ async def _read_node_catalog() -> dict:
         "KSampler",
         "VAEDecode",
         "SaveImage",
+        "LoadImage",
+        "VAEEncode",
     )
     async with httpx.AsyncClient(timeout=20) as client:
         responses = await asyncio.gather(*(
@@ -114,6 +119,8 @@ def _model_catalog_response(catalog: dict) -> dict:
         "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode",
         "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "SaveImage",
     )
+    img2img_nodes = ("LoadImage", "VAEEncode")
+    missing_img2img_nodes = [name for name in img2img_nodes if name not in catalog]
     missing_nodes = [name for name in required_nodes if name not in catalog]
     missing_components = []
     if not klein_unets:
@@ -140,6 +147,8 @@ def _model_catalog_response(catalog: dict) -> dict:
                 "vaes": klein_vaes,
                 "loras": loras,
                 "lora_supported": "LoraLoaderModelOnly" in catalog,
+                "image_to_image_ready": ready and not missing_img2img_nodes,
+                "image_to_image_missing_nodes": missing_img2img_nodes,
                 "defaults": {
                     "clip_type": "flux2",
                     "width": 1024,
@@ -342,11 +351,7 @@ async def generate_with_comfyui(payload: WorkflowRequest):
         if current["status"] not in {"ready", "busy"}:
             await manager.start()
 
-        async def run_job(workflow, timeout, job_id):
-            async with gpu_resources.comfyui_slot(manager.release_models):
-                await manager.run_workflow(workflow, timeout=timeout, job_id=job_id)
-
-        return await manager.enqueue_workflow(payload.workflow, payload.timeout, run_job)
+        return await _enqueue_managed_workflow(payload.workflow, payload.timeout, metadata={"kind": "custom_workflow"})
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -362,6 +367,180 @@ async def retry_gpu_release():
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"ComfyUI GPU release is still unconfirmed: {exc}") from exc
+
+
+
+
+
+class AIEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image_base64: str = Field(min_length=32, max_length=28_000_000)
+    image_mime_type: str = Field(default="image/png", pattern=r"^image/(png|jpeg|webp)$")
+    vision_model: str = Field(min_length=1, max_length=256)
+    prompt: str = Field(min_length=1, max_length=6000)
+    denoise: float = Field(default=0.45, ge=0.15, le=0.85)
+    width: int = Field(default=768, ge=512, le=1024, multiple_of=64)
+    height: int = Field(default=768, ge=512, le=1024, multiple_of=64)
+    steps: int = Field(default=8, ge=4, le=32)
+    seed: int = Field(default=0, ge=0, le=2147483647)
+
+
+class ChatImageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(min_length=1, max_length=12000)
+    width: int = Field(default=768, ge=512, le=1024, multiple_of=64)
+    height: int = Field(default=768, ge=512, le=1024, multiple_of=64)
+    steps: int = Field(default=4, ge=4, le=20)
+    seed: int = Field(default=0, ge=0, le=2147483647)
+
+
+def _decode_image_payload(payload: AIEditRequest) -> bytes:
+    try:
+        raw = base64.b64decode(payload.image_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="The reference image is not valid base64 data.") from exc
+    if not raw or len(raw) > _MAX_MANUAL_EDIT_BYTES:
+        raise HTTPException(status_code=413, detail="Reference images must be between 1 byte and 20 MB.")
+    signatures = {
+        "image/png": bytes.fromhex("89504e470d0a1a0a"),
+        "image/jpeg": bytes.fromhex("ffd8ff"),
+        "image/webp": b"RIFF",
+    }
+    if not raw.startswith(signatures[payload.image_mime_type]):
+        raise HTTPException(status_code=415, detail="Reference image bytes do not match the declared image type.")
+    if payload.image_mime_type == "image/webp" and raw[8:12] != b"WEBP":
+        raise HTTPException(status_code=415, detail="Reference image is not a valid WebP container.")
+    return raw
+
+
+def _build_vision_edit_payload(model: str, prompt: str, image_base64: str) -> dict:
+    return {
+        "model": model,
+        "stream": False,
+        "think": False,
+        "keep_alive": 0,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are preparing an image-to-image edit instruction for FLUX.2 Klein. "
+                    "Inspect the supplied reference image and the user's requested change. "
+                    "Describe the visible subject, composition, camera framing, lighting, colours "
+                    "and important details that should remain unchanged. Then describe only the "
+                    "requested edits clearly and concretely. Preserve identity, pose, framing and "
+                    "all unmentioned details. Do not claim to see details that are not visible. "
+                    "Return one concise, self-contained image prompt only; no analysis or commentary."
+                ),
+            },
+            {"role": "user", "content": prompt, "images": [image_base64]},
+        ],
+        "options": {"temperature": 0.2, "num_predict": 420},
+    }
+
+
+def _extract_vision_edit_prompt(response_data: dict) -> str:
+    message = response_data.get("message", {})
+    result = message.get("content", "") if isinstance(message, dict) else ""
+    if not isinstance(result, str) or not result.strip():
+        raise RuntimeError("The vision model returned no usable image-edit instruction.")
+    return result.strip()
+
+
+async def _enqueue_managed_workflow(workflow: dict, timeout: int = 900, metadata: dict | None = None):
+    async def run_job(graph, job_timeout, job_id):
+        async with gpu_resources.comfyui_slot(manager.release_models):
+            await manager.run_workflow(graph, timeout=job_timeout, job_id=job_id)
+    return await manager.enqueue_workflow(workflow, timeout, run_job, metadata=metadata)
+
+
+@router.post("/ai-edit")
+async def create_ai_edit(payload: AIEditRequest):
+    """Use a verified vision-capable Ollama model, then queue a FLUX.2 Klein img2img edit."""
+    image_bytes = _decode_image_payload(payload)
+    try:
+        vision_info = await asyncio.to_thread(show_model, payload.vision_model)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not verify the selected Ollama vision model: {exc}") from exc
+    capabilities = vision_info.get("capabilities", [])
+    if not isinstance(capabilities, list) or "vision" not in capabilities:
+        raise HTTPException(status_code=422, detail="The selected Ollama model does not advertise vision capability.")
+
+    encoded_image = base64.b64encode(image_bytes).decode("ascii")
+    ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    try:
+        async with gpu_resources.ollama_slot(timeout=90):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(240.0, connect=10.0)) as client:
+                vision_response = await client.post(
+                    f"{ollama_url}/api/chat",
+                    json=_build_vision_edit_payload(payload.vision_model, payload.prompt, encoded_image),
+                )
+                vision_response.raise_for_status()
+                edit_prompt = _extract_vision_edit_prompt(vision_response.json())
+    except (GPUResourceError, httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=f"Vision analysis failed: {exc}") from exc
+
+    models = await _get_model_catalog()
+    architecture = models["architectures"]["flux2_klein_gguf"]
+    if not architecture["image_to_image_ready"]:
+        raise HTTPException(
+            status_code=409,
+            detail="FLUX.2 Klein image-to-image is unavailable. Missing nodes: "
+            + (", ".join(architecture["image_to_image_missing_nodes"]) or "base architecture is not ready") + ".",
+        )
+    unet_name = architecture["diffusion_models"][0]
+    clip_name = architecture["text_encoders"][0]
+    vae_name = architecture["vaes"][0]
+    extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[payload.image_mime_type]
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            upload = await client.post(
+                f"{manager.base_url}/upload/image",
+                data={"type": "input", "overwrite": "true"},
+                files={"image": (f"aeris-reference-{uuid.uuid4().hex}.{extension}", image_bytes, payload.image_mime_type)},
+            )
+            upload.raise_for_status()
+            uploaded = upload.json()
+        image_name = uploaded.get("name")
+        if not isinstance(image_name, str) or not image_name:
+            raise RuntimeError("ComfyUI did not return the uploaded reference image name.")
+        workflow = build_flux2_klein_img2img_workflow(
+            unet_name=unet_name, clip_name=clip_name, vae_name=vae_name,
+            prompt=edit_prompt, image_name=image_name,
+            width=payload.width, height=payload.height, steps=payload.steps,
+            seed=payload.seed, denoise=payload.denoise,
+        )
+        job = await _enqueue_managed_workflow(
+            workflow, metadata={
+                "kind": "ai_edit", "vision_model": payload.vision_model,
+                "requested_edit": payload.prompt, "prepared_prompt": edit_prompt,
+                "reference_image": image_name, "denoise": payload.denoise,
+            },
+        )
+        return {"job": job, "prepared_prompt": edit_prompt, "vision_model": payload.vision_model}
+    except (httpx.HTTPError, RuntimeError, GPUResourceError) as exc:
+        raise HTTPException(status_code=503, detail=f"Could not queue the FLUX.2 Klein image edit: {exc}") from exc
+
+
+@router.post("/chat-generate")
+async def generate_image_from_chat(payload: ChatImageRequest):
+    """Chat entry point for the same FLUX.2 Klein generation service used by Image Studio."""
+    models = await _get_model_catalog()
+    architecture = models["architectures"]["flux2_klein_gguf"]
+    if not architecture["ready"]:
+        raise HTTPException(status_code=409, detail="FLUX.2 Klein is not ready in the current ComfyUI installation.")
+    workflow = build_flux2_klein_workflow(
+        unet_name=architecture["diffusion_models"][0],
+        clip_name=architecture["text_encoders"][0],
+        vae_name=architecture["vaes"][0],
+        prompt=payload.prompt,
+        width=payload.width, height=payload.height, steps=payload.steps,
+        seed=payload.seed,
+    )
+    try:
+        job = await _enqueue_managed_workflow(workflow, metadata={"kind": "chat_image", "prompt": payload.prompt})
+        return {"job": job}
+    except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 # Manual edits are stored separately from ComfyUI outputs. The browser editor
