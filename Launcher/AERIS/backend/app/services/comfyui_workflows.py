@@ -115,29 +115,30 @@ def build_flux2_klein_img2img_workflow(
         "2": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": clip_name, "type": "flux2"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}},
         "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
-        "5": {"class_type": "LoadImage", "inputs": {"image": image_name}},
-        "6": {
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["2", 0]}},
+        "6": {"class_type": "LoadImage", "inputs": {"image": image_name}},
+        "7": {
             "class_type": "ImageScale",
-            "inputs": {"upscale_method": "lanczos", "width": width, "height": height, "crop": "center", "image": ["5", 0]},
+            "inputs": {"upscale_method": "lanczos", "width": width, "height": height, "crop": "center", "image": ["6", 0]},
         },
-        "7": {"class_type": "VAEEncode", "inputs": {"pixels": ["6", 0], "vae": ["3", 0]}},
+        "8": {"class_type": "VAEEncode", "inputs": {"pixels": ["7", 0], "vae": ["3", 0]}},
     }
     model_output: list[str | int] = ["1", 0]
-    sampler_id, decode_id, save_id = "8", "9", "10"
+    sampler_id, decode_id, save_id = "9", "10", "11"
     if lora_name:
-        workflow["8"] = {
+        workflow["9"] = {
             "class_type": "LoraLoaderModelOnly",
             "inputs": {"model": ["1", 0], "lora_name": lora_name, "strength_model": lora_strength},
         }
-        model_output = ["8", 0]
-        sampler_id, decode_id, save_id = "9", "10", "11"
+        model_output = ["9", 0]
+        sampler_id, decode_id, save_id = "10", "11", "12"
     workflow[sampler_id] = {
         "class_type": "KSampler",
         "inputs": {
             "seed": seed, "steps": steps, "cfg": 1.0,
             "sampler_name": "euler", "scheduler": "simple", "denoise": denoise,
-            "model": model_output, "positive": ["4", 0], "negative": ["4", 0],
-            "latent_image": ["7", 0],
+            "model": model_output, "positive": ["4", 0], "negative": ["5", 0],
+            "latent_image": ["8", 0],
         },
     }
     workflow[decode_id] = {"class_type": "VAEDecode", "inputs": {"samples": [sampler_id, 0], "vae": ["3", 0]}}
