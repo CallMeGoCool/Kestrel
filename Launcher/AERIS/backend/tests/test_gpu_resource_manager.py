@@ -22,6 +22,7 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             manager._owner = "idle"
             manager._lock.release()
+        self.assertEqual(manager.status()["waiting_ollama"], 0)
 
     async def test_comfyui_slot_unloads_ollama_and_releases_comfyui_models(self):
         manager = GPUResourceManager()
@@ -40,6 +41,7 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
                 async with manager.comfyui_slot(release):
                     pass
         self.assertEqual(manager.status()["owner"], "comfyui_release_error")
+        self.assertFalse(manager._lock.locked())
         with self.assertRaises(GPUResourceError):
             async with manager.ollama_slot():
                 pass
