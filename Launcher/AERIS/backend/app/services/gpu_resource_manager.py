@@ -122,6 +122,10 @@ class GPUResourceManager:
         finally:
             self._waiting_comfyui = max(0, self._waiting_comfyui - 1)
         try:
+            if self._owner == "comfyui_release_error":
+                raise GPUResourceError(
+                    "ComfyUI model release could not be confirmed. Retry the GPU release before starting another image job."
+                )
             self._set_owner("comfyui")
             try:
                 await self._unload_ollama()
