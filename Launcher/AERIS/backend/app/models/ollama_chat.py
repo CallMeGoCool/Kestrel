@@ -96,7 +96,7 @@ class OllamaChatProvider(ModelProvider):
             payload["keep_alive"] = request.keep_alive
 
         try:
-            async with gpu_resources.ollama_slot():
+            async with gpu_resources.ollama_slot(timeout=self.timeout):
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(
                         self.timeout,
