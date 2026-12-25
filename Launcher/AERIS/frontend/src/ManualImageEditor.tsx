@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './ManualImageEditor.css'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 type Point = { x: number; y: number }
-type Stroke = { points: Point[]; size: number; erase: boolean; color: string }
 type Crop = { x: number; y: number; width: number; height: number }
 type Props = {
   src: string
@@ -18,16 +17,10 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   const imageRef = useRef<HTMLImageElement | null>(null)
   const originalImageRef = useRef<HTMLImageElement | null>(null)
   const baseSnapshotRef = useRef<HTMLCanvasElement | null>(null)
-  const activeStroke = useRef<Stroke | null>(null)
   const cropStart = useRef<Point | null>(null)
-  const [mode, setMode] = useState<'crop' | 'brush' | 'eraser'>('crop')
   const [brightness, setBrightness] = useState(100)
   const [contrast, setContrast] = useState(100)
   const [saturation, setSaturation] = useState(100)
-  const [brushSize, setBrushSize] = useState(24)
-  const [brushColor, setBrushColor] = useState('#ffffff')
-  const [strokes, setStrokes] = useState<Stroke[]>([])
-  const [redo, setRedo] = useState<Stroke[]>([])
   const [crop, setCrop] = useState<Crop | null>(null)
   const [saving, setSaving] = useState(false)
   const [transforming, setTransforming] = useState(false)
@@ -71,7 +64,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       imageRef.current = null
       originalImageRef.current = null
       baseSnapshotRef.current = null
-      activeStroke.current = null
       const canvas = canvasRef.current
       const overlay = overlayRef.current
       if (canvas) { canvas.width = 0; canvas.height = 0 }
@@ -79,45 +71,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     }
   }, [src])
 
-  useEffect(() => {
-    const base = canvasRef.current
-    const overlay = overlayRef.current
-    const baseContext = base?.getContext('2d')
-    const overlayContext = overlay?.getContext('2d')
-    if (!base || !overlay || !baseContext || !overlayContext) return
-    baseContext.clearRect(0, 0, base.width, base.height)
-    if (baseSnapshotRef.current) baseContext.drawImage(baseSnapshotRef.current, 0, 0)
-    else if (imageRef.current) baseContext.drawImage(imageRef.current, 0, 0)
-    overlayContext.clearRect(0, 0, overlay.width, overlay.height)
-    for (const stroke of strokes) {
-      if (stroke.erase) {
-        drawStroke(baseContext, stroke)
-        drawStroke(overlayContext, stroke)
-      } else drawStroke(overlayContext, stroke)
-    }
-  }, [strokes])
-
-  function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
-    if (!stroke.points.length) return
-    context.save()
-    context.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over'
-    context.strokeStyle = stroke.color
-    context.fillStyle = stroke.color
-    context.lineWidth = stroke.size
-    context.lineCap = 'round'
-    context.lineJoin = 'round'
-    if (stroke.points.length === 1) {
-      context.beginPath()
-      context.arc(stroke.points[0].x, stroke.points[0].y, stroke.size / 2, 0, Math.PI * 2)
-      context.fill()
-    } else {
-      context.beginPath()
-      context.moveTo(stroke.points[0].x, stroke.points[0].y)
-      stroke.points.slice(1).forEach(point => context.lineTo(point.x, point.y))
-      context.stroke()
-    }
-    context.restore()
-  }
 
   function pointFromEvent(event: PointerEvent<HTMLCanvasElement>): Point {
     const canvas = event.currentTarget
@@ -132,75 +85,26 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     if (!imageRef.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
     const point = pointFromEvent(event)
-    if (mode === 'crop') {
-      cropStart.current = point
-      setCrop({ x: point.x, y: point.y, width: 0, height: 0 })
-      return
-    }
-    const stroke: Stroke = { points: [point], size: brushSize * (canvasRef.current?.width ?? 1000) / 900, erase: mode === 'eraser', color: brushColor }
-    activeStroke.current = stroke
-    if (mode === 'eraser') {
-      const baseContext = canvasRef.current?.getContext('2d')
-      const overlayContext = overlayRef.current?.getContext('2d')
-      if (baseContext) drawStroke(baseContext, stroke)
-      if (overlayContext) drawStroke(overlayContext, stroke)
-    } else {
-      const context = overlayRef.current?.getContext('2d')
-      if (context) drawStroke(context, stroke)
-    }
+    cropStart.current = point
+    setCrop({ x: point.x, y: point.y, width: 0, height: 0 })
   }
 
   function pointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (!cropStart.current) return
     const point = pointFromEvent(event)
-    if (mode === 'crop' && cropStart.current) {
-      const start = cropStart.current
-      setCrop({ x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) })
-      return
-    }
-    const stroke = activeStroke.current
-    if (!stroke) return
-    const previous = stroke.points[stroke.points.length - 1]
-    const distance = Math.hypot(point.x - previous.x, point.y - previous.y)
-    if (distance < 1.5) return
-    if (stroke.points.length >= 8192) {
-      stroke.points = stroke.points.filter((_, index) => index % 2 === 0)
-    }
-    stroke.points.push(point)
-    const segment = { ...stroke, points: [previous, point] }
-    if (stroke.erase) {
-      const baseContext = canvasRef.current?.getContext('2d')
-      const overlayContext = overlayRef.current?.getContext('2d')
-      if (baseContext) drawStroke(baseContext, segment)
-      if (overlayContext) drawStroke(overlayContext, segment)
-    } else {
-      const context = overlayRef.current?.getContext('2d')
-      if (context) drawStroke(context, segment)
-    }
+    const start = cropStart.current
+    setCrop({
+      x: Math.min(start.x, point.x),
+      y: Math.min(start.y, point.y),
+      width: Math.abs(point.x - start.x),
+      height: Math.abs(point.y - start.y),
+    })
   }
 
   function pointerUp() {
-    if (cropStart.current) {
-      cropStart.current = null
-      return
-    }
-    if (activeStroke.current) {
-      setStrokes(current => [...current.slice(-29), activeStroke.current as Stroke])
-      setRedo([])
-      activeStroke.current = null
-    }
+    cropStart.current = null
   }
 
-  function undo() {
-    if (!strokes.length) return
-    setRedo(items => [...items, strokes[strokes.length - 1]])
-    setStrokes(strokes.slice(0, -1))
-  }
-
-  function redoStroke() {
-    if (!redo.length) return
-    setStrokes(items => [...items, redo[redo.length - 1]])
-    setRedo(redo.slice(0, -1))
-  }
 
   function resetAdjustments() {
     setBrightness(100); setContrast(100); setSaturation(100)
@@ -228,8 +132,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     }
     setResizeEnabled(false)
     setCrop(null)
-    setStrokes([])
-    setRedo([])
     resetAdjustments()
     setTransformNote('All edits reset to the original image.')
     setError('')
@@ -288,8 +190,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       source.getContext('2d')?.drawImage(transformedImage, 0, 0)
       baseSnapshotRef.current = output
       overlay.getContext('2d')?.clearRect(0, 0, nextWidth, nextHeight)
-      setStrokes([])
-      setRedo([])
       setCrop(null)
       setOutputWidth(nextWidth)
       setOutputHeight(nextHeight)
@@ -322,8 +222,6 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     source.getContext('2d')?.drawImage(baseCrop, 0, 0)
     overlay.getContext('2d')?.clearRect(0, 0, width, height)
     baseSnapshotRef.current = baseCrop
-    setStrokes([])
-    setRedo([])
     setCrop(null)
     setOutputWidth(width)
     setOutputHeight(height)
@@ -379,12 +277,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
           </div>
         </div>
         <aside className="manual-editor-tools">
-          <div className="manual-tool-tabs">
-            <button className={mode === 'crop' ? 'active' : ''} onClick={() => setMode('crop')}>Crop</button>
-            <button className={mode === 'brush' ? 'active' : ''} onClick={() => setMode('brush')}>Brush</button>
-            <button className={mode === 'eraser' ? 'active' : ''} onClick={() => setMode('eraser')}>Eraser</button>
-          </div>
-          {mode === 'crop' && <div className="manual-tool-section"><h3>CROP SELECTION</h3><p>{crop && crop.width >= 2 && crop.height >= 2 ? `Selected ${Math.round(crop.width)} × ${Math.round(crop.height)} px` : 'Drag on the image to select the area to keep.'}</p><div className="manual-transform-actions"><button onClick={applyCrop} disabled={!crop || crop.width < 2 || crop.height < 2}>Apply crop</button><button onClick={() => setCrop(null)} disabled={!crop}>Clear selection</button></div></div>}
+          <div className="manual-tool-section"><h3>CROP SELECTION</h3><p>{crop && crop.width >= 2 && crop.height >= 2 ? `Selected ${Math.round(crop.width)} × ${Math.round(crop.height)} px` : 'Drag on the image to select the area to keep.'}</p><div className="manual-transform-actions"><button onClick={applyCrop} disabled={!crop || crop.width < 2 || crop.height < 2}>Apply crop</button><button onClick={() => setCrop(null)} disabled={!crop}>Clear selection</button></div></div>}
           <div className="manual-tool-section"><h3>TRANSFORM & SIZE</h3>
             <div className="manual-transform-actions">
               <button onClick={() => void transformImage('rotate-left')} disabled={transforming}>↶ Rotate</button>
@@ -405,8 +298,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <label>Saturation <output>{saturation}%</output><input type="range" min="0" max="200" value={saturation} onChange={event => setSaturation(Number(event.target.value))}/></label>
             <button className="manual-quiet-button" onClick={resetAdjustments}>Reset adjustments</button>
           </div>
-          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush paints on a separate layer; eraser removes pixels. Saving always creates a separate copy.</p></div>}
-          <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={resetAll}>Reset all</button></div>
+          <div className="manual-history-actions"><button onClick={resetAll}>Reset all</button></div>
           <p className="manual-editor-note">Edits are applied to a new copy. Your original gallery image is never changed.</p>
           {transformNote && <p className="manual-editor-note">{transformNote}</p>}
           {error && <p className="manual-editor-error">{error}</p>}
