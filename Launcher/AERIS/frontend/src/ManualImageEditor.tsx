@@ -16,6 +16,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
+  const originalImageRef = useRef<HTMLImageElement | null>(null)
   const activeStroke = useRef<Stroke | null>(null)
   const cropStart = useRef<Point | null>(null)
   const [mode, setMode] = useState<'crop' | 'brush' | 'eraser'>('crop')
@@ -42,6 +43,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     image.onload = () => {
       if (!alive) return
       imageRef.current = image
+      originalImageRef.current = image
       setOutputWidth(image.naturalWidth)
       setOutputHeight(image.naturalHeight)
       const canvas = canvasRef.current
@@ -177,6 +179,30 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
 
   function resetAdjustments() {
     setBrightness(100); setContrast(100); setSaturation(100)
+  }
+
+  function resetAll() {
+    const original = originalImageRef.current
+    const canvas = canvasRef.current
+    const overlay = overlayRef.current
+    if (original && canvas && overlay) {
+      imageRef.current = original
+      canvas.width = original.naturalWidth
+      canvas.height = original.naturalHeight
+      overlay.width = original.naturalWidth
+      overlay.height = original.naturalHeight
+      canvas.getContext('2d')?.drawImage(original, 0, 0)
+      overlay.getContext('2d')?.clearRect(0, 0, overlay.width, overlay.height)
+      setOutputWidth(original.naturalWidth)
+      setOutputHeight(original.naturalHeight)
+    }
+    setResizeEnabled(false)
+    setCrop(null)
+    setStrokes([])
+    setRedo([])
+    resetAdjustments()
+    setTransformNote('All edits reset to the original image.')
+    setError('')
   }
 
   async function transformImage(kind: 'rotate-right' | 'rotate-left' | 'flip-horizontal' | 'flip-vertical') {
@@ -319,7 +345,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <button className="manual-quiet-button" onClick={resetAdjustments}>Reset adjustments</button>
           </div>
           {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush paints on a separate layer; eraser removes pixels. Saving always creates a separate copy.</p></div>}
-          <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={() => { setCrop(null); setStrokes([]); setRedo([]); resetAdjustments() }}>Reset all</button></div>
+          <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={resetAll}>Reset all</button></div>
           <p className="manual-editor-note">Edits are applied to a new copy. Your original gallery image is never changed.</p>
           {transformNote && <p className="manual-editor-note">{transformNote}</p>}
           {error && <p className="manual-editor-error">{error}</p>}
