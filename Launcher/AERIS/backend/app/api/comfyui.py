@@ -101,6 +101,13 @@ def _combo_choices(catalog: dict, node_name: str, input_name: str) -> list[str]:
     return []
 
 
+def _missing_required_inputs(catalog: dict, node_name: str, expected: tuple[str, ...]) -> list[str]:
+    required = catalog.get(node_name, {}).get("input", {}).get("required", {})
+    if not isinstance(required, dict):
+        return list(expected)
+    return [name for name in expected if name not in required]
+
+
 def _model_catalog_response(catalog: dict) -> dict:
     checkpoints = _combo_choices(catalog, "CheckpointLoaderSimple", "ckpt_name")
     all_unets = _combo_choices(catalog, "UnetLoaderGGUF", "unet_name")
@@ -120,8 +127,23 @@ def _model_catalog_response(catalog: dict) -> dict:
         "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode",
         "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "SaveImage",
     )
-    img2img_nodes = ("LoadImage", "ImageScale", "VAEEncode")
-    missing_img2img_nodes = [name for name in img2img_nodes if name not in catalog]
+    img2img_requirements = {
+        "LoadImage": ("image",),
+        "ImageScale": ("image", "upscale_method", "width", "height", "crop"),
+        "VAEEncode": ("pixels", "vae"),
+    }
+    missing_img2img_nodes = []
+    for node_name, expected_inputs in img2img_requirements.items():
+        if node_name not in catalog:
+            missing_img2img_nodes.append(node_name)
+            continue
+        missing_inputs = _missing_required_inputs(catalog, node_name, expected_inputs)
+        if missing_inputs:
+            missing_img2img_nodes.append(f"{node_name} (missing inputs: {', '.join(missing_inputs)})")
+    if "lanczos" not in _combo_choices(catalog, "ImageScale", "upscale_method"):
+        missing_img2img_nodes.append("ImageScale (missing lanczos resampling)")
+    if "center" not in _combo_choices(catalog, "ImageScale", "crop"):
+        missing_img2img_nodes.append("ImageScale (missing center crop mode)")
     missing_nodes = [name for name in required_nodes if name not in catalog]
     missing_components = []
     if not klein_unets:
