@@ -3,6 +3,7 @@ import asyncio
 import os
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -366,6 +367,7 @@ async def get_comfyui_image(
     filename: str = Query(min_length=1, max_length=255),
     subfolder: str = Query(default="", max_length=512),
     image_type: str = Query(default="output", alias="type", max_length=32),
+    download: bool = Query(default=False),
 ):
     try:
         async with httpx.AsyncClient(timeout=30) as client:
@@ -374,10 +376,13 @@ async def get_comfyui_image(
                 params={"filename": filename, "subfolder": subfolder, "type": image_type},
             )
             response.raise_for_status()
+        headers = {"Cache-Control": "no-store"}
+        if download:
+            headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
         return Response(
             content=response.content,
             media_type=response.headers.get("content-type", "application/octet-stream"),
-            headers={"Cache-Control": "no-store"},
+            headers=headers,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Could not retrieve ComfyUI output: {exc}") from exc
