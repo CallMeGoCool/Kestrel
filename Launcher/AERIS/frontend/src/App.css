@@ -25,3 +25,9 @@ button,select,textarea,input{font:inherit}button{cursor:pointer}button:disabled,
 .chat-image-job>a{display:block;width:112px;height:112px;overflow:hidden;border:1px solid #303849;border-radius:7px;background:#1b202b}
 .chat-image-job>a img{width:100%;height:100%;object-fit:cover}
 @media(max-width:700px){.chat-image-job>a{width:84px;height:84px}}
+
+.message-generated-media{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-top:12px;max-width:min(100%,620px)}
+.message-generated-status,.message-generated-error{flex:1 0 100%;color:#929caf;font-size:11px;line-height:1.5}
+.message-generated-error{color:#e6a2ac}
+.message-generated-image{display:block;max-width:100%;width:min(100%,560px);overflow:hidden;border:1px solid #303849;border-radius:12px;background:#151a24}
+.message-generated-image img{display:block;width:100%;height:auto;max-height:640px;object-fit:contain}
