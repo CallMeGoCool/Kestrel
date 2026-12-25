@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import './ManualImageEditor.css'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
@@ -82,7 +82,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     context.restore()
   }
 
-  function pointFromEvent(event: React.PointerEvent<HTMLCanvasElement>): Point {
+  function pointFromEvent(event: PointerEvent<HTMLCanvasElement>): Point {
     const canvas = event.currentTarget
     const rect = canvas.getBoundingClientRect()
     return {
