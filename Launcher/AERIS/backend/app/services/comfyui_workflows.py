@@ -91,3 +91,54 @@ def build_flux2_klein_workflow(
         "inputs": {"filename_prefix": "AERIS/Flux2Klein", "images": [decode_id, 0]},
     }
     return workflow
+
+
+
+def build_flux2_klein_img2img_workflow(
+    *,
+    unet_name: str,
+    clip_name: str,
+    vae_name: str,
+    prompt: str,
+    image_name: str,
+    width: int,
+    height: int,
+    steps: int,
+    seed: int,
+    denoise: float,
+    lora_name: str | None = None,
+    lora_strength: float = 0.75,
+) -> dict[str, dict[str, Any]]:
+    """Build FLUX.2 Klein image-to-image using ComfyUI's native image/latent nodes."""
+    workflow: dict[str, dict[str, Any]] = {
+        "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": unet_name}},
+        "2": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": clip_name, "type": "flux2"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
+        "5": {"class_type": "LoadImage", "inputs": {"image": image_name}},
+        "6": {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}},
+    }
+    model_output: list[str | int] = ["1", 0]
+    sampler_id, decode_id, save_id = "7", "8", "9"
+    if lora_name:
+        workflow["7"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": ["1", 0], "lora_name": lora_name, "strength_model": lora_strength},
+        }
+        model_output = ["7", 0]
+        sampler_id, decode_id, save_id = "8", "9", "10"
+    workflow[sampler_id] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "seed": seed, "steps": steps, "cfg": 1.0,
+            "sampler_name": "euler", "scheduler": "simple", "denoise": denoise,
+            "model": model_output, "positive": ["4", 0], "negative": ["4", 0],
+            "latent_image": ["6", 0],
+        },
+    }
+    workflow[decode_id] = {"class_type": "VAEDecode", "inputs": {"samples": [sampler_id, 0], "vae": ["3", 0]}}
+    workflow[save_id] = {
+        "class_type": "SaveImage",
+        "inputs": {"filename_prefix": "AERIS/AIEdit", "images": [decode_id, 0]},
+    }
+    return workflow
