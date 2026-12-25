@@ -74,6 +74,7 @@ async def _read_node_catalog() -> dict:
         "VAEDecode",
         "SaveImage",
         "LoadImage",
+        "ImageScale",
         "VAEEncode",
     )
     async with httpx.AsyncClient(timeout=20) as client:
@@ -119,7 +120,7 @@ def _model_catalog_response(catalog: dict) -> dict:
         "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode",
         "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "SaveImage",
     )
-    img2img_nodes = ("LoadImage", "VAEEncode")
+    img2img_nodes = ("LoadImage", "ImageScale", "VAEEncode")
     missing_img2img_nodes = [name for name in img2img_nodes if name not in catalog]
     missing_nodes = [name for name in required_nodes if name not in catalog]
     missing_components = []
