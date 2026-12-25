@@ -243,8 +243,8 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       if (!context) throw new Error('Your browser could not prepare the edited image.')
       context.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`
       context.drawImage(source, selected.x, selected.y, selected.width, selected.height, 0, 0, output.width, output.height)
-      context.filter = 'none'
       context.drawImage(overlay, selected.x, selected.y, selected.width, selected.height, 0, 0, output.width, output.height)
+      context.filter = 'none'
       const blob = await new Promise<Blob>((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the edited image.')), 'image/png'))
       const response = await fetch(API + '/api/tools/comfyui/manual-edits', {
         method: 'POST',
