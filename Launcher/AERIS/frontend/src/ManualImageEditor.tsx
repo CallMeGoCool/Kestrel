@@ -3,7 +3,7 @@ import './ManualImageEditor.css'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 type Point = { x: number; y: number }
-type Stroke = { points: Point[]; size: number; erase: boolean }
+type Stroke = { points: Point[]; size: number; erase: boolean; color: string }
 type Crop = { x: number; y: number; width: number; height: number }
 type Props = {
   src: string
@@ -23,6 +23,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   const [contrast, setContrast] = useState(100)
   const [saturation, setSaturation] = useState(100)
   const [brushSize, setBrushSize] = useState(24)
+  const [brushColor, setBrushColor] = useState('#ffffff')
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const [redo, setRedo] = useState<Stroke[]>([])
   const [crop, setCrop] = useState<Crop | null>(null)
@@ -57,25 +58,14 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     if (!canvas || !context) return
     context.clearRect(0, 0, canvas.width, canvas.height)
     for (const stroke of strokes) drawStroke(context, stroke)
-    if (crop) {
-      context.save()
-      context.strokeStyle = '#b8aaff'
-      context.lineWidth = Math.max(2, canvas.width / 700)
-      context.setLineDash([10, 7])
-      context.fillStyle = '#090b1290'
-      context.fillRect(0, 0, canvas.width, canvas.height)
-      context.clearRect(crop.x, crop.y, crop.width, crop.height)
-      context.strokeRect(crop.x, crop.y, crop.width, crop.height)
-      context.restore()
-    }
   }, [strokes, crop])
 
   function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
     if (!stroke.points.length) return
     context.save()
     context.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over'
-    context.strokeStyle = '#ffffff'
-    context.fillStyle = '#ffffff'
+    context.strokeStyle = stroke.color
+    context.fillStyle = stroke.color
     context.lineWidth = stroke.size
     context.lineCap = 'round'
     context.lineJoin = 'round'
@@ -110,7 +100,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       setCrop({ x: point.x, y: point.y, width: 0, height: 0 })
       return
     }
-    const stroke: Stroke = { points: [point], size: brushSize * (canvasRef.current?.width ?? 1000) / 900, erase: mode === 'eraser' }
+    const stroke: Stroke = { points: [point], size: brushSize * (canvasRef.current?.width ?? 1000) / 900, erase: mode === 'eraser', color: brushColor }
     activeStroke.current = stroke
     const context = overlayRef.current?.getContext('2d')
     if (context) drawStroke(context, stroke)
@@ -209,6 +199,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
           <div className="manual-canvas-wrap" style={{ filter: `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)` }}>
             <canvas ref={canvasRef} className="manual-base-canvas"/>
             <canvas ref={overlayRef} className="manual-overlay-canvas" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}/>
+            {crop && canvasRef.current && <div className="manual-crop-selection" style={{ left: (crop.x / canvasRef.current.width * 100) + '%', top: (crop.y / canvasRef.current.height * 100) + '%', width: (crop.width / canvasRef.current.width * 100) + '%', height: (crop.height / canvasRef.current.height * 100) + '%' }}/ >}
           </div>
         </div>
         <aside className="manual-editor-tools">
@@ -223,7 +214,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <label>Saturation <output>{saturation}%</output><input type="range" min="0" max="200" value={saturation} onChange={event => setSaturation(Number(event.target.value))}/></label>
             <button className="manual-quiet-button" onClick={resetAdjustments}>Reset adjustments</button>
           </div>
-          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label><p>Brush strokes are white paint; eraser removes those strokes. The source image remains intact.</p></div>}
+          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush strokes are white paint; eraser removes those strokes. The source image remains intact.</p></div>}
           <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={() => { setCrop(null); setStrokes([]); setRedo([]); resetAdjustments() }}>Reset all</button></div>
           <p className="manual-editor-note">Edits are applied to a new copy. Your original gallery image is never changed.</p>
           {error && <p className="manual-editor-error">{error}</p>}
