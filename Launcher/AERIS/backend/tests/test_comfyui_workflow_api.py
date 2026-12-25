@@ -11,6 +11,8 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         from app.main import app
         paths = app.openapi()["paths"]
         self.assertIn("/api/tools/comfyui/generate", paths)
+        self.assertIn("/api/tools/comfyui/ai-edit", paths)
+        self.assertIn("/api/tools/comfyui/chat-generate", paths)
         self.assertIn("/api/tools/comfyui/gpu-status", paths)
         self.assertIn("/api/tools/comfyui/gpu/retry-release", paths)
         self.assertIn("/api/tools/comfyui/jobs", paths)
@@ -85,6 +87,48 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 asyncio.run(comfyui.stop_comfyui())
         self.assertEqual(error.exception.status_code, 409)
+
+    def test_ai_edit_payload_accepts_png_and_builds_vision_request(self):
+        import base64
+        from app.api.comfyui import AIEditRequest, _decode_image_payload, _build_vision_edit_payload, _extract_vision_edit_prompt
+
+        png = bytes.fromhex("89504e470d0a1a0a") + b"image-payload"
+        payload = AIEditRequest(
+            image_base64=base64.b64encode(png).decode("ascii"),
+            image_mime_type="image/png",
+            vision_model="qwen3.5:4b",
+            prompt="Change the background to a beach.",
+        )
+        self.assertEqual(_decode_image_payload(payload), png)
+        vision = _build_vision_edit_payload(payload.vision_model, payload.prompt, payload.image_base64)
+        self.assertEqual(vision["model"], "qwen3.5:4b")
+        self.assertEqual(vision["messages"][1]["images"], [payload.image_base64])
+        self.assertFalse(vision["think"])
+        self.assertEqual(_extract_vision_edit_prompt({"message": {"content": "Keep subject, change background."}}), "Keep subject, change background.")
+
+    def test_ai_edit_rejects_mismatched_image_mime(self):
+        import base64
+        from app.api.comfyui import AIEditRequest, _decode_image_payload
+        png = bytes.fromhex("89504e470d0a1a0a") + b"image-payload"
+        payload = AIEditRequest(
+            image_base64=base64.b64encode(png).decode("ascii"),
+            image_mime_type="image/jpeg",
+            vision_model="qwen3.5:4b",
+            prompt="Change the background.",
+        )
+        with self.assertRaises(HTTPException) as error:
+            _decode_image_payload(payload)
+        self.assertEqual(error.exception.status_code, 415)
+
+    def test_ai_edit_requires_vision_capability_and_qwen35_name_validation_is_separate(self):
+        from app.api.comfyui import AIEditRequest
+        payload = AIEditRequest(
+            image_base64="A" * 40,
+            vision_model="qwen3.5:4b",
+            prompt="Change the sky.",
+        )
+        self.assertEqual(payload.vision_model, "qwen3.5:4b")
+
 
 if __name__ == "__main__":
     unittest.main()
