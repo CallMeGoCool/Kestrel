@@ -48,7 +48,7 @@ function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const [imageStudioOpen, setImageStudioOpen] = useState(false)
   const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
-  const [chatImageBusy, setChatImageBusy] = useState(false)
+  const [imageMode, setImageMode] = useState(false)
   const [toolItems, setToolItems] = useState<ToolItem[]>([])
   const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
@@ -247,43 +247,15 @@ function App() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete conversation.') }
   }
 
-  async function generateChatImage() {
-    const prompt = draft.trim()
-    if (!prompt || chatImageBusy || busy || !model) return
-    setChatImageBusy(true)
-    setError('')
-    try {
-      let conversation = active
-      if (!conversation) {
-        conversation = await api<Conversation>('/conversations', {
-          method: 'POST',
-          body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null }),
-        })
-        setActive(conversation)
-        setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
-      }
-      const result = await api<{ job: ChatImageJob; messages?: Message[] }>('/tools/comfyui/chat-generate', {
-        method: 'POST',
-        body: JSON.stringify({ conversation_id: conversation.id, prompt, width: 768, height: 768, steps: 4, seed: 0 }),
-      })
-      setDraft('')
-      if (result.messages?.length) {
-        setMessages((items) => [...items, ...result.messages!])
-      }
-      await refreshConversations()
-      await refreshChatImageJobs()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not queue the image.')
-    } finally {
-      setChatImageBusy(false)
-    }
-  }
 
   async function send() {
     const content = draft.trim()
     if (!content || busy || !model) return
+    const imageRefinementModel = imageMode ? models.find((item) => /qwen3\\.5/i.test(item.name))?.name : undefined
+    if (imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
+    const localUserId = 'local-' + Date.now()
     setDraft(''); setError(''); setBusy(true); setUsage(null)
-    setMessages((items) => [...items, { id: 'local-' + Date.now(), role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
+    setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -294,6 +266,28 @@ function App() {
           body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null }),
         })
         setActive(conversation)
+        setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
+      }
+      if (imageMode && imageRefinementModel) {
+        const imageResult = await api<{ intent: 'image' | 'chat'; messages?: Message[] }>('/tools/comfyui/chat-generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            conversation_id: conversation.id,
+            prompt: content,
+            refinement_model: imageRefinementModel,
+            conversation_context: messages.slice(-10).map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\\n').slice(-12000),
+            width: 768, height: 768, steps: 4, seed: 0,
+          }),
+        })
+        if (imageResult.intent === 'image') {
+          const history = await refreshConversations()
+          const latest = history.find((item) => item.id === conversation?.id) ?? conversation
+          setActive(latest)
+          await loadMessages(latest.id)
+          await refreshChatImageJobs()
+          await refreshInspector(latest.id)
+          return
+        }
       }
       const response = await fetch(API + '/api/chat/' + conversation.id, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -341,7 +335,9 @@ function App() {
       await refreshInspector(latest.id)
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(reason instanceof Error ? reason.message : 'Generation failed.')
-      if (active) { try { await loadMessages(active.id) } catch { /* keep current display */ } }
+      setDraft(content)
+      const currentConversation = active
+      if (currentConversation) { try { await loadMessages(currentConversation.id) } catch { /* keep current display */ } }
     } finally { abortRef.current = null; setBusy(false) }
   }
   function stop() { abortRef.current?.abort(); setBusy(false) }
@@ -404,7 +400,7 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? 'Message AERIS…' : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} /><div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button className="chat-image-button" onClick={() => void generateChatImage()} disabled={!draft.trim() || chatImageBusy || busy || connection !== 'online'}>{chatImageBusy ? 'Queueing…' : '✧ Image'}</button><button className="attach-button" title="Attachments are planned for a later milestone" disabled>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={!draft.trim() || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} /><div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button className="attach-button" title="Attachments are planned for a later milestone" disabled>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={!draft.trim() || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       <aside className="inspector-panel">
