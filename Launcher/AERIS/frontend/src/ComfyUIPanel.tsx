@@ -19,7 +19,8 @@ type Architecture = {
   defaults: { width: number; height: number; steps: number; cfg: number; sampler_name: string; scheduler: string }
 }
 type ModelCatalog = { checkpoints: string[]; architectures: Record<string, Architecture>; nodes: Record<string, boolean> }
-type Props = { ollamaModel: string; onClose: () => void }
+type OllamaModel = { name: string; metadata?: { capabilities?: string[] } | null }
+type Props = { ollamaModel: string; ollamaModels: OllamaModel[]; onClose: () => void }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + '/api/tools/comfyui' + path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
   if (!response.ok) { let message = 'Request failed (' + response.status + ')'; try { message = (await response.json()).detail ?? message } catch { /* ignore */ }; throw new Error(message) }
@@ -40,7 +41,7 @@ function makeCheckpointWorkflow(checkpoint: string, prompt: string, negative: st
   }
 }
 
-export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
+export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Props) {
   const [status, setStatus] = useState<Status | null>(null)
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null)
   const [architecture, setArchitecture] = useState('auto')
@@ -60,6 +61,9 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
   const [jobs, setJobs] = useState<Job[]>([])
   const [preparing, setPreparing] = useState(false)
   const [preparePhase, setPreparePhase] = useState('')
+  const [refinementModel, setRefinementModel] = useState(ollamaModel)
+  const [refinementThinking, setRefinementThinking] = useState(false)
+  const [sessionLoaded, setSessionLoaded] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -89,6 +93,45 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
   }, [])
 
   useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 2500); return () => window.clearInterval(timer) }, [refresh])
+
+  useEffect(() => {
+    let alive = true
+    request<Record<string, unknown>>('/session-settings').then((saved) => {
+      if (!alive) return
+      if (typeof saved.architecture === 'string') setArchitecture(saved.architecture)
+      if (typeof saved.checkpoint === 'string') setCheckpoint(saved.checkpoint)
+      if (typeof saved.unet_name === 'string') setUnetName(saved.unet_name)
+      if (typeof saved.clip_name === 'string') setClipName(saved.clip_name)
+      if (typeof saved.vae_name === 'string') setVaeName(saved.vae_name)
+      if (typeof saved.lora_name === 'string') setLoraName(saved.lora_name)
+      if (typeof saved.lora_strength === 'number') setLoraStrength(saved.lora_strength)
+      if (typeof saved.prompt === 'string') setPrompt(saved.prompt)
+      if (typeof saved.negative_prompt === 'string') setNegative(saved.negative_prompt)
+      if (typeof saved.width === 'number') setWidth(saved.width)
+      if (typeof saved.height === 'number') setHeight(saved.height)
+      if (typeof saved.flux_steps === 'number') setFluxSteps(saved.flux_steps)
+      if (typeof saved.checkpoint_steps === 'number') setCheckpointSteps(saved.checkpoint_steps)
+      if (typeof saved.seed === 'number') setSeed(saved.seed)
+      setRefinementModel(typeof saved.refinement_model === 'string' ? saved.refinement_model : ollamaModel)
+      setRefinementThinking(saved.refinement_thinking === true)
+    }).catch((reason) => {
+      if (alive) setError(reason instanceof Error ? reason.message : 'Could not restore Image Studio settings.')
+    }).finally(() => { if (alive) setSessionLoaded(true) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (!sessionLoaded) return
+    const timer = window.setTimeout(() => {
+      void request('/session-settings', { method: 'PATCH', body: JSON.stringify({
+        architecture, checkpoint, unet_name: unetName, clip_name: clipName, vae_name: vaeName,
+        lora_name: loraName, lora_strength: loraStrength, prompt, negative_prompt: negative,
+        width, height, flux_steps: fluxSteps, checkpoint_steps: checkpointSteps, seed,
+        refinement_model: refinementModel, refinement_thinking: refinementThinking,
+      }) }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Could not save Image Studio settings.'))
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [sessionLoaded, architecture, checkpoint, unetName, clipName, vaeName, loraName, loraStrength, prompt, negative, width, height, fluxSteps, checkpointSteps, seed, refinementModel, refinementThinking])
   const activeJob = jobs.find((job) => ['queued', 'running', 'submitting'].includes(job.status))
   const latestImages = useMemo(() => jobs.flatMap((job) => (job.outputs ?? []).map((output) => ({ ...output, jobId: job.id }))), [jobs])
 
@@ -100,7 +143,7 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
   }
 
   async function prepare() {
-    if (!ollamaModel || !prompt.trim()) return
+    if (!refinementModel || !prompt.trim()) return
     setPreparing(true); setError(''); setNotice(''); setPreparePhase('Checking GPU availability…')
     try {
       const gpu = await request<{ owner?: string }>('/gpu-status')
@@ -109,9 +152,9 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
       } else {
         setPreparePhase('Sending prompt to Ollama…')
       }
-      const result = await request<{ prompt: string }>('/prepare-prompt', { method: 'POST', body: JSON.stringify({ model: ollamaModel, prompt }) })
+      const result = await request<{ prompt: string }>('/prepare-prompt', { method: 'POST', body: JSON.stringify({ model: refinementModel, prompt, think: refinementThinking }) })
       setPrompt(result.prompt)
-      setNotice('Prompt refined with ' + ollamaModel + '.')
+      setNotice('Prompt refined with ' + refinementModel + '.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Prompt preparation failed.')
     } finally {
@@ -134,7 +177,7 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
             clip_name: clipName,
             vae_name: vaeName,
             prompt,
-            negative_prompt: negative,
+            negative_prompt: '',
             width,
             height,
             steps: fluxSteps,
@@ -174,9 +217,14 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
         </> : <label>CHECKPOINT<select value={checkpoint} onChange={(event) => setCheckpoint(event.target.value)} disabled={!catalog?.checkpoints?.length}><option value="">Choose installed checkpoint</option>{(catalog?.checkpoints ?? []).map(name => <option key={name} value={name}>{name}</option>)}</select></label>}
 
         <label>IMAGE PROMPT<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the image you want to create…" rows={5}/></label>
-        <div className="studio-actions"><button className="studio-secondary" onClick={() => void prepare()} disabled={preparing || !prompt.trim() || !ollamaModel}>{preparing ? (preparePhase || 'Refining…') : '✧ Refine with Ollama'}</button><span>{preparing ? 'This can take a little while while Ollama loads the model.' : 'Uses ' + (ollamaModel || 'no selected Ollama model') + ' before GPU handoff'}</span></div>
-        <label>NEGATIVE PROMPT<textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2}/></label>
-        {isFlux && <p className="studio-hint">FLUX.2 Klein preset: CFG 1.0 · Euler · Simple scheduler. Negative prompts have little to no effect at CFG 1.0.</p>}
+        <div className="studio-actions">
+          <button className="studio-secondary" onClick={() => void prepare()} disabled={preparing || !prompt.trim() || !refinementModel}>{preparing ? (preparePhase || 'Refining…') : '✧ Refine with Ollama'}</button>
+          <label className="studio-refinement-model">REFINEMENT MODEL<select value={refinementModel} onChange={(event) => setRefinementModel(event.target.value)} disabled={preparing}><option value="">Choose an installed Ollama model</option>{ollamaModels.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
+          <button type="button" className={'studio-thinking-toggle ' + (refinementThinking ? 'on' : '')} onClick={() => setRefinementThinking(value => !value)} disabled={preparing}>Thinking {refinementThinking ? 'On' : 'Off'}</button>
+          <span>{preparing ? 'Ollama is refining the prompt before GPU handoff.' : 'Thinking is off by default for faster refinement.'}</span>
+        </div>
+        {!isFlux && <label>NEGATIVE PROMPT<textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2}/></label>}
+        {isFlux && <p className="studio-hint">FLUX.2 Klein preset: CFG 1.0 · Euler · Simple scheduler. This workflow uses a single positive prompt.</p>}
         <div className="studio-fields">
           <label>WIDTH<select value={isFlux ? width : Math.min(width, 768)} onChange={(event) => setWidth(Number(event.target.value))}>{(isFlux ? [512, 640, 768, 896, 1024] : [512, 576, 640, 704, 768]).map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
           <label>HEIGHT<select value={isFlux ? height : Math.min(height, 768)} onChange={(event) => setHeight(Number(event.target.value))}>{(isFlux ? [512, 640, 768, 896, 1024] : [512, 576, 640, 704, 768]).map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
@@ -187,7 +235,7 @@ export default function ComfyUIPanel({ ollamaModel, onClose }: Props) {
       </div>
       {notice && <p className="studio-notice">{notice}</p>}{error && <p className="studio-error">{error}</p>}
       <div className="studio-history"><h3>JOB HISTORY {activeJob ? '· GENERATING' : ''}</h3>{jobs.length === 0 ? <p>No image jobs yet.</p> : jobs.slice(0, 8).map(job => <div className="studio-job" key={job.id}><div><strong>{job.status}</strong><small>{new Date(job.created_at * 1000).toLocaleString()}</small>{job.error && <small className="studio-error">{job.error}</small>}</div><span>{job.outputs?.length ?? 0} image(s)</span></div>)}</div>
-      {latestImages.length > 0 && <div className="studio-gallery"><h3>GENERATED IMAGES</h3>{latestImages.slice(0, 8).map(item => <a key={item.jobId + item.filename} href={imageUrl(item)} target="_blank" rel="noreferrer"><img src={imageUrl(item)} alt="Generated by AERIS" loading="lazy"/></a>)}</div>}
+      {latestImages.length > 0 && <div className="studio-gallery"><h3>GENERATED IMAGES</h3>{latestImages.slice(0, 8).map(item => <div className="studio-image-card" key={item.jobId + item.filename}><a href={imageUrl(item)} target="_blank" rel="noreferrer"><img src={imageUrl(item)} alt="Generated by AERIS" loading="lazy"/></a><a className="studio-image-save" href={imageUrl(item)} download={item.filename} title="Save image">↓ Save</a></div>)}</div>}
     </section>
   </div>
 }
