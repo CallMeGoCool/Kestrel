@@ -449,7 +449,9 @@ def _extract_vision_edit_prompt(response_data: dict) -> str:
 
 async def _enqueue_managed_workflow(workflow: dict, timeout: int = 900, metadata: dict | None = None):
     async def run_job(graph, job_timeout, job_id):
+        manager.update_job(job_id, phase="waiting_gpu", progress=2)
         async with gpu_resources.comfyui_slot(manager.release_models):
+            manager.update_job(job_id, phase="loading_models", status="running", progress=8)
             await manager.run_workflow(graph, timeout=job_timeout, job_id=job_id)
     return await manager.enqueue_workflow(workflow, timeout, run_job, metadata=metadata)
 
