@@ -4,6 +4,7 @@ import base64
 import binascii
 import os
 import logging
+import json
 import uuid
 from pathlib import Path
 from typing import Any
@@ -414,7 +415,9 @@ class AIEditRequest(BaseModel):
 class ChatImageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=12000)
-    conversation_id: str | None = Field(default=None, min_length=1, max_length=64)
+    conversation_id: str = Field(min_length=1, max_length=64)
+    refinement_model: str = Field(min_length=1, max_length=256)
+    conversation_context: str = Field(default="", max_length=12000)
     width: int = Field(default=768, ge=512, le=1024, multiple_of=64)
     height: int = Field(default=768, ge=512, le=1024, multiple_of=64)
     steps: int = Field(default=4, ge=4, le=20)
@@ -591,14 +594,96 @@ async def create_ai_edit(payload: AIEditRequest):
         raise HTTPException(status_code=503, detail=f"Could not queue the FLUX.2 Klein image edit: {exc}") from exc
 
 
+def _build_chat_image_intent_payload(
+    model: str,
+    prompt: str,
+    conversation_context: str = "",
+) -> dict:
+    """Ask Qwen3.5 to distinguish a real image request and refine it in one pass."""
+    return {
+        "model": model,
+        "stream": False,
+        "think": False,
+        "keep_alive": 0,
+        "format": "json",
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are AERIS's image-tool router. Decide whether the user's CURRENT message " 
+                    "is explicitly asking AERIS to create, generate, draw, render or make an image. " 
+                    "Only choose image when they want an actual image created now. Requests to write " 
+                    "an image prompt, discuss images, explain image generation, analyse an existing " 
+                    "image, or mention an image without asking to create one are normal chat. " 
+                    "Conversation context helps resolve references such as 'make that into an image', " 
+                    "but never turn a normal question into image generation. If it is an image request, " 
+                    "rewrite the idea as a detailed, self-contained FLUX.2 Klein prompt. Preserve all " 
+                    "specific subjects, relationships, positions and scene details; do not omit named " 
+                    "subjects. Add useful composition, lighting and material detail without changing " 
+                    "the user's intent. Return ONLY valid JSON with exactly these keys: " 
+                    '{"intent":"image" or "chat", "prompt":"refined prompt or empty string"}.'
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Recent conversation context (background only):\\n"
+                    + conversation_context.strip()
+                    + "\\n\\nCurrent user message:\\n"
+                    + prompt.strip()
+                ),
+            },
+        ],
+        "options": {"temperature": 0.1, "num_predict": 420},
+    }
+
+
+def _extract_chat_image_intent(response_data: dict) -> dict:
+    message = response_data.get("message", {})
+    raw = message.get("content", "") if isinstance(message, dict) else ""
+    if not isinstance(raw, str) or not raw.strip():
+        raise RuntimeError("Qwen3.5 returned no image-intent decision.")
+    try:
+        result = json.loads(raw.strip())
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Qwen3.5 returned an invalid image-intent response. Please retry.") from exc
+    if not isinstance(result, dict) or result.get("intent") not in {"image", "chat"}:
+        raise RuntimeError("Qwen3.5 returned an unsupported image-intent decision.")
+    prepared = result.get("prompt", "")
+    if result["intent"] == "image" and (not isinstance(prepared, str) or not prepared.strip()):
+        raise RuntimeError("Qwen3.5 identified an image request but did not prepare a usable prompt.")
+    return {"intent": result["intent"], "prompt": prepared.strip() if isinstance(prepared, str) else ""}
+
+
 @router.post("/chat-generate")
 async def generate_image_from_chat(payload: ChatImageRequest):
-    """Chat entry point for the same FLUX.2 Klein generation service used by Image Studio."""
-    conversation = None
-    if payload.conversation_id:
-        conversation = get_conversation(payload.conversation_id)
-        if conversation is None:
-            raise HTTPException(status_code=404, detail="Conversation not found.")
+    """Route an opted-in chat message through Qwen3.5; only actual image requests reach ComfyUI."""
+    conversation = get_conversation(payload.conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    normalized_model = payload.refinement_model.lower().replace(".", "").replace("-", "").replace("_", "")
+    if "qwen35" not in normalized_model:
+        raise HTTPException(status_code=422, detail="Chat image mode requires an installed Qwen3.5 model for intent detection and prompt refinement.")
+    ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    try:
+        async with gpu_resources.ollama_slot(timeout=90):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(240.0, connect=10.0)) as client:
+                response = await client.post(
+                    f"{ollama_url}/api/chat",
+                    json=_build_chat_image_intent_payload(
+                        payload.refinement_model,
+                        payload.prompt,
+                        payload.conversation_context,
+                    ),
+                )
+                response.raise_for_status()
+                decision = _extract_chat_image_intent(response.json())
+    except (GPUResourceError, httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=f"Qwen3.5 could not process the image-mode request: {exc}") from exc
+
+    if decision["intent"] != "image":
+        return {"intent": "chat"}
+
     try:
         await _ensure_comfyui_ready()
     except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
@@ -607,22 +692,27 @@ async def generate_image_from_chat(payload: ChatImageRequest):
     architecture = models["architectures"]["flux2_klein_gguf"]
     if not architecture["ready"]:
         raise HTTPException(status_code=409, detail="FLUX.2 Klein is not ready in the current ComfyUI installation.")
+    prepared_prompt = decision["prompt"]
     workflow = build_flux2_klein_workflow(
         unet_name=architecture["diffusion_models"][0],
         clip_name=architecture["text_encoders"][0],
         vae_name=architecture["vaes"][0],
-        prompt=payload.prompt,
+        prompt=prepared_prompt,
         width=payload.width, height=payload.height, steps=payload.steps,
         seed=payload.seed,
     )
     try:
-        job_metadata = {"kind": "chat_image", "prompt": payload.prompt}
-        if payload.conversation_id:
-            job_metadata["conversation_id"] = payload.conversation_id
-        job = await _enqueue_managed_workflow(workflow, metadata=job_metadata)
-        if conversation is None:
-            return {"job": job}
-        user_message = add_message(
+        job = await _enqueue_managed_workflow(
+            workflow,
+            metadata={
+                "kind": "chat_image",
+                "prompt": prepared_prompt,
+                "original_prompt": payload.prompt,
+                "conversation_id": payload.conversation_id,
+                "refinement_model": payload.refinement_model,
+            },
+        )
+        add_message(
             conversation_id=payload.conversation_id,
             role="user",
             content=payload.prompt,
@@ -632,9 +722,14 @@ async def generate_image_from_chat(payload: ChatImageRequest):
             role="assistant",
             content="Here's the image.",
             parts=[{"type": "generated_image", "job_id": job["id"], "alt": payload.prompt}],
-            metadata={"kind": "generated_image", "image_job_id": job["id"], "prompt": payload.prompt},
+            metadata={
+                "kind": "generated_image",
+                "image_job_id": job["id"],
+                "prompt": prepared_prompt,
+                "original_prompt": payload.prompt,
+            },
         )
-        return {"job": job, "messages": [user_message, assistant_message]}
+        return {"intent": "image", "job": job, "prepared_prompt": prepared_prompt, "messages": [assistant_message]}
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
