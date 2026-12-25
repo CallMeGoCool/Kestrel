@@ -92,7 +92,7 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         import base64
         from app.api.comfyui import AIEditRequest, _decode_image_payload, _build_vision_edit_payload, _extract_vision_edit_prompt
 
-        png = bytes.fromhex("89504e470d0a1a0a") + b"image-payload"
+        png = bytes.fromhex("89504e470d0a1a0a") + b"image-payload-content"
         payload = AIEditRequest(
             image_base64=base64.b64encode(png).decode("ascii"),
             image_mime_type="image/png",
@@ -109,7 +109,7 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
     def test_ai_edit_rejects_mismatched_image_mime(self):
         import base64
         from app.api.comfyui import AIEditRequest, _decode_image_payload
-        png = bytes.fromhex("89504e470d0a1a0a") + b"image-payload"
+        png = bytes.fromhex("89504e470d0a1a0a") + b"image-payload-content"
         payload = AIEditRequest(
             image_base64=base64.b64encode(png).decode("ascii"),
             image_mime_type="image/jpeg",
