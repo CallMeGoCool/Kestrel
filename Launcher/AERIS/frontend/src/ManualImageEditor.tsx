@@ -72,7 +72,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   }, [src])
 
 
-  function pointFromEvent(event: PointerEvent<HTMLCanvasElement>): Point {
+  function pointFromEvent(event: React.PointerEvent<HTMLCanvasElement>): Point {
     const canvas = event.currentTarget
     const rect = canvas.getBoundingClientRect()
     return {
