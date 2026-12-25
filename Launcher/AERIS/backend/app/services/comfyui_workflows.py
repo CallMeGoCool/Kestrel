@@ -65,7 +65,7 @@ def build_flux2_klein_workflow(
             },
         }
         model_output = ["7", 0]
-        sampler_id, decode_id, save_id = "9", "10", "11"
+        sampler_id, decode_id, save_id = "8", "9", "10"
 
     workflow[sampler_id] = {
         "class_type": "KSampler",
@@ -79,7 +79,7 @@ def build_flux2_klein_workflow(
             "model": model_output,
             "positive": ["4", 0],
             "negative": ["5", 0],
-            "latent_image": ["7", 0],
+            "latent_image": ["6", 0],
         },
     }
     workflow[decode_id] = {
