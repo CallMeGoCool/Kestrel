@@ -88,5 +88,16 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
             manager._lock.release()
 
 
+    async def test_comfyui_slot_refuses_new_work_after_unconfirmed_release(self):
+        manager = GPUResourceManager()
+        manager._owner = "comfyui_release_error"
+        release = AsyncMock()
+        with self.assertRaisesRegex(GPUResourceError, "Retry the GPU release"):
+            async with manager.comfyui_slot(release, timeout=0.1):
+                pass
+        release.assert_not_awaited()
+        self.assertFalse(manager._lock.locked())
+
+
 if __name__ == "__main__":
     unittest.main()
