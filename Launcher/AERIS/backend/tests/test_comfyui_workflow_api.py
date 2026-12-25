@@ -139,6 +139,100 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         )
 
 
+    def test_image_mode_does_not_start_comfyui_for_a_normal_chat_question(self):
+        import asyncio
+        from contextlib import ExitStack
+        from app.api import comfyui
+
+        class FakeSlot:
+            async def __aenter__(self):
+                return None
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"message": {"content": '{"intent":"chat","prompt":""}'}}
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        payload = comfyui.ChatImageRequest(
+            conversation_id="conversation-123",
+            prompt="Can you explain how diffusion models work?",
+            refinement_model="qwen3.5:4b",
+            conversation_context="We are discussing generative AI.",
+        )
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(comfyui, "get_conversation", return_value={"id": payload.conversation_id}))
+            stack.enter_context(patch.object(comfyui.gpu_resources, "ollama_slot", return_value=FakeSlot()))
+            stack.enter_context(patch.object(comfyui.httpx, "AsyncClient", return_value=FakeClient()))
+            ensure = stack.enter_context(patch.object(comfyui, "_ensure_comfyui_ready", new=AsyncMock()))
+            result = asyncio.run(comfyui.generate_image_from_chat(payload))
+
+        self.assertEqual(result, {"intent": "chat"})
+        ensure.assert_not_awaited()
+
+    def test_image_mode_sends_qwen_refined_prompt_to_comfyui(self):
+        import asyncio
+        from contextlib import ExitStack
+        from app.api import comfyui
+
+        class FakeSlot:
+            async def __aenter__(self):
+                return None
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"message": {"content": '{"intent":"image","prompt":"A detailed cat and dog sleeping together beside a sofa."}'}}
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        payload = comfyui.ChatImageRequest(
+            conversation_id="conversation-123",
+            prompt="Generate a cat and dog sleeping together.",
+            refinement_model="qwen3.5:4b",
+        )
+        catalog = {"architectures": {"flux2_klein_gguf": {
+            "ready": True,
+            "diffusion_models": ["flux-klein.gguf"],
+            "text_encoders": ["qwen3.gguf"],
+            "vaes": ["flux2-vae.safetensors"],
+        }}}
+        saved_user = {"id": "user-message", "role": "user", "content": payload.prompt}
+        saved_assistant = {"id": "assistant-message", "role": "assistant", "content": "Here's the image."}
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(comfyui, "get_conversation", return_value={"id": payload.conversation_id}))
+            stack.enter_context(patch.object(comfyui.gpu_resources, "ollama_slot", return_value=FakeSlot()))
+            stack.enter_context(patch.object(comfyui.httpx, "AsyncClient", return_value=FakeClient()))
+            stack.enter_context(patch.object(comfyui, "_ensure_comfyui_ready", new=AsyncMock()))
+            stack.enter_context(patch.object(comfyui, "_get_model_catalog", new=AsyncMock(return_value=catalog)))
+            build = stack.enter_context(patch.object(comfyui, "build_flux2_klein_workflow", return_value={"graph": "prepared"}))
+            stack.enter_context(patch.object(comfyui, "_enqueue_managed_workflow", new=AsyncMock(return_value={"id": "job-123", "status": "queued"})))
+            stack.enter_context(patch.object(comfyui, "add_message", side_effect=[saved_user, saved_assistant]))
+            result = asyncio.run(comfyui.generate_image_from_chat(payload))
+
+        self.assertEqual(result["intent"], "image")
+        self.assertEqual(len(result["messages"]), 2)
+        self.assertEqual(build.call_args.kwargs["prompt"], "A detailed cat and dog sleeping together beside a sofa.")
+
     def test_ai_edit_rejects_mismatched_image_mime(self):
         import base64
         from app.api.comfyui import AIEditRequest, _decode_image_payload
