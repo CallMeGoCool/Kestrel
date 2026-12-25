@@ -46,8 +46,9 @@ class ComfyUIManagerTests(unittest.IsolatedAsyncioTestCase):
             await gate.wait()
             stored.append(job_id)
         with patch.object(manager, "_save_job") as save:
-            job = await manager.enqueue_workflow({"1": {}}, 90, runner)
+            job = await manager.enqueue_workflow({"1": {}}, 90, runner, metadata={"kind": "chat_image"})
             self.assertEqual(job["status"], "queued")
+            self.assertEqual(job["metadata"]["kind"], "chat_image")
             self.assertIn(job["id"], manager._tasks)
             gate.set()
             await manager._tasks[job["id"]]
@@ -70,6 +71,16 @@ class ComfyUIManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(jobs[1]["status"], "interrupted")
         self.assertEqual(jobs[2]["status"], "completed")
         save.assert_called_once()
+
+    def test_update_job_preserves_operation_metadata(self):
+        manager = ComfyUIManager()
+        job = {"id": "job-1", "metadata": {"kind": "ai_edit"}, "status": "queued"}
+        with patch.object(manager, "list_jobs", return_value=[job]), patch.object(manager, "_save_job") as save:
+            updated = manager.update_job("job-1", phase="waiting_gpu", progress=2)
+        self.assertEqual(updated["metadata"]["kind"], "ai_edit")
+        self.assertEqual(updated["phase"], "waiting_gpu")
+        save.assert_called_once_with(updated)
+
 
 if __name__ == "__main__":
     unittest.main()
