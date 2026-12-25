@@ -10,8 +10,14 @@ const KEYWORDS: Record<string, string> = {
   bash: 'case do done elif else esac fi for function if in select then time until while',
   powershell: 'begin break catch class continue data define do dynamicparam else elseif end enum exit filter finally for foreach from function if in param process return switch throw trap try until using var while workflow',
   sql: 'add all alter and any as asc backup between by case check column constraint create database default delete desc distinct drop else end exec exists foreign from full group having in index inner insert into is join key left like limit not null on or order outer primary procedure references right row select set table then top truncate union unique update values view when where',
-  yaml: 'false null true yes no on off'
-}
+  yaml: 'false null true yes no on off',
+  c: 'auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while',
+  cpp: 'alignas alignof and asm auto bool break case catch char class const constexpr continue decltype default delete do double else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not nullptr operator private protected public register return short signed sizeof static static_assert struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while',
+  java: 'abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while',
+  csharp: 'abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while',
+  go: 'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var',
+  rust: 'as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while',
+  ruby: 'alias and begin BEGIN break case class def defined do else elsif END end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield'}
 function languageName(language: string) {
   const value = language.toLowerCase().trim()
   if (['js', 'jsx', 'mjs', 'cjs'].includes(value)) return 'javascript'
@@ -19,6 +25,12 @@ function languageName(language: string) {
   if (['py', 'pyw'].includes(value)) return 'python'
   if (['ps1', 'psm1', 'pwsh'].includes(value)) return 'powershell'
   if (['sh', 'zsh', 'shell', 'console', 'terminal'].includes(value)) return 'bash'
+  if (['c++', 'cc', 'cxx', 'hpp', 'hxx'].includes(value)) return 'cpp'
+  if (['h'].includes(value)) return 'c'
+  if (['cs'].includes(value)) return 'csharp'
+  if (['rs'].includes(value)) return 'rust'
+  if (['rb'].includes(value)) return 'ruby'
+  if (['golang'].includes(value)) return 'go'
   if (value === 'yml') return 'yaml'
   if (value === 'htm') return 'html'
   return value || 'text'
@@ -37,7 +49,7 @@ function highlightCode(code: string, language: string): ReactNode[] {
   const lang = languageName(language)
   const words = KEYWORDS[lang]
   const keywordPattern = words ? words.split(' ').filter(Boolean).join('|') : ''
-  const lineComment = ['python', 'bash', 'powershell', 'yaml'].includes(lang) ? '#[^\\n]*' : lang === 'sql' ? '--[^\\n]*' : lang === 'html' ? '<!--[\\s\\S]*?-->' : '\\/\\/[^\\n]*'
+  const lineComment = ['python', 'bash', 'powershell', 'yaml', 'ruby'].includes(lang) ? '#[^\\n]*' : lang === 'sql' ? '--[^\\n]*' : lang === 'html' ? '<!--[\\s\\S]*?-->' : '\\/\\/[^\\n]*'
   const pattern = new RegExp(
     '(' + lineComment + '|\\/\\*[\\s\\S]*?\\*\\/)' +
     '|("(?:\\\\.|[^"\\\\])*"|\\x27(?:\\\\.|[^\\x27\\\\])*\\x27|\\x60(?:\\\\.|[^\\x60\\\\])*\\x60)' +
