@@ -312,15 +312,15 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const width = right - left
     const height = bottom - top
     const baseCrop = document.createElement('canvas')
-    const overlayCrop = document.createElement('canvas')
-    baseCrop.width = overlayCrop.width = width
-    baseCrop.height = overlayCrop.height = height
-    baseCrop.getContext('2d')?.drawImage(source, left, top, width, height, 0, 0, width, height)
-    overlayCrop.getContext('2d')?.drawImage(overlay, left, top, width, height, 0, 0, width, height)
+    baseCrop.width = width
+    baseCrop.height = height
+    const cropContext = baseCrop.getContext('2d')
+    cropContext?.drawImage(source, left, top, width, height, 0, 0, width, height)
+    cropContext?.drawImage(overlay, left, top, width, height, 0, 0, width, height)
     source.width = overlay.width = width
     source.height = overlay.height = height
     source.getContext('2d')?.drawImage(baseCrop, 0, 0)
-    overlay.getContext('2d')?.drawImage(overlayCrop, 0, 0)
+    overlay.getContext('2d')?.clearRect(0, 0, width, height)
     baseSnapshotRef.current = baseCrop
     setStrokes([])
     setRedo([])
