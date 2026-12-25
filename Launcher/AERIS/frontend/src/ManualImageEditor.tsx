@@ -28,6 +28,11 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   const [redo, setRedo] = useState<Stroke[]>([])
   const [crop, setCrop] = useState<Crop | null>(null)
   const [saving, setSaving] = useState(false)
+  const [transforming, setTransforming] = useState(false)
+  const [transformNote, setTransformNote] = useState('')
+  const [resizeEnabled, setResizeEnabled] = useState(false)
+  const [outputWidth, setOutputWidth] = useState(1024)
+  const [outputHeight, setOutputHeight] = useState(1024)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -37,6 +42,8 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     image.onload = () => {
       if (!alive) return
       imageRef.current = image
+      setOutputWidth(image.naturalWidth)
+      setOutputHeight(image.naturalHeight)
       const canvas = canvasRef.current
       const overlay = overlayRef.current
       if (!canvas || !overlay) return
@@ -155,6 +162,71 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     setBrightness(100); setContrast(100); setSaturation(100)
   }
 
+  async function transformImage(kind: 'rotate-right' | 'rotate-left' | 'flip-horizontal' | 'flip-vertical') {
+    const source = canvasRef.current
+    const overlay = overlayRef.current
+    if (!source || !overlay || transforming) return
+    setTransforming(true)
+    setError('')
+    try {
+      const merged = document.createElement('canvas')
+      merged.width = source.width
+      merged.height = source.height
+      const mergedContext = merged.getContext('2d')
+      if (!mergedContext) throw new Error('Could not prepare the image transform.')
+      mergedContext.drawImage(source, 0, 0)
+      mergedContext.drawImage(overlay, 0, 0)
+
+      const rotated = kind === 'rotate-right' || kind === 'rotate-left'
+      const nextWidth = rotated ? merged.height : merged.width
+      const nextHeight = rotated ? merged.width : merged.height
+      const output = document.createElement('canvas')
+      output.width = nextWidth
+      output.height = nextHeight
+      const context = output.getContext('2d')
+      if (!context) throw new Error('Could not prepare the transformed image.')
+      if (kind === 'rotate-right') {
+        context.translate(nextWidth, 0)
+        context.rotate(Math.PI / 2)
+      } else if (kind === 'rotate-left') {
+        context.translate(0, nextHeight)
+        context.rotate(-Math.PI / 2)
+      } else if (kind === 'flip-horizontal') {
+        context.translate(nextWidth, 0)
+        context.scale(-1, 1)
+      } else {
+        context.translate(0, nextHeight)
+        context.scale(1, -1)
+      }
+      context.drawImage(merged, 0, 0)
+      const blob = await new Promise<Blob>((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('Could not encode the transformed image.')), 'image/png'))
+      const objectUrl = URL.createObjectURL(blob)
+      const transformedImage = new Image()
+      await new Promise<void>((resolve, reject) => {
+        transformedImage.onload = () => resolve()
+        transformedImage.onerror = () => reject(new Error('Could not reload the transformed image.'))
+        transformedImage.src = objectUrl
+      }).finally(() => URL.revokeObjectURL(objectUrl))
+      imageRef.current = transformedImage
+      source.width = nextWidth
+      source.height = nextHeight
+      overlay.width = nextWidth
+      overlay.height = nextHeight
+      source.getContext('2d')?.drawImage(transformedImage, 0, 0)
+      overlay.getContext('2d')?.clearRect(0, 0, nextWidth, nextHeight)
+      setStrokes([])
+      setRedo([])
+      setCrop(null)
+      setOutputWidth(nextWidth)
+      setOutputHeight(nextHeight)
+      setTransformNote('Transform applied. The editor history was reset; your original gallery image remains unchanged.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not transform the image.')
+    } finally {
+      setTransforming(false)
+    }
+  }
+
   async function save() {
     const source = canvasRef.current
     const overlay = overlayRef.current
@@ -165,8 +237,8 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
         ? crop
         : { x: 0, y: 0, width: source.width, height: source.height }
       const output = document.createElement('canvas')
-      output.width = Math.max(1, Math.round(selected.width))
-      output.height = Math.max(1, Math.round(selected.height))
+      output.width = resizeEnabled ? Math.max(1, Math.min(4096, Math.round(outputWidth))) : Math.max(1, Math.round(selected.width))
+      output.height = resizeEnabled ? Math.max(1, Math.min(4096, Math.round(outputHeight))) : Math.max(1, Math.round(selected.height))
       const context = output.getContext('2d')
       if (!context) throw new Error('Your browser could not prepare the edited image.')
       context.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`
@@ -209,6 +281,20 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <button className={mode === 'brush' ? 'active' : ''} onClick={() => setMode('brush')}>Brush</button>
             <button className={mode === 'eraser' ? 'active' : ''} onClick={() => setMode('eraser')}>Eraser</button>
           </div>
+          <div className="manual-tool-section"><h3>TRANSFORM & SIZE</h3>
+            <div className="manual-transform-actions">
+              <button onClick={() => void transformImage('rotate-left')} disabled={transforming}>↶ Rotate</button>
+              <button onClick={() => void transformImage('rotate-right')} disabled={transforming}>↷ Rotate</button>
+              <button onClick={() => void transformImage('flip-horizontal')} disabled={transforming}>Flip H</button>
+              <button onClick={() => void transformImage('flip-vertical')} disabled={transforming}>Flip V</button>
+            </div>
+            <label className="manual-resize-toggle"><input type="checkbox" checked={resizeEnabled} onChange={event => setResizeEnabled(event.target.checked)}/> Resize output</label>
+            {resizeEnabled && <div className="manual-resize-fields">
+              <label>Width<input type="number" min="1" max="4096" value={outputWidth} onChange={event => setOutputWidth(Math.max(1, Math.min(4096, Number(event.target.value) || 1)))}/></label>
+              <label>Height<input type="number" min="1" max="4096" value={outputHeight} onChange={event => setOutputHeight(Math.max(1, Math.min(4096, Number(event.target.value) || 1)))}/></label>
+            </div>}
+            <p>Rotate and flip apply to the current edit. Resizing is applied when saving.</p>
+          </div>
           <div className="manual-tool-section"><h3>ADJUSTMENTS</h3>
             <label>Brightness <output>{brightness}%</output><input type="range" min="0" max="200" value={brightness} onChange={event => setBrightness(Number(event.target.value))}/></label>
             <label>Contrast <output>{contrast}%</output><input type="range" min="0" max="200" value={contrast} onChange={event => setContrast(Number(event.target.value))}/></label>
@@ -218,8 +304,9 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
           {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush paints on a separate layer; eraser removes pixels. Saving always creates a separate copy.</p></div>}
           <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={() => { setCrop(null); setStrokes([]); setRedo([]); resetAdjustments() }}>Reset all</button></div>
           <p className="manual-editor-note">Edits are applied to a new copy. Your original gallery image is never changed.</p>
+          {transformNote && <p className="manual-editor-note">{transformNote}</p>}
           {error && <p className="manual-editor-error">{error}</p>}
-          <div className="manual-editor-footer"><button onClick={onClose}>Cancel</button><button className="manual-save-button" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save edited copy'}</button></div>
+          <div className="manual-editor-footer"><button onClick={onClose}>Cancel</button><button className="manual-save-button" onClick={() => void save()} disabled={saving || transforming}>{saving ? 'Saving…' : transforming ? 'Transforming…' : 'Save edited copy'}</button></div>
         </aside>
       </div>
     </section>
