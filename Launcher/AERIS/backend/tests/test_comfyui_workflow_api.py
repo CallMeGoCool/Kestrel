@@ -13,6 +13,20 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         self.assertIn("/api/tools/comfyui/gpu/retry-release", paths)
         self.assertIn("/api/tools/comfyui/jobs", paths)
         self.assertIn("/api/tools/comfyui/image", paths)
+        self.assertIn("/api/tools/comfyui/session-settings", paths)
+
+    def test_image_studio_session_settings_merge_in_process_memory(self):
+        import asyncio
+        from app.api import comfyui
+        comfyui._IMAGE_STUDIO_SESSION.clear()
+        first = comfyui.ImageStudioSessionPatch(prompt="A glass house", width=896)
+        second = comfyui.ImageStudioSessionPatch(lora_name="anatomy-detail.safetensors")
+        asyncio.run(comfyui.update_image_studio_session(first))
+        saved = asyncio.run(comfyui.update_image_studio_session(second))
+        self.assertEqual(saved["prompt"], "A glass house")
+        self.assertEqual(saved["width"], 896)
+        self.assertEqual(saved["lora_name"], "anatomy-detail.safetensors")
+        comfyui._IMAGE_STUDIO_SESSION.clear()
 
     def test_stop_is_rejected_while_gpu_is_owned_by_comfyui(self):
         import asyncio
