@@ -17,6 +17,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const originalImageRef = useRef<HTMLImageElement | null>(null)
+  const baseSnapshotRef = useRef<HTMLCanvasElement | null>(null)
   const activeStroke = useRef<Stroke | null>(null)
   const cropStart = useRef<Point | null>(null)
   const [mode, setMode] = useState<'crop' | 'brush' | 'eraser'>('crop')
@@ -53,12 +54,29 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       canvas.height = image.naturalHeight
       overlay.width = image.naturalWidth
       overlay.height = image.naturalHeight
+      const snapshot = document.createElement('canvas')
+      snapshot.width = image.naturalWidth
+      snapshot.height = image.naturalHeight
+      snapshot.getContext('2d')?.drawImage(image, 0, 0)
+      baseSnapshotRef.current = snapshot
       const context = canvas.getContext('2d')
-      context?.drawImage(image, 0, 0)
+      context?.drawImage(snapshot, 0, 0)
     }
     image.onerror = () => setError('Could not load this image for editing.')
     image.src = src
-    return () => { alive = false; image.onload = null }
+    return () => {
+      alive = false
+      image.onload = null
+      image.onerror = null
+      imageRef.current = null
+      originalImageRef.current = null
+      baseSnapshotRef.current = null
+      activeStroke.current = null
+      const canvas = canvasRef.current
+      const overlay = overlayRef.current
+      if (canvas) { canvas.width = 0; canvas.height = 0 }
+      if (overlay) { overlay.width = 0; overlay.height = 0 }
+    }
   }, [src])
 
   useEffect(() => {
@@ -68,7 +86,8 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const overlayContext = overlay?.getContext('2d')
     if (!base || !overlay || !baseContext || !overlayContext) return
     baseContext.clearRect(0, 0, base.width, base.height)
-    if (imageRef.current) baseContext.drawImage(imageRef.current, 0, 0)
+    if (baseSnapshotRef.current) baseContext.drawImage(baseSnapshotRef.current, 0, 0)
+    else if (imageRef.current) baseContext.drawImage(imageRef.current, 0, 0)
     overlayContext.clearRect(0, 0, overlay.width, overlay.height)
     for (const stroke of strokes) {
       if (stroke.erase) {
@@ -76,7 +95,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
         drawStroke(overlayContext, stroke)
       } else drawStroke(overlayContext, stroke)
     }
-  }, [strokes, crop])
+  }, [strokes])
 
   function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
     if (!stroke.points.length) return
@@ -140,8 +159,14 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     }
     const stroke = activeStroke.current
     if (!stroke) return
+    const previous = stroke.points[stroke.points.length - 1]
+    const distance = Math.hypot(point.x - previous.x, point.y - previous.y)
+    if (distance < 1.5) return
+    if (stroke.points.length >= 8192) {
+      stroke.points = stroke.points.filter((_, index) => index % 2 === 0)
+    }
     stroke.points.push(point)
-    const segment = { ...stroke, points: stroke.points.slice(-2) }
+    const segment = { ...stroke, points: [previous, point] }
     if (stroke.erase) {
       const baseContext = canvasRef.current?.getContext('2d')
       const overlayContext = overlayRef.current?.getContext('2d')
@@ -159,7 +184,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       return
     }
     if (activeStroke.current) {
-      setStrokes(current => [...current, activeStroke.current as Stroke])
+      setStrokes(current => [...current.slice(-29), activeStroke.current as Stroke])
       setRedo([])
       activeStroke.current = null
     }
@@ -187,6 +212,11 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const overlay = overlayRef.current
     if (original && canvas && overlay) {
       imageRef.current = original
+      const snapshot = document.createElement('canvas')
+      snapshot.width = original.naturalWidth
+      snapshot.height = original.naturalHeight
+      snapshot.getContext('2d')?.drawImage(original, 0, 0)
+      baseSnapshotRef.current = snapshot
       canvas.width = original.naturalWidth
       canvas.height = original.naturalHeight
       overlay.width = original.naturalWidth
@@ -256,6 +286,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
       overlay.width = nextWidth
       overlay.height = nextHeight
       source.getContext('2d')?.drawImage(transformedImage, 0, 0)
+      baseSnapshotRef.current = output
       overlay.getContext('2d')?.clearRect(0, 0, nextWidth, nextHeight)
       setStrokes([])
       setRedo([])
@@ -268,6 +299,35 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     } finally {
       setTransforming(false)
     }
+  }
+
+  function applyCrop() {
+    const source = canvasRef.current
+    const overlay = overlayRef.current
+    if (!source || !overlay || !crop || crop.width < 2 || crop.height < 2) return
+    const left = Math.max(0, Math.min(source.width - 1, Math.floor(crop.x)))
+    const top = Math.max(0, Math.min(source.height - 1, Math.floor(crop.y)))
+    const right = Math.max(left + 1, Math.min(source.width, Math.ceil(crop.x + crop.width)))
+    const bottom = Math.max(top + 1, Math.min(source.height, Math.ceil(crop.y + crop.height)))
+    const width = right - left
+    const height = bottom - top
+    const baseCrop = document.createElement('canvas')
+    const overlayCrop = document.createElement('canvas')
+    baseCrop.width = overlayCrop.width = width
+    baseCrop.height = overlayCrop.height = height
+    baseCrop.getContext('2d')?.drawImage(source, left, top, width, height, 0, 0, width, height)
+    overlayCrop.getContext('2d')?.drawImage(overlay, left, top, width, height, 0, 0, width, height)
+    source.width = overlay.width = width
+    source.height = overlay.height = height
+    source.getContext('2d')?.drawImage(baseCrop, 0, 0)
+    overlay.getContext('2d')?.drawImage(overlayCrop, 0, 0)
+    baseSnapshotRef.current = baseCrop
+    setStrokes([])
+    setRedo([])
+    setCrop(null)
+    setOutputWidth(width)
+    setOutputHeight(height)
+    setTransformNote('Crop applied to the working image. Your original gallery image remains unchanged.')
   }
 
   async function save() {
@@ -324,6 +384,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <button className={mode === 'brush' ? 'active' : ''} onClick={() => setMode('brush')}>Brush</button>
             <button className={mode === 'eraser' ? 'active' : ''} onClick={() => setMode('eraser')}>Eraser</button>
           </div>
+          {mode === 'crop' && <div className="manual-tool-section"><h3>CROP SELECTION</h3><p>{crop && crop.width >= 2 && crop.height >= 2 ? `Selected ${Math.round(crop.width)} × ${Math.round(crop.height)} px` : 'Drag on the image to select the area to keep.'}</p><div className="manual-transform-actions"><button onClick={applyCrop} disabled={!crop || crop.width < 2 || crop.height < 2}>Apply crop</button><button onClick={() => setCrop(null)} disabled={!crop}>Clear selection</button></div></div>}
           <div className="manual-tool-section"><h3>TRANSFORM & SIZE</h3>
             <div className="manual-transform-actions">
               <button onClick={() => void transformImage('rotate-left')} disabled={transforming}>↶ Rotate</button>
