@@ -59,8 +59,10 @@ function App() {
   const [memories, setMemories] = useState<Record<string, unknown>[]>([])
   const [loading, setLoading] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
-  const bottomRef = useRef<HTMLDivElement | null>(null)
+  const messageScrollRef = useRef<HTMLElement | null>(null)
+  const shouldAutoScrollRef = useRef(true)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const [showScrollLatest, setShowScrollLatest] = useState(false)
 
   const selected = models.find((item) => item.name === model)
   const architecture = selected?.metadata?.architecture ?? {}
@@ -157,7 +159,26 @@ function App() {
     void init()
     return () => { alive = false }
   }, [loadMessages, refreshInspector])
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, busy])
+  useEffect(() => {
+    const container = messageScrollRef.current
+    if (!container || !shouldAutoScrollRef.current) return
+    container.scrollTop = container.scrollHeight
+    setShowScrollLatest(false)
+  }, [messages, busy])
+  function handleMessageScroll() {
+    const container = messageScrollRef.current
+    if (!container) return
+    const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 90
+    shouldAutoScrollRef.current = nearBottom
+    setShowScrollLatest(!nearBottom)
+  }
+  function scrollToLatest() {
+    const container = messageScrollRef.current
+    if (!container) return
+    shouldAutoScrollRef.current = true
+    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
+    setShowScrollLatest(false)
+  }
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
 
   async function saveWorkspacePreferences(patch: Partial<WorkspacePreferences>) {
@@ -374,7 +395,7 @@ function App() {
         {imageStudioOpen && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
         {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
 
-        <section className="message-scroll">
+        <section className="message-scroll" ref={messageScrollRef} onScroll={handleMessageScroll}>
           {!messages.length && !busy ? <div className="welcome-panel"><div className="welcome-emblem"><span>✳</span></div><div className="welcome-kicker">YOUR LOCAL AI, ONE WORKSPACE</div><h2>What would you like<br />to work on?</h2><p>Choose a model, bring an assistant into the conversation,<br className="desktop-break" /> and pick up right where you left off.</p><div className="suggestion-grid">
             <button onClick={() => setDraft('Help me understand a complex topic step by step.')}><span>✧</span><strong>Learn something</strong><small>Break down a difficult concept</small></button>
             <button onClick={() => setDraft('Help me plan and structure a project.')}><span>⌘</span><strong>Plan a project</strong><small>Turn an idea into clear next steps</small></button>
@@ -398,7 +419,8 @@ function App() {
                 </div>
               </article>
             })}
-            {busy && !messages.some((item) => item.id.startsWith('assistant-')) && <div className="generation-indicator"><span /><span /><span /> Thinking…</div>}<div ref={bottomRef} />
+            {busy && !messages.some((item) => item.id.startsWith('assistant-')) && <div className="generation-indicator"><span /><span /><span /> Thinking…</div>}
+            {showScrollLatest && <button type="button" className="scroll-latest-button" onClick={scrollToLatest}>↓ Latest message</button>}
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
