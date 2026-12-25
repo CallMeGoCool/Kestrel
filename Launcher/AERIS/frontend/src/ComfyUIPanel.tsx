@@ -63,6 +63,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
   const [jobs, setJobs] = useState<Job[]>([])
   const [manualEdits, setManualEdits] = useState<ManualEdit[]>([])
   const [editorTarget, setEditorTarget] = useState<{ src: string; title: string } | null>(null)
+  const [deletingManualEditId, setDeletingManualEditId] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [preparePhase, setPreparePhase] = useState('')
   const [refinementModel, setRefinementModel] = useState(ollamaModel)
@@ -139,6 +140,21 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
   }, [sessionLoaded, architecture, checkpoint, unetName, clipName, vaeName, loraName, loraStrength, prompt, negative, width, height, fluxSteps, checkpointSteps, seed, refinementModel, refinementThinking])
   const activeJob = jobs.find((job) => ['queued', 'running', 'submitting'].includes(job.status))
   const latestImages = useMemo(() => jobs.flatMap((job) => (job.outputs ?? []).map((output) => ({ ...output, jobId: job.id }))), [jobs])
+
+  async function deleteManualEdit(item: ManualEdit) {
+    if (!window.confirm('Permanently delete this manually edited image? This cannot be undone.')) return
+    setDeletingManualEditId(item.id)
+    setError('')
+    try {
+      await request<{ deleted: string }>('/manual-edits/' + encodeURIComponent(item.id), { method: 'DELETE' })
+      setManualEdits(current => current.filter(image => image.id !== item.id))
+      setNotice('Manual edit deleted from the local gallery.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not delete the manual edit.')
+    } finally {
+      setDeletingManualEditId(null)
+    }
+  }
 
   async function start() {
     setBusy(true); setError('')
@@ -247,7 +263,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
         </div>)}
         {manualEdits.slice(0, 12).map(item => <div className="studio-image-card" key={item.id}>
           <a href={item.url} target="_blank" rel="noreferrer"><img src={item.url} alt="Manually edited copy" loading="lazy"/></a>
-          <div className="studio-image-actions"><button onClick={() => setEditorTarget({ src: item.url, title: item.filename })}>✎ Edit again</button><a href={item.url + '?download=true'} title="Save image">↓ Save</a></div>
+          <div className="studio-image-actions"><button onClick={() => setEditorTarget({ src: item.url, title: item.filename })}>✎ Edit again</button><a href={item.url + '?download=true'} title="Save image">↓ Save</a><button className="studio-image-delete" onClick={() => void deleteManualEdit(item)} disabled={deletingManualEditId === item.id}>{deletingManualEditId === item.id ? 'Deleting…' : 'Delete'}</button></div>
         </div>)}
       </div>}
       {editorTarget && <ManualImageEditor src={editorTarget.src} title={editorTarget.title} onClose={() => setEditorTarget(null)} onSaved={image => { setManualEdits(current => [{ ...image, created_at: Date.now() / 1000 }, ...current]); setNotice('Edited copy saved to the local gallery.') }}/>}
