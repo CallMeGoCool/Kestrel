@@ -18,6 +18,7 @@ from app.services.comfyui_manager import manager
 from app.services.comfyui_workflows import build_flux2_klein_workflow, build_flux2_klein_img2img_workflow
 from app.models.ollama import show_model
 from app.services.gpu_resource_manager import gpu_resources, GPUResourceError
+from app.chat.conversations import add_message, get_conversation
 
 logger = logging.getLogger(__name__)
 
@@ -406,11 +407,14 @@ class AIEditRequest(BaseModel):
     height: int = Field(default=768, ge=512, le=1024, multiple_of=64)
     steps: int = Field(default=8, ge=4, le=32)
     seed: int = Field(default=0, ge=0, le=2147483647)
+    original_prompt: str = Field(default="", max_length=12000)
+    conversation_context: str = Field(default="", max_length=12000)
 
 
 class ChatImageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=12000)
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=64)
     width: int = Field(default=768, ge=512, le=1024, multiple_of=64)
     height: int = Field(default=768, ge=512, le=1024, multiple_of=64)
     steps: int = Field(default=4, ge=4, le=20)
@@ -566,6 +570,11 @@ async def create_ai_edit(payload: AIEditRequest):
 @router.post("/chat-generate")
 async def generate_image_from_chat(payload: ChatImageRequest):
     """Chat entry point for the same FLUX.2 Klein generation service used by Image Studio."""
+    conversation = None
+    if payload.conversation_id:
+        conversation = get_conversation(payload.conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
     try:
         await _ensure_comfyui_ready()
     except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
@@ -583,8 +592,25 @@ async def generate_image_from_chat(payload: ChatImageRequest):
         seed=payload.seed,
     )
     try:
-        job = await _enqueue_managed_workflow(workflow, metadata={"kind": "chat_image", "prompt": payload.prompt})
-        return {"job": job}
+        job_metadata = {"kind": "chat_image", "prompt": payload.prompt}
+        if payload.conversation_id:
+            job_metadata["conversation_id"] = payload.conversation_id
+        job = await _enqueue_managed_workflow(workflow, metadata=job_metadata)
+        if conversation is None:
+            return {"job": job}
+        user_message = add_message(
+            conversation_id=payload.conversation_id,
+            role="user",
+            content=payload.prompt,
+        )
+        assistant_message = add_message(
+            conversation_id=payload.conversation_id,
+            role="assistant",
+            content="Here's the image.",
+            parts=[{"type": "generated_image", "job_id": job["id"], "alt": payload.prompt}],
+            metadata={"kind": "generated_image", "image_job_id": job["id"], "prompt": payload.prompt},
+        )
+        return {"job": job, "messages": [user_message, assistant_message]}
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
