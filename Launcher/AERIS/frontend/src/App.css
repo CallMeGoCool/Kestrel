@@ -12,3 +12,16 @@ button,select,textarea,input{font:inherit}button{cursor:pointer}button:disabled,
 .tools-intro{margin:10px 0 13px!important;text-align:left!important}.tool-registry-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid #2c3240}.tool-registry-row>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.tool-registry-row strong{font-size:10px}.tool-registry-row small{color:#8992a3;font-size:9px;line-height:1.5}.tool-registry-row span{color:#8279bd;font-size:7px;letter-spacing:.8px}.tool-switch{min-width:48px;padding:6px 8px;border:1px solid #3a4050;border-radius:6px;background:#202532;color:#aeb6c4;font-size:9px}.tool-switch.enabled{border-color:#477d68;background:#172d26;color:#8bdbb1}
 
 .registry-section-label{margin:8px 0 2px;color:#8b82c5;font-size:8px;font-weight:700;letter-spacing:1px}.skills-label{margin-top:16px;padding-top:12px;border-top:1px solid #2c3240}
+
+
+.chat-image-button{padding:7px 10px;border:1px solid #514b80!important;border-radius:7px;background:#211e35;color:#c8c1ff;font-size:10px;font-weight:600;white-space:nowrap}
+.chat-image-button:hover:not(:disabled){border-color:#8d80e6!important;background:#2b2648}
+.chat-image-notice{width:min(790px,100%);margin:0 auto 12px;padding:9px 12px;border:1px solid #3e3a60;border-radius:7px;background:#19182a;color:#bcb5f2;font-size:10px;line-height:1.5}
+.chat-image-gallery{width:min(790px,100%);margin:0 auto 18px;padding:12px;border:1px solid #2c3241;border-radius:9px;background:#121720}
+.chat-image-gallery-title{margin-bottom:10px;color:#828da0;font-size:8px;font-weight:700;letter-spacing:1.1px}
+.chat-image-job{display:flex;align-items:flex-start;flex-wrap:wrap;gap:9px;padding:8px 0;border-top:1px solid #242b38}
+.chat-image-job-meta{display:flex;flex:1 0 100%;align-items:center;gap:9px;color:#c4cad5;font-size:9px}
+.chat-image-job-meta span,.chat-image-job-meta small{color:#818b9d}
+.chat-image-job>a{display:block;width:112px;height:112px;overflow:hidden;border:1px solid #303849;border-radius:7px;background:#1b202b}
+.chat-image-job>a img{width:100%;height:100%;object-fit:cover}
+@media(max-width:700px){.chat-image-job>a{width:84px;height:84px}}
