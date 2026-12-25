@@ -8,6 +8,8 @@ type Props = {
   src: string
   title: string
   models: OllamaModel[]
+  originalPrompt?: string
+  chatContext?: string
   onClose: () => void
   onQueued: (job: Job, preparedPrompt: string) => void
 }
@@ -26,7 +28,7 @@ function readAsBase64(blob: Blob): Promise<string> {
   })
 }
 
-export default function AIImageEditDialog({ src, title, models, onClose, onQueued }: Props) {
+export default function AIImageEditDialog({ src, title, models, originalPrompt = '', chatContext = '', onClose, onQueued }: Props) {
   const visionModels = useMemo(() => models.filter((item) => {
     const name = item.name.toLowerCase().replace(/[._-]/g, '')
     return name.includes('qwen35') && item.metadata?.capabilities?.includes('vision')
@@ -63,6 +65,8 @@ export default function AIImageEditDialog({ src, title, models, onClose, onQueue
           image_mime_type: blob.type,
           vision_model: visionModel,
           prompt: prompt.trim(),
+          original_prompt: originalPrompt,
+          conversation_context: chatContext,
           denoise,
           width: size,
           height: size,
@@ -111,6 +115,7 @@ export default function AIImageEditDialog({ src, title, models, onClose, onQueue
             <label>STEPS<select value={steps} onChange={event => setSteps(Number(event.target.value))} disabled={busy}>{[4, 6, 8, 12, 16, 20].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
           </div>
           <p className="ai-edit-hint">Qwen3.5 analyses the reference first. FLUX.2 Klein then creates a new image; the original stays untouched.</p>
+          {(originalPrompt || chatContext) && <details className="ai-edit-context"><summary>Original intent & chat context included</summary>{originalPrompt && <div><strong>Original image prompt</strong><p>{originalPrompt}</p></div>}{chatContext && <div><strong>Recent conversation</strong><p>{chatContext}</p></div>}</details>}
           {error && <p className="ai-edit-error">{error}</p>}
           <footer><button onClick={onClose} disabled={busy}>Cancel</button><button className="ai-edit-submit" onClick={() => void submit()} disabled={busy || !visionModel || !prompt.trim()}>{busy ? phase || 'Preparing…' : '✧ Analyse & edit'}</button></footer>
         </div>
