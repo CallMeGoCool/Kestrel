@@ -408,7 +408,7 @@ async def save_manual_edit(request: Request):
             raise HTTPException(status_code=413, detail="Edited image exceeds the 20 MB limit.")
         chunks.append(chunk)
     image_bytes = b"".join(chunks)
-    if not image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if image_bytes[:8] != bytes.fromhex("89504e470d0a1a0a"):
         raise HTTPException(status_code=415, detail="Uploaded data is not a valid PNG image.")
     _MANUAL_EDITS_DIR.mkdir(parents=True, exist_ok=True)
     image_id = str(uuid.uuid4())
