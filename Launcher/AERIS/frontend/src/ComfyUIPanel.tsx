@@ -83,7 +83,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, onClose }: Pro
       const [nextStatus, nextJobs, nextManualEdits] = await Promise.all([request<Status>('/status'), request<Job[]>('/jobs'), request<ManualEdit[]>('/manual-edits')])
       setStatus(nextStatus)
       setJobs(nextJobs)
-      setManualEdits(nextManualEdits)
+      setManualEdits(nextManualEdits.map(item => ({ ...item, url: item.url.startsWith('http') ? item.url : API + item.url })))
       if (nextStatus.status === 'ready' || nextStatus.status === 'busy') {
         const data = await request<ModelCatalog>('/models')
         setCatalog(data)
