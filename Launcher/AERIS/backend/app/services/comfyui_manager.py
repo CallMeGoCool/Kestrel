@@ -180,21 +180,22 @@ class ComfyUIManager:
         jobs.insert(0, job)
         set_setting("aeris.comfyui.jobs", jobs[:50])
 
-    async def enqueue_workflow(self, workflow: dict[str, Any], timeout: int, runner) -> dict[str, Any]:
+    async def enqueue_workflow(self, workflow: dict[str, Any], timeout: int, runner, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         """Persist a job immediately and execute it independently of the HTTP request."""
         job_id = str(uuid.uuid4())
-        job = {"id": job_id, "status": "queued", "created_at": time.time(),
-               "updated_at": time.time(), "prompt_id": None, "outputs": [], "error": None}
+        job = {"id": job_id, "status": "queued", "phase": "queued", "created_at": time.time(),
+               "updated_at": time.time(), "prompt_id": None, "outputs": [], "error": None,
+               "metadata": metadata or {}, "progress": 0}
         self._save_job(job)
         async def work():
             try:
                 await runner(workflow, timeout, job_id)
             except asyncio.CancelledError:
-                job.update(status="interrupted", error="AERIS stopped while this job was active.", updated_at=time.time())
+                job.update(status="interrupted", phase="interrupted", error="AERIS stopped while this job was active.", finished_at=time.time(), updated_at=time.time())
                 self._save_job(job)
                 raise
             except Exception as exc:
-                job.update(status="failed", error=str(exc), updated_at=time.time())
+                job.update(status="failed", phase="failed", error=str(exc), finished_at=time.time(), updated_at=time.time())
                 self._save_job(job)
             finally:
                 self._tasks.pop(job_id, None)
@@ -208,7 +209,7 @@ class ComfyUIManager:
         changed = 0
         for job in jobs:
             if job.get("status") in {"submitting", "queued", "running"}:
-                job.update(status="interrupted", error="Backend restarted before this job completed. Submit it again if needed.", updated_at=time.time())
+                job.update(status="interrupted", phase="interrupted", error="Backend restarted before this job completed. Submit it again if needed.", finished_at=time.time(), updated_at=time.time())
                 changed += 1
         if changed:
             set_setting("aeris.comfyui.jobs", jobs[:50])
@@ -223,10 +224,13 @@ class ComfyUIManager:
             await self.start()
 
         job_id = job_id or str(uuid.uuid4())
+        existing = next((item for item in self.list_jobs() if item.get("id") == job_id), {})
         job: dict[str, Any] = {
-            "id": job_id, "status": "submitting",
-            "created_at": time.time(), "updated_at": time.time(),
-            "prompt_id": None, "outputs": [], "error": None,
+            **existing,
+            "id": job_id, "status": "submitting", "phase": "submitting",
+            "started_at": existing.get("started_at", time.time()),
+            "created_at": existing.get("created_at", time.time()), "updated_at": time.time(),
+            "prompt_id": None, "outputs": [], "error": None, "progress": 5,
         }
         self._save_job(job)
         prompt_id = None
@@ -243,7 +247,7 @@ class ComfyUIManager:
                         "ComfyUI did not return a prompt_id: "
                         + str(submission.get("error") or submission.get("node_errors") or "unknown error")
                     )
-                job.update(status="queued", prompt_id=prompt_id, updated_at=time.time())
+                job.update(status="queued", phase="comfyui_queue", prompt_id=prompt_id, progress=10, updated_at=time.time())
                 self._save_job(job)
                 deadline = time.monotonic() + timeout
                 while time.monotonic() < deadline:
@@ -263,7 +267,7 @@ class ComfyUIManager:
                                         "subfolder": image.get("subfolder", ""),
                                         "type": image.get("type", "output"),
                                     })
-                        job.update(status="completed", outputs=outputs, updated_at=time.time())
+                        job.update(status="completed", phase="completed", progress=100, outputs=outputs, finished_at=time.time(), duration_seconds=round(time.time() - job.get("started_at", job.get("created_at", time.time())), 2), updated_at=time.time())
                         self._save_job(job)
                         return job
                     queue_response = await client.get(f"{self.base_url}/queue")
@@ -274,14 +278,14 @@ class ComfyUIManager:
                         isinstance(item, (list, tuple)) and len(item) > 1 and item[1] == prompt_id
                         for item in running
                     )
-                    job.update(status="running" if is_running else "queued", updated_at=time.time())
+                    job.update(status="running" if is_running else "queued", phase="sampling" if is_running else "comfyui_queue", progress=max(job.get("progress", 10), 20 if is_running else 10), updated_at=time.time())
                     self._save_job(job)
                     await asyncio.sleep(1)
             raise TimeoutError(f"ComfyUI job {prompt_id} did not finish within {timeout} seconds.")
         except Exception as exc:
             if prompt_id:
                 await self._cancel_prompt(prompt_id)
-            job.update(status="failed", error=str(exc), updated_at=time.time())
+            job.update(status="failed", phase="failed", error=str(exc), finished_at=time.time(), updated_at=time.time())
             self._save_job(job)
             raise
 
