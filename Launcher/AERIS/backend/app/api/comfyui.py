@@ -458,10 +458,10 @@ def _build_vision_edit_payload(
 ) -> dict:
     context_sections = []
     if original_prompt.strip():
-        context_sections.append("Original image-generation prompt:\\n" + original_prompt.strip())
+        context_sections.append("Original image-generation prompt:\n" + original_prompt.strip())
     if conversation_context.strip():
-        context_sections.append("Relevant recent conversation context (background only):\\n" + conversation_context.strip())
-    user_instruction = "\\n\\n".join(context_sections + ["Current requested edit:\\n" + prompt.strip()])
+        context_sections.append("Relevant recent conversation context (background only):\n" + conversation_context.strip())
+    user_instruction = "\n\n".join(context_sections + ["Current requested edit:\n" + prompt.strip()])
     return {
         "model": model,
         "stream": False,
