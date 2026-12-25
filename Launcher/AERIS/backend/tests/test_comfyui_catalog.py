@@ -29,9 +29,15 @@ class ComfyUIModelCatalogTests(unittest.TestCase):
             "KSampler": {},
             "VAEDecode": {},
             "SaveImage": {},
-            "LoadImage": {},
-            "ImageScale": {},
-            "VAEEncode": {},
+            "LoadImage": {"input": {"required": {"image": [["reference.png"]]}}},
+            "ImageScale": {"input": {"required": {
+                "image": ["IMAGE", {}],
+                "upscale_method": [["nearest-exact", "bilinear", "area", "bicubic", "lanczos"]],
+                "width": ["INT", {}],
+                "height": ["INT", {}],
+                "crop": [["disabled", "center"]],
+            }}},
+            "VAEEncode": {"input": {"required": {"pixels": ["IMAGE", {}], "vae": ["VAE", {}]}}},
         }
 
     def test_extracts_combo_values_from_comfy_node_schema(self):
