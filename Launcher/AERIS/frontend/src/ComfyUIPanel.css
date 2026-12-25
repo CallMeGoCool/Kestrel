@@ -12,3 +12,6 @@
 .studio-image-actions{position:absolute;right:7px;bottom:7px;left:7px;display:flex;justify-content:space-between;gap:6px;opacity:0;transition:opacity .15s ease}.studio-image-card:hover .studio-image-actions,.studio-image-card:focus-within .studio-image-actions{opacity:1}.studio-image-actions button,.studio-image-actions a{padding:6px 8px;border:1px solid #ffffff35;border-radius:6px;background:#11151ee8;color:#f1f1f5;font-size:9px;text-decoration:none;cursor:pointer}.studio-image-actions button:hover,.studio-image-actions a:hover{background:#292447}@media(max-width:600px){.studio-image-actions{opacity:1}}
 
 .studio-image-actions .studio-image-delete{border-color:#80505b;color:#f0b7c0}.studio-image-actions .studio-image-delete:hover{background:#3a2029}.studio-image-actions button:disabled{opacity:.45;cursor:wait}
+
+.studio-image-actions button:nth-child(2){border-color:#514b80;color:#c4bcff}
+.studio-image-actions button:nth-child(2):hover{background:#292442}
