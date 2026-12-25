@@ -432,6 +432,20 @@ async def get_manual_edit(image_id: str, download: bool = Query(default=False)):
     return Response(content=image_path.read_bytes(), media_type="image/png", headers=headers)
 
 
+@router.delete("/manual-edits/{image_id}")
+async def delete_manual_edit(image_id: str):
+    """Delete only a UUID-named image from AERIS' dedicated manual-edits directory."""
+    try:
+        safe_id = str(uuid.UUID(image_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Manual edit not found.") from exc
+    image_path = _MANUAL_EDITS_DIR / f"{safe_id}.png"
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Manual edit not found.")
+    image_path.unlink()
+    return {"deleted": safe_id}
+
+
 @router.get("/image")
 async def get_comfyui_image(
     filename: str = Query(min_length=1, max_length=255),
