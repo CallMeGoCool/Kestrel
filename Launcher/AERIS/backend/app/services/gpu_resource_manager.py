@@ -139,7 +139,7 @@ class GPUResourceManager:
     ) -> dict[str, Any]:
         """Reconcile persisted external GPU processes before serving Ollama."""
         async with self._lock:
-            self._owner = "comfyui"
+            self._set_owner("comfyui")
             try:
                 status = await get_comfyui_status()
                 if status.get("status") not in {"ready", "busy"}:
