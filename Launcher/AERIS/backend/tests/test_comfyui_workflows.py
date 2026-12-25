@@ -55,15 +55,17 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
             seed=42,
             denoise=0.35,
         )
-        self.assertEqual(graph["5"]["class_type"], "LoadImage")
-        self.assertEqual(graph["5"]["inputs"]["image"], "aeris-reference.png")
-        self.assertEqual(graph["6"]["class_type"], "ImageScale")
-        self.assertEqual(graph["6"]["inputs"]["width"], 768)
-        self.assertEqual(graph["7"]["class_type"], "VAEEncode")
-        self.assertEqual(graph["8"]["class_type"], "KSampler")
-        self.assertEqual(graph["8"]["inputs"]["latent_image"], ["7", 0])
-        self.assertEqual(graph["8"]["inputs"]["denoise"], 0.35)
-        self.assertEqual(graph["10"]["class_type"], "SaveImage")
+        self.assertEqual(graph["5"]["class_type"], "CLIPTextEncode")
+        self.assertEqual(graph["5"]["inputs"]["text"], "")
+        self.assertEqual(graph["6"]["class_type"], "LoadImage")
+        self.assertEqual(graph["6"]["inputs"]["image"], "aeris-reference.png")
+        self.assertEqual(graph["7"]["class_type"], "ImageScale")
+        self.assertEqual(graph["7"]["inputs"]["width"], 768)
+        self.assertEqual(graph["8"]["class_type"], "VAEEncode")
+        self.assertEqual(graph["9"]["class_type"], "KSampler")
+        self.assertEqual(graph["9"]["inputs"]["latent_image"], ["8", 0])
+        self.assertEqual(graph["9"]["inputs"]["denoise"], 0.35)
+        self.assertEqual(graph["11"]["class_type"], "SaveImage")
 
     def test_image_to_image_lora_does_not_overwrite_latent_nodes(self):
         graph = build_flux2_klein_img2img_workflow(
@@ -79,11 +81,11 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
             denoise=0.5,
             lora_name="optional.safetensors",
         )
-        self.assertEqual(graph["7"]["class_type"], "VAEEncode")
-        self.assertEqual(graph["8"]["class_type"], "LoraLoaderModelOnly")
-        self.assertEqual(graph["9"]["inputs"]["model"], ["8", 0])
-        self.assertEqual(graph["9"]["inputs"]["latent_image"], ["7", 0])
-        self.assertEqual(graph["11"]["class_type"], "SaveImage")
+        self.assertEqual(graph["8"]["class_type"], "VAEEncode")
+        self.assertEqual(graph["9"]["class_type"], "LoraLoaderModelOnly")
+        self.assertEqual(graph["10"]["inputs"]["model"], ["9", 0])
+        self.assertEqual(graph["10"]["inputs"]["latent_image"], ["8", 0])
+        self.assertEqual(graph["12"]["class_type"], "SaveImage")
 
 
 if __name__ == "__main__":
