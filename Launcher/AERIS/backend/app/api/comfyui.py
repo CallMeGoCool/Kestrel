@@ -418,7 +418,7 @@ async def save_manual_edit(request: Request):
 
 
 @router.get("/manual-edits/{image_id}")
-async def get_manual_edit(image_id: str):
+async def get_manual_edit(image_id: str, download: bool = Query(default=False)):
     try:
         safe_id = str(uuid.UUID(image_id))
     except ValueError as exc:
@@ -426,7 +426,10 @@ async def get_manual_edit(image_id: str):
     image_path = _MANUAL_EDITS_DIR / f"{safe_id}.png"
     if not image_path.is_file():
         raise HTTPException(status_code=404, detail="Manual edit not found.")
-    return Response(content=image_path.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{safe_id}.png"
+    return Response(content=image_path.read_bytes(), media_type="image/png", headers=headers)
 
 
 @router.get("/image")
