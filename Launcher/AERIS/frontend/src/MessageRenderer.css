@@ -1,0 +1,40 @@
+.message-content{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.aeris-markdown{min-width:0;color:inherit;line-height:1.8}
+.aeris-md-paragraph{margin:0 0 12px;white-space:normal}
+.aeris-md-paragraph:last-child{margin-bottom:0}
+.aeris-markdown strong{color:#f0f1f7;font-weight:700}
+.aeris-markdown em{color:#d9d5ee}
+.aeris-markdown a{color:#a99cff;text-decoration:underline;text-decoration-color:#7167aa;text-underline-offset:2px}
+.aeris-markdown a:hover{color:#c7bdff}
+.aeris-inline-code{padding:2px 5px;border:1px solid #34394a;border-radius:4px;background:#1b202b;color:#d8cfff;font-family:Consolas,"Cascadia Code",monospace;font-size:.92em;overflow-wrap:anywhere}
+.aeris-md-heading{margin:20px 0 9px;color:#eef0f7;font-weight:650;line-height:1.35}
+.aeris-md-heading:first-child{margin-top:0}
+h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aeris-md-heading{font-size:1.18em}h4.aeris-md-heading,h5.aeris-md-heading,h6.aeris-md-heading{font-size:1.05em}
+.aeris-markdown ul,.aeris-markdown ol{margin:7px 0 13px;padding-left:25px}
+.aeris-markdown li{padding-left:3px;margin:4px 0}
+.aeris-markdown li::marker{color:#9b90e8}
+.aeris-list-continuation{margin-top:5px}
+.aeris-list-continuation .aeris-md-paragraph{margin-bottom:5px}
+.aeris-task-box{display:inline-grid;place-items:center;width:13px;height:13px;margin-right:7px;border:1px solid #66617f;border-radius:3px;color:#bdb3ff;font-size:10px;vertical-align:-1px}
+.aeris-md-quote{margin:12px 0;padding:8px 13px;border-left:3px solid #8275d5;border-radius:0 6px 6px 0;background:#171a26;color:#b9c0ce}
+.aeris-md-quote .aeris-md-paragraph:last-child{margin-bottom:0}
+.aeris-md-rule{margin:17px 0;border:0;border-top:1px solid #343a49}
+.aeris-table-wrap{width:100%;max-width:100%;margin:12px 0 16px;overflow-x:auto;border:1px solid #343a49;border-radius:8px;overscroll-behavior-x:contain}
+.aeris-md-table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.6}
+.aeris-md-table th,.aeris-md-table td{min-width:90px;padding:9px 11px;border-right:1px solid #303646;border-bottom:1px solid #303646;text-align:left;vertical-align:top}
+.aeris-md-table th{background:#1b2030;color:#e5e2fa;font-weight:650}
+.aeris-md-table td{color:#c4cad5}
+.aeris-md-table tr:last-child td{border-bottom:0}
+.aeris-md-table th:last-child,.aeris-md-table td:last-child{border-right:0}
+.aeris-code-block{max-width:100%;margin:13px 0 16px;overflow:hidden;border:1px solid #343a4b;border-radius:9px;background:#0e121a;box-shadow:0 5px 18px #0002}
+.aeris-code-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 11px;border-bottom:1px solid #2a3040;background:#171c27}
+.aeris-code-language{color:#a9a2d8;font-family:Inter,"Segoe UI",sans-serif;font-size:9px;font-weight:650;letter-spacing:.5px;text-transform:uppercase}
+.aeris-code-copy{display:flex;align-items:center;gap:6px;padding:4px 7px;border:1px solid #3a4050;border-radius:5px;background:#202634;color:#c0c7d4;font-size:9px}
+.aeris-code-copy:hover{border-color:#756bb1;color:#eeeaff}
+.aeris-code-pre{max-width:100%;margin:0;padding:12px 0;overflow:auto;color:#d4d9e4;font-family:Consolas,"Cascadia Code",monospace;font-size:11px;line-height:1.7;tab-size:4;white-space:pre;overscroll-behavior-x:contain}
+.aeris-code-pre code{display:block;min-width:max-content}
+.aeris-code-line{display:flex;min-height:1.7em;padding:0 13px 0 0}
+.aeris-code-line-number{flex:0 0 38px;padding-right:12px;color:#626c7e;text-align:right;user-select:none}
+.aeris-code-line-content{display:inline-block;min-width:0;padding-left:13px}
+.syntax-comment{color:#7f8b78;font-style:italic}.syntax-string{color:#b9d99b}.syntax-number{color:#d6a5ed}.syntax-keyword{color:#c4a7ff}.syntax-function{color:#83c8df}.syntax-tag{color:#e2a4b3}.syntax-punctuation{color:#8f9aaa}.syntax-operator{color:#d1a8bd}
+@media(max-width:720px){.aeris-md-table{font-size:10px}.aeris-md-table th,.aeris-md-table td{padding:8px}.aeris-code-pre{font-size:10px}}
