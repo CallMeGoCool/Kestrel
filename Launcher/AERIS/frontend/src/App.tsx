@@ -219,12 +219,16 @@ function App() {
 
   async function newChat() {
     abortRef.current?.abort()
+    shouldAutoScrollRef.current = true
+    setShowScrollLatest(false)
     setActive(null); setMessages([]); setUsage(null); setDraft(''); setError(''); setBusy(false)
     setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
   }
   async function openChat(item: Conversation) {
     if (busy) return
+    shouldAutoScrollRef.current = true
+    setShowScrollLatest(false)
     setError(''); setActive(item); setModel(item.model ?? models[0]?.name ?? ''); setProfile(item.assistant_profile_id ?? ''); setUsage(null)
     const selectedModel = item.model ?? models[0]?.name ?? ''
     setContextLimit(workspacePreferences.context_by_model[selectedModel] ?? 4096)
@@ -276,6 +280,8 @@ function App() {
     const imageRefinementModel = imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
     if (imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
     const localUserId = 'local-' + Date.now()
+    shouldAutoScrollRef.current = true
+    setShowScrollLatest(false)
     setDraft(''); setError(''); setBusy(true); setUsage(null)
     setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
     const controller = new AbortController()
