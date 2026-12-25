@@ -258,8 +258,8 @@ function App() {
     setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
     const controller = new AbortController()
     abortRef.current = controller
+    let conversation: Conversation | null = active
     try {
-      let conversation = active
       if (!conversation) {
         conversation = await api<Conversation>('/conversations', {
           method: 'POST',
@@ -278,6 +278,7 @@ function App() {
             conversation_context: messages.slice(-10).map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000),
             width: 768, height: 768, steps: 4, seed: 0,
           }),
+          signal: controller.signal,
         })
         if (imageResult.intent === 'image') {
           const history = await refreshConversations()
@@ -336,8 +337,8 @@ function App() {
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(reason instanceof Error ? reason.message : 'Generation failed.')
       setDraft(content)
-      const currentConversation = active
-      if (currentConversation) { try { await loadMessages(currentConversation.id) } catch { /* keep current display */ } }
+      if (conversation) { try { await loadMessages(conversation.id) } catch { /* keep current display */ } }
+      else setMessages((items) => items.filter((item) => item.id !== localUserId))
     } finally { abortRef.current = null; setBusy(false) }
   }
   function stop() { abortRef.current?.abort(); setBusy(false) }
