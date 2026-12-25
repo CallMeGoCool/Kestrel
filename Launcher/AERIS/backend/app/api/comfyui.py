@@ -253,7 +253,7 @@ class PromptPreparationRequest(BaseModel):
 
 
 def _build_prompt_refinement_payload(model: str, prompt: str, think: bool = False) -> dict:
-    """Build a bounded, non-reasoning Ollama request for image-prompt refinement."""
+    """Build a bounded Ollama request; thinking remains opt-in for prompt refinement."""
     return {
         "model": model,
         "stream": False,
