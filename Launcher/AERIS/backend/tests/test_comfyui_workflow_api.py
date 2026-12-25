@@ -14,6 +14,8 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         self.assertIn("/api/tools/comfyui/jobs", paths)
         self.assertIn("/api/tools/comfyui/image", paths)
         self.assertIn("/api/tools/comfyui/session-settings", paths)
+        self.assertIn("/api/tools/comfyui/manual-edits", paths)
+        self.assertIn("/api/tools/comfyui/manual-edits/{image_id}", paths)
 
     def test_image_studio_session_settings_merge_in_process_memory(self):
         import asyncio
