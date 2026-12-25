@@ -6,7 +6,7 @@ const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
-type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown> }
+type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
@@ -49,7 +49,6 @@ function App() {
   const [imageStudioOpen, setImageStudioOpen] = useState(false)
   const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
   const [chatImageBusy, setChatImageBusy] = useState(false)
-  const [chatImageNotice, setChatImageNotice] = useState('')
   const [toolItems, setToolItems] = useState<ToolItem[]>([])
   const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
@@ -90,7 +89,7 @@ function App() {
   const refreshChatImageJobs = useCallback(async () => {
     try {
       const allJobs = await api<ChatImageJob[]>('/tools/comfyui/jobs')
-      setChatImageJobs(allJobs.filter((job) => job.metadata?.kind === 'chat_image').slice(0, 6))
+      setChatImageJobs(allJobs.filter((job) => job.metadata?.kind === 'chat_image').slice(0, 50))
     } catch { /* Image Studio may be offline; chat itself remains available. */ }
   }, [])
 
@@ -250,20 +249,30 @@ function App() {
 
   async function generateChatImage() {
     const prompt = draft.trim()
-    if (!prompt || chatImageBusy || busy) return
+    if (!prompt || chatImageBusy || busy || !model) return
     setChatImageBusy(true)
-    setChatImageNotice('Preparing an image job…')
     setError('')
     try {
-      const result = await api<{ job: ChatImageJob }>('/tools/comfyui/chat-generate', {
+      let conversation = active
+      if (!conversation) {
+        conversation = await api<Conversation>('/conversations', {
+          method: 'POST',
+          body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null }),
+        })
+        setActive(conversation)
+        setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
+      }
+      const result = await api<{ job: ChatImageJob; messages?: Message[] }>('/tools/comfyui/chat-generate', {
         method: 'POST',
-        body: JSON.stringify({ prompt, width: 768, height: 768, steps: 4, seed: 0 }),
+        body: JSON.stringify({ conversation_id: conversation.id, prompt, width: 768, height: 768, steps: 4, seed: 0 }),
       })
       setDraft('')
-      setChatImageNotice('Image job ' + result.job.id.slice(0, 8) + ' queued. It will appear here when ready.')
+      if (result.messages?.length) {
+        setMessages((items) => [...items, ...result.messages!])
+      }
+      await refreshConversations()
       await refreshChatImageJobs()
     } catch (reason) {
-      setChatImageNotice('')
       setError(reason instanceof Error ? reason.message : 'Could not queue the image.')
     } finally {
       setChatImageBusy(false)
@@ -374,11 +383,25 @@ function App() {
             <button onClick={() => setDraft('Review this code and help me improve it.')}><span>{'{ }'}</span><strong>Write or debug code</strong><small>Build, inspect and troubleshoot</small></button>
           </div></div> : <div className="message-column">
             {loading && <div className="loading-label">Loading conversation…</div>}
-            {messages.map((item) => <article className={'message-row ' + item.role} key={item.id}><div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div><div className="message-body"><div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div><div className="message-content">{item.content || (busy ? <span className="typing-caret">▋</span> : '')}</div></div></article>)}
+            {messages.map((item) => {
+              const imageJobId = typeof item.metadata?.image_job_id === 'string' ? item.metadata.image_job_id : ''
+              const imageJob = imageJobId ? chatImageJobs.find((job) => job.id === imageJobId) : undefined
+              return <article className={'message-row ' + item.role} key={item.id}>
+                <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
+                <div className="message-body">
+                  <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
+                  <div className="message-content">{item.content || (busy ? <span className="typing-caret">▋</span> : '')}</div>
+                  {imageJobId && <div className="message-generated-media">
+                    {!imageJob && <span className="message-generated-status">Image job queued…</span>}
+                    {imageJob && !['completed', 'failed', 'interrupted'].includes(imageJob.status) && <span className="message-generated-status">{imageJob.phase ?? imageJob.status} · {imageJob.progress ?? 0}%</span>}
+                    {imageJob?.error && <span className="message-generated-error">{imageJob.error}</span>}
+                    {imageJob?.outputs?.map((output, index) => <a className="message-generated-image" key={imageJob.id + output.filename + index} href={chatImageUrl(output)} target="_blank" rel="noreferrer"><img src={chatImageUrl(output)} alt={String(item.metadata?.prompt ?? 'Image generated by AERIS')} loading="lazy"/></a>)}
+                  </div>}
+                </div>
+              </article>
+            })}
             {busy && !messages.some((item) => item.id.startsWith('assistant-')) && <div className="generation-indicator"><span /><span /><span /> Thinking…</div>}<div ref={bottomRef} />
           </div>}
-          {chatImageNotice && <div className="chat-image-notice">{chatImageNotice}</div>}
-          {chatImageJobs.length > 0 && <div className="chat-image-gallery"><div className="chat-image-gallery-title">IMAGES GENERATED FROM CHAT</div>{chatImageJobs.map(job => <div className="chat-image-job" key={job.id}><div className="chat-image-job-meta"><strong>{job.status}</strong><span>{job.phase ?? 'Image generation'}</span><small>{String(job.metadata?.prompt ?? '')}</small>{job.error && <small>{job.error}</small>}</div>{job.outputs?.map((output, index) => <a key={job.id + output.filename + index} href={chatImageUrl(output)} target="_blank" rel="noreferrer"><img src={chatImageUrl(output)} alt="Image generated from chat" loading="lazy"/></a>)}</div>)}</div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
         <footer className="composer-zone"><div className="composer-box"><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? 'Message AERIS…' : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} /><div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button className="chat-image-button" onClick={() => void generateChatImage()} disabled={!draft.trim() || chatImageBusy || busy || connection !== 'online'}>{chatImageBusy ? 'Queueing…' : '✧ Image'}</button><button className="attach-button" title="Attachments are planned for a later milestone" disabled>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={!draft.trim() || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
