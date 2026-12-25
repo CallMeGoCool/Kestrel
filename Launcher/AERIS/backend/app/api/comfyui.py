@@ -414,6 +414,15 @@ def _decode_image_payload(payload: AIEditRequest) -> bytes:
     return raw
 
 
+def _validate_vision_model(model_name: str, vision_info: dict) -> None:
+    normalized_model = model_name.lower().replace(".", "").replace("_", "").replace("-", "")
+    if "qwen35" not in normalized_model:
+        raise HTTPException(status_code=422, detail="AI editing requires an installed Qwen3.5 vision model.")
+    capabilities = vision_info.get("capabilities", [])
+    if not isinstance(capabilities, list) or "vision" not in capabilities:
+        raise HTTPException(status_code=422, detail="The selected Ollama model does not advertise vision capability.")
+
+
 def _build_vision_edit_payload(model: str, prompt: str, image_base64: str) -> dict:
     return {
         "model": model,
@@ -472,12 +481,7 @@ async def create_ai_edit(payload: AIEditRequest):
         vision_info = await asyncio.to_thread(show_model, payload.vision_model)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Could not verify the selected Ollama vision model: {exc}") from exc
-    capabilities = vision_info.get("capabilities", [])
-    normalized_model = payload.vision_model.lower().replace(".", "").replace("_", "").replace("-", "")
-    if "qwen35" not in normalized_model:
-        raise HTTPException(status_code=422, detail="AI editing requires an installed Qwen3.5 vision model.")
-    if not isinstance(capabilities, list) or "vision" not in capabilities:
-        raise HTTPException(status_code=422, detail="The selected Ollama model does not advertise vision capability.")
+    _validate_vision_model(payload.vision_model, vision_info)
 
     encoded_image = base64.b64encode(image_bytes).decode("ascii")
     ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
