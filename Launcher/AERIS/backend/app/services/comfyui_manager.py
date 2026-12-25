@@ -180,6 +180,15 @@ class ComfyUIManager:
         jobs.insert(0, job)
         set_setting("aeris.comfyui.jobs", jobs[:50])
 
+    def update_job(self, job_id: str, **changes: Any) -> dict[str, Any] | None:
+        """Update one persisted job record without losing its metadata."""
+        job = next((item for item in self.list_jobs() if item.get("id") == job_id), None)
+        if job is None:
+            return None
+        job.update(changes, updated_at=time.time())
+        self._save_job(job)
+        return job
+
     async def enqueue_workflow(self, workflow: dict[str, Any], timeout: int, runner, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         """Persist a job immediately and execute it independently of the HTTP request."""
         job_id = str(uuid.uuid4())
