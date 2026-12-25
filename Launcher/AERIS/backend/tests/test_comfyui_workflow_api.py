@@ -18,6 +18,7 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         self.assertIn("/api/tools/comfyui/session-settings", paths)
         self.assertIn("/api/tools/comfyui/manual-edits", paths)
         self.assertIn("/api/tools/comfyui/manual-edits/{image_id}", paths)
+        self.assertIn("/api/tools/comfyui/manual-edits/{image_id}", paths)
 
     def test_image_studio_session_settings_merge_in_process_memory(self):
         import asyncio
@@ -52,6 +53,29 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
                 self.assertEqual(response.body, png)
                 self.assertEqual(response.media_type, "image/png")
                 self.assertTrue((Path(directory) / saved["filename"]).is_file())
+
+    def test_manual_edit_delete_removes_only_uuid_named_file(self):
+        import asyncio
+        from app.api import comfyui
+
+        with tempfile.TemporaryDirectory() as directory:
+            image_id = "12345678-1234-5678-1234-567812345678"
+            image_path = Path(directory) / f"{image_id}.png"
+            image_path.write_bytes(b"png")
+            unrelated = Path(directory) / "keep.txt"
+            unrelated.write_text("keep", encoding="utf-8")
+            with patch.object(comfyui, "_MANUAL_EDITS_DIR", Path(directory)):
+                result = asyncio.run(comfyui.delete_manual_edit(image_id))
+                self.assertEqual(result, {"deleted": image_id})
+                self.assertFalse(image_path.exists())
+                self.assertTrue(unrelated.exists())
+
+    def test_manual_edit_delete_rejects_invalid_id(self):
+        import asyncio
+        from app.api import comfyui
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(comfyui.delete_manual_edit("../outside"))
+        self.assertEqual(error.exception.status_code, 404)
 
     def test_stop_is_rejected_while_gpu_is_owned_by_comfyui(self):
         import asyncio
