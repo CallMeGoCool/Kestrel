@@ -207,18 +207,55 @@ async def create_flux2_klein_workflow(payload: Flux2KleinWorkflowRequest):
     }
 
 
+# Process-local by design: Image Studio preferences survive panel unmounts and
+# frontend reloads, but disappear when the AERIS backend process restarts.
+_IMAGE_STUDIO_SESSION: dict[str, Any] = {}
+
+
+class ImageStudioSessionPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    architecture: str | None = Field(default=None, max_length=64)
+    checkpoint: str | None = Field(default=None, max_length=255)
+    unet_name: str | None = Field(default=None, max_length=255)
+    clip_name: str | None = Field(default=None, max_length=255)
+    vae_name: str | None = Field(default=None, max_length=255)
+    lora_name: str | None = Field(default=None, max_length=255)
+    lora_strength: float | None = Field(default=None, ge=-2.0, le=2.0)
+    prompt: str | None = Field(default=None, max_length=12000)
+    negative_prompt: str | None = Field(default=None, max_length=6000)
+    width: int | None = Field(default=None, ge=512, le=1024, multiple_of=64)
+    height: int | None = Field(default=None, ge=512, le=1024, multiple_of=64)
+    flux_steps: int | None = Field(default=None, ge=1, le=32)
+    checkpoint_steps: int | None = Field(default=None, ge=1, le=64)
+    seed: int | None = Field(default=None, ge=-1, le=18446744073709551615)
+    refinement_model: str | None = Field(default=None, max_length=256)
+    refinement_thinking: bool | None = None
+
+
+@router.get("/session-settings")
+async def get_image_studio_session():
+    return dict(_IMAGE_STUDIO_SESSION)
+
+
+@router.patch("/session-settings")
+async def update_image_studio_session(payload: ImageStudioSessionPatch):
+    _IMAGE_STUDIO_SESSION.update(payload.model_dump(exclude_unset=True))
+    return dict(_IMAGE_STUDIO_SESSION)
+
+
 class PromptPreparationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: str = Field(min_length=1, max_length=256)
     prompt: str = Field(min_length=1, max_length=12000)
+    think: bool = False
 
 
-def _build_prompt_refinement_payload(model: str, prompt: str) -> dict:
+def _build_prompt_refinement_payload(model: str, prompt: str, think: bool = False) -> dict:
     """Build a bounded, non-reasoning Ollama request for image-prompt refinement."""
     return {
         "model": model,
         "stream": False,
-        "think": False,
+        "think": think,
         "messages": [
             {
                 "role": "system",
@@ -266,7 +303,7 @@ async def prepare_prompt(payload: PromptPreparationRequest):
             ) as client:
                 response = await client.post(
                     f"{ollama_url}/api/chat",
-                    json=_build_prompt_refinement_payload(payload.model, payload.prompt),
+                    json=_build_prompt_refinement_payload(payload.model, payload.prompt, payload.think),
                 )
                 response.raise_for_status()
                 prepared = _extract_prepared_prompt(response.json())
