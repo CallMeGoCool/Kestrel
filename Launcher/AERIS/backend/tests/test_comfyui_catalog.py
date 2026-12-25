@@ -29,6 +29,9 @@ class ComfyUIModelCatalogTests(unittest.TestCase):
             "KSampler": {},
             "VAEDecode": {},
             "SaveImage": {},
+            "LoadImage": {},
+            "ImageScale": {},
+            "VAEEncode": {},
         }
 
     def test_extracts_combo_values_from_comfy_node_schema(self):
@@ -49,6 +52,8 @@ class ComfyUIModelCatalogTests(unittest.TestCase):
         self.assertEqual(flux["loras"], ["optional-style.safetensors"])
         self.assertEqual(flux["defaults"]["steps"], 4)
         self.assertEqual(flux["defaults"]["cfg"], 1.0)
+        self.assertTrue(flux["image_to_image_ready"])
+        self.assertEqual(flux["image_to_image_missing_nodes"], [])
 
     def test_reports_missing_components_without_claiming_readiness(self):
         incomplete = {
@@ -60,6 +65,16 @@ class ComfyUIModelCatalogTests(unittest.TestCase):
         self.assertFalse(flux["ready"])
         self.assertIn("VAELoader", flux["missing_nodes"])
         self.assertIn("FLUX.2 VAE", flux["missing_components"])
+
+
+    def test_image_to_image_readiness_reports_missing_required_nodes(self):
+        incomplete = dict(self.catalog)
+        incomplete.pop("ImageScale")
+        result = _model_catalog_response(incomplete)
+        flux = result["architectures"]["flux2_klein_gguf"]
+        self.assertTrue(flux["ready"])
+        self.assertFalse(flux["image_to_image_ready"])
+        self.assertIn("ImageScale", flux["image_to_image_missing_nodes"])
 
 
 if __name__ == "__main__":
