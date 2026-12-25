@@ -69,8 +69,10 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     if (imageRef.current) baseContext.drawImage(imageRef.current, 0, 0)
     overlayContext.clearRect(0, 0, overlay.width, overlay.height)
     for (const stroke of strokes) {
-      if (stroke.erase) drawStroke(baseContext, stroke)
-      else drawStroke(overlayContext, stroke)
+      if (stroke.erase) {
+        drawStroke(baseContext, stroke)
+        drawStroke(overlayContext, stroke)
+      } else drawStroke(overlayContext, stroke)
     }
   }, [strokes, crop])
 
@@ -116,8 +118,13 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     }
     const stroke: Stroke = { points: [point], size: brushSize * (canvasRef.current?.width ?? 1000) / 900, erase: mode === 'eraser', color: brushColor }
     activeStroke.current = stroke
-    const context = (mode === 'eraser' ? canvasRef.current : overlayRef.current)?.getContext('2d')
-    if (context) drawStroke(context, stroke)
+    if (mode === 'eraser') {
+      canvasRef.current?.getContext('2d') && drawStroke(canvasRef.current.getContext('2d') as CanvasRenderingContext2D, stroke)
+      overlayRef.current?.getContext('2d') && drawStroke(overlayRef.current.getContext('2d') as CanvasRenderingContext2D, stroke)
+    } else {
+      const context = overlayRef.current?.getContext('2d')
+      if (context) drawStroke(context, stroke)
+    }
   }
 
   function pointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -130,8 +137,16 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const stroke = activeStroke.current
     if (!stroke) return
     stroke.points.push(point)
-    const context = (stroke.erase ? canvasRef.current : overlayRef.current)?.getContext('2d')
-    if (context) drawStroke(context, { ...stroke, points: stroke.points.slice(-2) })
+    const segment = { ...stroke, points: stroke.points.slice(-2) }
+    if (stroke.erase) {
+      const baseContext = canvasRef.current?.getContext('2d')
+      const overlayContext = overlayRef.current?.getContext('2d')
+      if (baseContext) drawStroke(baseContext, segment)
+      if (overlayContext) drawStroke(overlayContext, segment)
+    } else {
+      const context = overlayRef.current?.getContext('2d')
+      if (context) drawStroke(context, segment)
+    }
   }
 
   function pointerUp() {
