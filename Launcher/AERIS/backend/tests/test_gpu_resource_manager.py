@@ -73,5 +73,20 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
             async with manager.ollama_slot():
                 pass
 
+    async def test_comfyui_slot_times_out_and_clears_waiter_count(self):
+        manager = GPUResourceManager()
+        await manager._lock.acquire()
+        manager._owner = "ollama"
+        release = AsyncMock()
+        try:
+            with self.assertRaisesRegex(GPUResourceError, "could not acquire the GPU"):
+                async with manager.comfyui_slot(release, timeout=0.01):
+                    pass
+            self.assertEqual(manager.status()["waiting_comfyui"], 0)
+            release.assert_not_awaited()
+        finally:
+            manager._lock.release()
+
+
 if __name__ == "__main__":
     unittest.main()
