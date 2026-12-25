@@ -33,3 +33,68 @@ button,select,textarea,input{font:inherit}button{cursor:pointer}button:disabled,
 .message-generated-error{color:#e6a2ac}
 .message-generated-image{display:block;max-width:100%;width:min(100%,560px);overflow:hidden;border:1px solid #303849;border-radius:12px;background:#151a24}
 .message-generated-image img{display:block;width:100%;height:auto;max-height:640px;object-fit:contain}
+
+
+/* Milestone 2: predictable workspace and nested scrolling */
+html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
+*{box-sizing:border-box}
+.aeris-shell{height:100dvh;min-height:0;overflow:hidden;grid-template-columns:minmax(210px,258px) minmax(0,1fr) minmax(270px,304px)}
+.sidebar,.chat-workspace,.inspector-panel{height:100%;min-height:0;min-width:0;overflow:hidden}
+.sidebar{min-height:0}
+.conversation-list{min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable}
+.chat-workspace{min-height:0}
+.message-scroll{min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-behavior:auto;overflow-x:hidden}
+.message-column{min-width:0}
+.message-row{min-width:0}
+.message-body{overflow-wrap:anywhere}
+.inspector-content{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.inspector-pre,.memory-card,.context-card{overflow-wrap:anywhere}
+.composer-zone{flex:0 0 auto}
+.composer-box textarea{min-height:48px;max-height:180px;overflow-y:auto;overscroll-behavior:contain}
+.scroll-latest-button{position:sticky;bottom:12px;left:50%;z-index:3;display:block;margin:12px auto 0;padding:8px 12px;border:1px solid #514b80;border-radius:20px;background:#24203a;color:#d4ceff;box-shadow:0 5px 18px #0006;font-size:10px;font-weight:600}
+.scroll-latest-button:hover{border-color:#8d80e6;background:#302a4b}
+.message-scroll::-webkit-scrollbar,.conversation-list::-webkit-scrollbar,.inspector-content::-webkit-scrollbar,.inspector-pre::-webkit-scrollbar,.aeris-code-pre::-webkit-scrollbar,.aeris-table-wrap::-webkit-scrollbar{width:8px;height:8px}
+.message-scroll::-webkit-scrollbar-track,.conversation-list::-webkit-scrollbar-track,.inspector-content::-webkit-scrollbar-track,.inspector-pre::-webkit-scrollbar-track,.aeris-code-pre::-webkit-scrollbar-track,.aeris-table-wrap::-webkit-scrollbar-track{background:transparent}
+.message-scroll::-webkit-scrollbar-thumb,.conversation-list::-webkit-scrollbar-thumb,.inspector-content::-webkit-scrollbar-thumb,.inspector-pre::-webkit-scrollbar-thumb,.aeris-code-pre::-webkit-scrollbar-thumb,.aeris-table-wrap::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:10px;background:#3b4152;background-clip:padding-box}
+.message-scroll::-webkit-scrollbar-thumb:hover,.conversation-list::-webkit-scrollbar-thumb:hover,.inspector-content::-webkit-scrollbar-thumb:hover,.inspector-pre::-webkit-scrollbar-thumb:hover,.aeris-code-pre::-webkit-scrollbar-thumb:hover,.aeris-table-wrap::-webkit-scrollbar-thumb:hover{background:#5a6177;background-clip:padding-box}
+.message-scroll,.conversation-list,.inspector-content,.inspector-pre,.aeris-code-pre,.aeris-table-wrap{scrollbar-width:thin;scrollbar-color:#3b4152 transparent}
+.message-content img,.message-content video{max-width:100%;height:auto}
+.message-content pre,.message-content table{max-width:100%}
+.message-content>*:first-child{margin-top:0}
+.message-content>*:last-child{margin-bottom:0}
+.message-row.user .message-content{color:#d9dce5}
+.message-row.user .aeris-markdown{line-height:1.7}
+.message-row.assistant .message-content{min-width:0}
+.message-generated-media{min-width:0}
+@media(max-width:1120px){
+  .aeris-shell{height:auto;min-height:100dvh;overflow:visible;grid-template-columns:225px minmax(0,1fr);grid-template-rows:minmax(100dvh,auto) auto}
+  .sidebar{height:100dvh;min-height:0;position:sticky;top:0}
+  .chat-workspace{height:100dvh;min-height:620px}
+  .inspector-panel{height:auto;min-height:400px;overflow:visible}
+  .inspector-content{max-height:520px}
+}
+@media(max-width:720px){
+  .aeris-shell{display:flex;flex-direction:column;min-height:100dvh;height:auto;overflow:visible}
+  .sidebar{position:relative;top:auto;width:100%;height:auto;min-height:0;overflow:visible}
+  .chat-workspace{width:100%;height:auto;min-height:calc(100dvh - 62px);overflow:visible}
+  .message-scroll{flex:1 1 auto;min-height:360px;max-height:calc(100dvh - 250px);padding:18px 12px 24px}
+  .message-column{max-width:100%}
+  .message-row{gap:9px;margin-bottom:22px}
+  .message-avatar{flex-basis:27px;width:27px;height:27px}
+  .message-author{margin-bottom:6px}
+  .composer-zone{position:sticky;bottom:0;z-index:4;padding:9px 10px 10px;background:linear-gradient(180deg,#0c0e1300 0%,#0c0e13 20%)}
+  .composer-box{padding:9px 10px 8px}
+  .composer-box textarea{min-height:44px;max-height:132px}
+  .composer-toolbar{gap:7px}
+  .composer-hints,.composer-actions{gap:7px}
+  .composer-model{max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .composer-actions button{white-space:nowrap}
+  .inspector-panel{width:100%;height:auto;min-height:420px;overflow:visible}
+  .inspector-content{max-height:none;overflow:visible}
+  .scroll-latest-button{bottom:8px}
+}
+@media(prefers-reduced-motion:reduce){
+  .message-scroll{scroll-behavior:auto}
+  .context-fill{transition:none}
+  .typing-caret,.generation-indicator span{animation:none}
+}
