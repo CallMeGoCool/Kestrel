@@ -15,6 +15,10 @@ class ComfyUIPromptRefinementTests(unittest.TestCase):
         self.assertEqual(payload["model"], "qwen3.5:latest")
         self.assertEqual(payload["messages"][-1]["content"], "A woman standing by a wall")
 
+    def test_request_can_enable_thinking_explicitly(self):
+        payload = _build_prompt_refinement_payload("qwen3.5:latest", "A city at dusk", think=True)
+        self.assertTrue(payload["think"])
+
     def test_extracts_only_final_prompt_content(self):
         result = _extract_prepared_prompt({
             "message": {
