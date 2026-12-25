@@ -9,7 +9,8 @@ const KEYWORDS: Record<string, string> = {
   json: 'false null true',
   bash: 'case do done elif else esac fi for function if in select then time until while',
   powershell: 'begin break catch class continue data define do dynamicparam else elseif end enum exit filter finally for foreach from function if in param process return switch throw trap try until using var while workflow',
-  sql: 'add all alter and any as asc backup between by case check column constraint create database default delete desc distinct drop else end exec exists foreign from full group having in index inner insert into is join key left like limit not null on or order outer primary procedure references right row select set table then top truncate union unique update values view when where'
+  sql: 'add all alter and any as asc backup between by case check column constraint create database default delete desc distinct drop else end exec exists foreign from full group having in index inner insert into is join key left like limit not null on or order outer primary procedure references right row select set table then top truncate union unique update values view when where',
+  yaml: 'false null true yes no on off'
 }
 function languageName(language: string) {
   const value = language.toLowerCase().trim()
@@ -36,11 +37,12 @@ function highlightCode(code: string, language: string): ReactNode[] {
   const lang = languageName(language)
   const words = KEYWORDS[lang]
   const keywordPattern = words ? words.split(' ').filter(Boolean).join('|') : ''
+  const lineComment = ['python', 'bash', 'powershell', 'yaml'].includes(lang) ? '#[^\\n]*' : lang === 'sql' ? '--[^\\n]*' : lang === 'html' ? '<!--[\\s\\S]*?-->' : '\\/\\/[^\\n]*'
   const pattern = new RegExp(
-    '(\\/\\/[^\\n]*|#[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/)' +
+    '(' + lineComment + '|\\/\\*[\\s\\S]*?\\*\\/)' +
     '|("(?:\\\\.|[^"\\\\])*"|\\x27(?:\\\\.|[^\\x27\\\\])*\\x27|\\x60(?:\\\\.|[^\\x60\\\\])*\\x60)' +
     '|(\\b\\d+(?:\\.\\d+)?\\b)' +
-    (keywordPattern ? '|(\\b(?:' + keywordPattern + ')\\b)' : '') +
+    '|(\\b(?:' + (keywordPattern || '(?!)') + ')\\b)' +
     '|(\\b[A-Za-z_$][\\w$]*(?=\\s*\\())' +
     '|(<\\/?[A-Za-z][^>]*>)' +
     '|([{}[\\]();,.])' +
