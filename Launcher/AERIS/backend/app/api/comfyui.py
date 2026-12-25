@@ -458,11 +458,22 @@ async def _enqueue_managed_workflow(workflow: dict, timeout: int = 900, metadata
 async def create_ai_edit(payload: AIEditRequest):
     """Use a verified vision-capable Ollama model, then queue a FLUX.2 Klein img2img edit."""
     image_bytes = _decode_image_payload(payload)
+    models = await _get_model_catalog()
+    architecture = models["architectures"]["flux2_klein_gguf"]
+    if not architecture["image_to_image_ready"]:
+        raise HTTPException(
+            status_code=409,
+            detail="FLUX.2 Klein image-to-image is unavailable. Missing nodes: "
+            + (", ".join(architecture["image_to_image_missing_nodes"]) or "base architecture is not ready") + ".",
+        )
     try:
         vision_info = await asyncio.to_thread(show_model, payload.vision_model)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Could not verify the selected Ollama vision model: {exc}") from exc
     capabilities = vision_info.get("capabilities", [])
+    normalized_model = payload.vision_model.lower().replace(".", "").replace("_", "").replace("-", "")
+    if "qwen35" not in normalized_model:
+        raise HTTPException(status_code=422, detail="AI editing requires an installed Qwen3.5 vision model.")
     if not isinstance(capabilities, list) or "vision" not in capabilities:
         raise HTTPException(status_code=422, detail="The selected Ollama model does not advertise vision capability.")
 
@@ -480,14 +491,6 @@ async def create_ai_edit(payload: AIEditRequest):
     except (GPUResourceError, httpx.HTTPError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=f"Vision analysis failed: {exc}") from exc
 
-    models = await _get_model_catalog()
-    architecture = models["architectures"]["flux2_klein_gguf"]
-    if not architecture["image_to_image_ready"]:
-        raise HTTPException(
-            status_code=409,
-            detail="FLUX.2 Klein image-to-image is unavailable. Missing nodes: "
-            + (", ".join(architecture["image_to_image_missing_nodes"]) or "base architecture is not ready") + ".",
-        )
     unet_name = architecture["diffusion_models"][0]
     clip_name = architecture["text_encoders"][0]
     vae_name = architecture["vaes"][0]
