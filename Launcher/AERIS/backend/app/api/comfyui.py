@@ -2,11 +2,13 @@
 import asyncio
 import os
 import logging
+import uuid
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -360,6 +362,71 @@ async def retry_gpu_release():
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"ComfyUI GPU release is still unconfirmed: {exc}") from exc
+
+
+# Manual edits are stored separately from ComfyUI outputs. The browser editor
+# uploads a PNG copy; originals are never overwritten.
+_MANUAL_EDITS_DIR = Path(__file__).resolve().parents[3] / "data" / "images" / "manual-edits"
+_MAX_MANUAL_EDIT_BYTES = 20 * 1024 * 1024
+
+
+@router.get("/manual-edits")
+async def list_manual_edits():
+    _MANUAL_EDITS_DIR.mkdir(parents=True, exist_ok=True)
+    records = []
+    for image_path in sorted(_MANUAL_EDITS_DIR.glob("*.png"), key=lambda item: item.stat().st_mtime, reverse=True):
+        try:
+            image_id = str(uuid.UUID(image_path.stem))
+        except ValueError:
+            continue
+        records.append({
+            "id": image_id,
+            "filename": image_path.name,
+            "url": f"/api/tools/comfyui/manual-edits/{image_id}",
+            "created_at": image_path.stat().st_mtime,
+        })
+    return records
+
+
+@router.post("/manual-edits")
+async def save_manual_edit(request: Request):
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "image/png":
+        raise HTTPException(status_code=415, detail="Manual edits must be uploaded as PNG images.")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > _MAX_MANUAL_EDIT_BYTES:
+                raise HTTPException(status_code=413, detail="Edited image exceeds the 20 MB limit.")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header.")
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > _MAX_MANUAL_EDIT_BYTES:
+            raise HTTPException(status_code=413, detail="Edited image exceeds the 20 MB limit.")
+        chunks.append(chunk)
+    image_bytes = b"".join(chunks)
+    if not image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        raise HTTPException(status_code=415, detail="Uploaded data is not a valid PNG image.")
+    _MANUAL_EDITS_DIR.mkdir(parents=True, exist_ok=True)
+    image_id = str(uuid.uuid4())
+    filename = f"{image_id}.png"
+    (_MANUAL_EDITS_DIR / filename).write_bytes(image_bytes)
+    return {"id": image_id, "filename": filename}
+
+
+@router.get("/manual-edits/{image_id}")
+async def get_manual_edit(image_id: str):
+    try:
+        safe_id = str(uuid.UUID(image_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Manual edit not found.") from exc
+    image_path = _MANUAL_EDITS_DIR / f"{safe_id}.png"
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Manual edit not found.")
+    return Response(content=image_path.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/image")
