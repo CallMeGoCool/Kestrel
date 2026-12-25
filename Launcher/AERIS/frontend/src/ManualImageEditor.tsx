@@ -199,7 +199,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
           <div className="manual-canvas-wrap" style={{ filter: `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)` }}>
             <canvas ref={canvasRef} className="manual-base-canvas"/>
             <canvas ref={overlayRef} className="manual-overlay-canvas" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}/>
-            {crop && canvasRef.current && <div className="manual-crop-selection" style={{ left: (crop.x / canvasRef.current.width * 100) + '%', top: (crop.y / canvasRef.current.height * 100) + '%', width: (crop.width / canvasRef.current.width * 100) + '%', height: (crop.height / canvasRef.current.height * 100) + '%' }}/ >}
+            {crop && canvasRef.current && <div className="manual-crop-selection" style={{ left: (crop.x / canvasRef.current.width * 100) + '%', top: (crop.y / canvasRef.current.height * 100) + '%', width: (crop.width / canvasRef.current.width * 100) + '%', height: (crop.height / canvasRef.current.height * 100) + '%' }} />}
           </div>
         </div>
         <aside className="manual-editor-tools">
@@ -214,7 +214,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <label>Saturation <output>{saturation}%</output><input type="range" min="0" max="200" value={saturation} onChange={event => setSaturation(Number(event.target.value))}/></label>
             <button className="manual-quiet-button" onClick={resetAdjustments}>Reset adjustments</button>
           </div>
-          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush strokes are white paint; eraser removes those strokes. The source image remains intact.</p></div>}
+          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush paints onto a transparent overlay; eraser removes brush strokes. The source image remains intact.</p></div>}
           <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={() => { setCrop(null); setStrokes([]); setRedo([]); resetAdjustments() }}>Reset all</button></div>
           <p className="manual-editor-note">Edits are applied to a new copy. Your original gallery image is never changed.</p>
           {error && <p className="manual-editor-error">{error}</p>}
