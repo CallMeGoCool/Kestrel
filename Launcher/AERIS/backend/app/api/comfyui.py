@@ -621,7 +621,7 @@ def _build_chat_image_intent_payload(
                     "specific subjects, relationships, positions and scene details; do not omit named " 
                     "subjects. Add useful composition, lighting and material detail without changing " 
                     "the user's intent. Return ONLY valid JSON with exactly these keys: " 
-                    '{"intent":"image" or "chat", "prompt":"refined prompt or empty string"}.'
+                    '{"intent":"image" or "chat", "prompt":"refined prompt or empty string"}'
                 ),
             },
             {
