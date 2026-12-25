@@ -627,9 +627,9 @@ def _build_chat_image_intent_payload(
             {
                 "role": "user",
                 "content": (
-                    "Recent conversation context (background only):\\n"
+                    "Recent conversation context (background only):\n"
                     + conversation_context.strip()
-                    + "\\n\\nCurrent user message:\\n"
+                    + "\n\nCurrent user message:\n"
                     + prompt.strip()
                 ),
             },
@@ -712,7 +712,7 @@ async def generate_image_from_chat(payload: ChatImageRequest):
                 "refinement_model": payload.refinement_model,
             },
         )
-        add_message(
+        user_message = add_message(
             conversation_id=payload.conversation_id,
             role="user",
             content=payload.prompt,
@@ -729,7 +729,7 @@ async def generate_image_from_chat(payload: ChatImageRequest):
                 "original_prompt": payload.prompt,
             },
         )
-        return {"intent": "image", "job": job, "prepared_prompt": prepared_prompt, "messages": [assistant_message]}
+        return {"intent": "image", "job": job, "prepared_prompt": prepared_prompt, "messages": [user_message, assistant_message]}
     except (GPUResourceError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
