@@ -100,11 +100,53 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
             prompt="Change the background to a beach.",
         )
         self.assertEqual(_decode_image_payload(payload), png)
-        vision = _build_vision_edit_payload(payload.vision_model, payload.prompt, payload.image_base64)
+        vision = _build_vision_edit_payload(
+            payload.vision_model,
+            payload.prompt,
+            payload.image_base64,
+            original_prompt="A cat and dog sleeping together by a sofa.",
+            conversation_context="User: The first generation missed the cat.",
+        )
         self.assertEqual(vision["model"], "qwen3.5:4b")
         self.assertEqual(vision["messages"][1]["images"], [payload.image_base64])
+        self.assertIn("Original image-generation prompt", vision["messages"][1]["content"])
+        self.assertIn("missed the cat", vision["messages"][1]["content"])
+        self.assertIn("Current requested edit", vision["messages"][1]["content"])
         self.assertFalse(vision["think"])
         self.assertEqual(_extract_vision_edit_prompt({"message": {"content": "Keep subject, change background."}}), "Keep subject, change background.")
+
+    def test_chat_image_request_accepts_conversation_context_and_persists_messages(self):
+        import asyncio
+        from app.api import comfyui
+
+        payload = comfyui.ChatImageRequest(
+            conversation_id="conversation-123",
+            prompt="A cat and dog sleeping beside a sofa.",
+        )
+        catalog = {
+            "architectures": {
+                "flux2_klein_gguf": {
+                    "ready": True,
+                    "diffusion_models": ["flux-klein.gguf"],
+                    "text_encoders": ["qwen3.gguf"],
+                    "vaes": ["flux2-vae.safetensors"],
+                }
+            }
+        }
+        saved_user = {"id": "user-message", "role": "user", "content": payload.prompt}
+        saved_assistant = {"id": "assistant-message", "role": "assistant", "content": "Here's the image."}
+        with patch.object(comfyui, "get_conversation", return_value={"id": payload.conversation_id}), \
+             patch.object(comfyui, "_ensure_comfyui_ready", new=AsyncMock()), \
+             patch.object(comfyui, "_get_model_catalog", new=AsyncMock(return_value=catalog)), \
+             patch.object(comfyui, "build_flux2_klein_workflow", return_value={}), \
+             patch.object(comfyui, "_enqueue_managed_workflow", new=AsyncMock(return_value={"id": "job-123", "status": "queued"})), \
+             patch.object(comfyui, "add_message", side_effect=[saved_user, saved_assistant]) as add_message:
+            result = asyncio.run(comfyui.generate_image_from_chat(payload))
+
+        self.assertEqual(result["job"]["id"], "job-123")
+        self.assertEqual(len(result["messages"]), 2)
+        self.assertEqual(add_message.call_args_list[1].kwargs["metadata"]["image_job_id"], "job-123")
+        self.assertEqual(add_message.call_args_list[1].kwargs["parts"][0]["type"], "generated_image")
 
     def test_ai_edit_rejects_mismatched_image_mime(self):
         import base64
