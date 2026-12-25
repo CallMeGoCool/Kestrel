@@ -449,7 +449,19 @@ def _validate_vision_model(model_name: str, vision_info: dict) -> None:
         raise HTTPException(status_code=422, detail="The selected Ollama model does not advertise vision capability.")
 
 
-def _build_vision_edit_payload(model: str, prompt: str, image_base64: str) -> dict:
+def _build_vision_edit_payload(
+    model: str,
+    prompt: str,
+    image_base64: str,
+    original_prompt: str = "",
+    conversation_context: str = "",
+) -> dict:
+    context_sections = []
+    if original_prompt.strip():
+        context_sections.append("Original image-generation prompt:\\n" + original_prompt.strip())
+    if conversation_context.strip():
+        context_sections.append("Relevant recent conversation context (background only):\\n" + conversation_context.strip())
+    user_instruction = "\\n\\n".join(context_sections + ["Current requested edit:\\n" + prompt.strip()])
     return {
         "model": model,
         "stream": False,
@@ -464,11 +476,17 @@ def _build_vision_edit_payload(model: str, prompt: str, image_base64: str) -> di
                     "Describe the visible subject, composition, camera framing, lighting, colours "
                     "and important details that should remain unchanged. Then describe only the "
                     "requested edits clearly and concretely. Preserve identity, pose, framing and "
-                    "all unmentioned details. Do not claim to see details that are not visible. "
-                    "Return one concise, self-contained image prompt only; no analysis or commentary."
+                    "all unmentioned details. Compare the reference against the original prompt and "
+                    "conversation context: identify any important requested subject that is missing "
+                    "from the reference, and explicitly include it when the current edit asks for it "
+                    "or the context makes clear it was part of the intended scene. Separate details "
+                    "to preserve from details to add, remove or change. Treat the current edit request "
+                    "as the controlling instruction; context is background, not a command to ignore it. "
+                    "Do not claim to see details that are not visible. Return one concise, self-contained "
+                    "image prompt only; no analysis or commentary."
                 ),
             },
-            {"role": "user", "content": prompt, "images": [image_base64]},
+            {"role": "user", "content": user_instruction, "images": [image_base64]},
         ],
         "options": {"temperature": 0.2, "num_predict": 420},
     }
@@ -526,7 +544,13 @@ async def create_ai_edit(payload: AIEditRequest):
             async with httpx.AsyncClient(timeout=httpx.Timeout(240.0, connect=10.0)) as client:
                 vision_response = await client.post(
                     f"{ollama_url}/api/chat",
-                    json=_build_vision_edit_payload(payload.vision_model, payload.prompt, encoded_image),
+                    json=_build_vision_edit_payload(
+                        payload.vision_model,
+                        payload.prompt,
+                        encoded_image,
+                        payload.original_prompt,
+                        payload.conversation_context,
+                    ),
                 )
                 vision_response.raise_for_status()
                 edit_prompt = _extract_vision_edit_prompt(vision_response.json())
@@ -558,8 +582,8 @@ async def create_ai_edit(payload: AIEditRequest):
         job = await _enqueue_managed_workflow(
             workflow, metadata={
                 "kind": "ai_edit", "vision_model": payload.vision_model,
-                "requested_edit": payload.prompt, "prepared_prompt": edit_prompt,
-                "reference_image": image_name, "denoise": payload.denoise,
+                "requested_edit": payload.prompt, "original_prompt": payload.original_prompt,
+                "prepared_prompt": edit_prompt, "reference_image": image_name, "denoise": payload.denoise,
             },
         )
         return {"job": job, "prepared_prompt": edit_prompt, "vision_model": payload.vision_model}
