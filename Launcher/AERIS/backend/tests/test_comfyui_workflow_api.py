@@ -1,5 +1,7 @@
 """Route registration and safety tests for ComfyUI workflow and GPU APIs."""
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
@@ -29,6 +31,27 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         self.assertEqual(saved["width"], 896)
         self.assertEqual(saved["lora_name"], "anatomy-detail.safetensors")
         comfyui._IMAGE_STUDIO_SESSION.clear()
+
+    def test_manual_edit_upload_is_stored_and_retrievable(self):
+        import asyncio
+        from starlette.requests import Request
+        from app.api import comfyui
+
+        png = bytes.fromhex("89504e470d0a1a0a") + b"test-payload"
+        async def receive():
+            return {"type": "http.request", "body": png, "more_body": False}
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(comfyui, "_MANUAL_EDITS_DIR", Path(directory)):
+                request = Request(
+                    {"type": "http", "method": "POST", "headers": [(b"content-type", b"image/png")]},
+                    receive,
+                )
+                saved = asyncio.run(comfyui.save_manual_edit(request))
+                response = asyncio.run(comfyui.get_manual_edit(saved["id"]))
+                self.assertEqual(response.body, png)
+                self.assertEqual(response.media_type, "image/png")
+                self.assertTrue((Path(directory) / saved["filename"]).is_file())
 
     def test_stop_is_rejected_while_gpu_is_owned_by_comfyui(self):
         import asyncio
