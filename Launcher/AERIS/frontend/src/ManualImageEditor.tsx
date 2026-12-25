@@ -53,11 +53,18 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   }, [src])
 
   useEffect(() => {
-    const canvas = overlayRef.current
-    const context = canvas?.getContext('2d')
-    if (!canvas || !context) return
-    context.clearRect(0, 0, canvas.width, canvas.height)
-    for (const stroke of strokes) drawStroke(context, stroke)
+    const base = canvasRef.current
+    const overlay = overlayRef.current
+    const baseContext = base?.getContext('2d')
+    const overlayContext = overlay?.getContext('2d')
+    if (!base || !overlay || !baseContext || !overlayContext) return
+    baseContext.clearRect(0, 0, base.width, base.height)
+    if (imageRef.current) baseContext.drawImage(imageRef.current, 0, 0)
+    overlayContext.clearRect(0, 0, overlay.width, overlay.height)
+    for (const stroke of strokes) {
+      if (stroke.erase) drawStroke(baseContext, stroke)
+      else drawStroke(overlayContext, stroke)
+    }
   }, [strokes, crop])
 
   function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
@@ -102,7 +109,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     }
     const stroke: Stroke = { points: [point], size: brushSize * (canvasRef.current?.width ?? 1000) / 900, erase: mode === 'eraser', color: brushColor }
     activeStroke.current = stroke
-    const context = overlayRef.current?.getContext('2d')
+    const context = (mode === 'eraser' ? canvasRef.current : overlayRef.current)?.getContext('2d')
     if (context) drawStroke(context, stroke)
   }
 
@@ -116,7 +123,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const stroke = activeStroke.current
     if (!stroke) return
     stroke.points.push(point)
-    const context = overlayRef.current?.getContext('2d')
+    const context = (stroke.erase ? canvasRef.current : overlayRef.current)?.getContext('2d')
     if (context) drawStroke(context, { ...stroke, points: stroke.points.slice(-2) })
   }
 
@@ -208,7 +215,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
             <label>Saturation <output>{saturation}%</output><input type="range" min="0" max="200" value={saturation} onChange={event => setSaturation(Number(event.target.value))}/></label>
             <button className="manual-quiet-button" onClick={resetAdjustments}>Reset adjustments</button>
           </div>
-          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush paints onto a transparent overlay; eraser removes brush strokes. The source image remains intact.</p></div>}
+          {(mode === 'brush' || mode === 'eraser') && <div className="manual-tool-section"><h3>{mode === 'brush' ? 'BRUSH' : 'ERASER'}</h3><label>Size <output>{brushSize}px</output><input type="range" min="4" max="100" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>{mode === 'brush' && <label>Color <input className="manual-color-input" type="color" value={brushColor} onChange={event => setBrushColor(event.target.value)}/></label>}<p>Brush paints on a separate layer; eraser removes pixels. Saving always creates a separate copy.</p></div>}
           <div className="manual-history-actions"><button onClick={undo} disabled={!strokes.length}>↶ Undo</button><button onClick={redoStroke} disabled={!redo.length}>↷ Redo</button><button onClick={() => { setCrop(null); setStrokes([]); setRedo([]); resetAdjustments() }}>Reset all</button></div>
           <p className="manual-editor-note">Edits are applied to a new copy. Your original gallery image is never changed.</p>
           {error && <p className="manual-editor-error">{error}</p>}
