@@ -620,8 +620,10 @@ def _build_chat_image_intent_payload(
                     "rewrite the idea as a detailed, self-contained FLUX.2 Klein prompt. Preserve all " 
                     "specific subjects, relationships, positions and scene details; do not omit named " 
                     "subjects. Add useful composition, lighting and material detail without changing " 
-                    "the user's intent. Return ONLY valid JSON with exactly these keys: " 
-                    '{"intent":"image" or "chat", "prompt":"refined prompt or empty string"}'
+                    "the user's intent. Return ONLY a JSON object with exactly two keys: "
+                    "\"intent\" (whose value must be either \"image\" or \"chat\") and "
+                    "\"prompt\" (the refined prompt for image, otherwise an empty string). "
+                    "Example: " + '{"intent":"image","prompt":"A refined scene description."}'
                 ),
             },
             {
