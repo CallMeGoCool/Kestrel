@@ -120,14 +120,15 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
             _decode_image_payload(payload)
         self.assertEqual(error.exception.status_code, 415)
 
-    def test_ai_edit_requires_vision_capability_and_qwen35_name_validation_is_separate(self):
-        from app.api.comfyui import AIEditRequest
-        payload = AIEditRequest(
-            image_base64="A" * 40,
-            vision_model="qwen3.5:4b",
-            prompt="Change the sky.",
-        )
-        self.assertEqual(payload.vision_model, "qwen3.5:4b")
+    def test_ai_edit_requires_qwen35_and_vision_capability(self):
+        from app.api.comfyui import _validate_vision_model
+        _validate_vision_model("qwen3.5:4b", {"capabilities": ["completion", "vision"]})
+        with self.assertRaises(HTTPException) as wrong_family:
+            _validate_vision_model("llama3.2-vision", {"capabilities": ["vision"]})
+        self.assertEqual(wrong_family.exception.status_code, 422)
+        with self.assertRaises(HTTPException) as no_vision:
+            _validate_vision_model("qwen3.5:4b", {"capabilities": ["completion"]})
+        self.assertEqual(no_vision.exception.status_code, 422)
 
 
 if __name__ == "__main__":
