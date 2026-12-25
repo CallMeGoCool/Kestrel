@@ -119,8 +119,10 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
     const stroke: Stroke = { points: [point], size: brushSize * (canvasRef.current?.width ?? 1000) / 900, erase: mode === 'eraser', color: brushColor }
     activeStroke.current = stroke
     if (mode === 'eraser') {
-      canvasRef.current?.getContext('2d') && drawStroke(canvasRef.current.getContext('2d') as CanvasRenderingContext2D, stroke)
-      overlayRef.current?.getContext('2d') && drawStroke(overlayRef.current.getContext('2d') as CanvasRenderingContext2D, stroke)
+      const baseContext = canvasRef.current?.getContext('2d')
+      const overlayContext = overlayRef.current?.getContext('2d')
+      if (baseContext) drawStroke(baseContext, stroke)
+      if (overlayContext) drawStroke(overlayContext, stroke)
     } else {
       const context = overlayRef.current?.getContext('2d')
       if (context) drawStroke(context, stroke)
