@@ -110,6 +110,7 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         self.assertEqual(vision["model"], "qwen3.5:4b")
         self.assertEqual(vision["messages"][1]["images"], [payload.image_base64])
         self.assertIn("Original image-generation prompt", vision["messages"][1]["content"])
+        self.assertIn("Original image-generation prompt:\nA cat and dog sleeping together by a sofa.", vision["messages"][1]["content"])
         self.assertIn("missed the cat", vision["messages"][1]["content"])
         self.assertIn("Current requested edit", vision["messages"][1]["content"])
         self.assertFalse(vision["think"])
