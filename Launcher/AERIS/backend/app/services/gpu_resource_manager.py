@@ -107,11 +107,18 @@ class GPUResourceManager:
 
     @asynccontextmanager
     async def comfyui_slot(
-        self, release_models: Callable[[], Awaitable[None]]
+        self, release_models: Callable[[], Awaitable[None]], timeout: float | None = None
     ) -> AsyncIterator[None]:
         self._waiting_comfyui += 1
         try:
-            await self._lock.acquire()
+            if timeout is None:
+                await self._lock.acquire()
+            else:
+                await asyncio.wait_for(self._lock.acquire(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            raise GPUResourceError(
+                f"ComfyUI could not acquire the GPU within {timeout:g} seconds; current owner: {self._owner}."
+            ) from exc
         finally:
             self._waiting_comfyui = max(0, self._waiting_comfyui - 1)
         try:
