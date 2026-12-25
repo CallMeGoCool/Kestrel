@@ -1,6 +1,6 @@
 import unittest
 
-from app.services.comfyui_workflows import build_flux2_klein_workflow
+from app.services.comfyui_workflows import build_flux2_klein_workflow, build_flux2_klein_img2img_workflow
 
 
 class Flux2KleinWorkflowTests(unittest.TestCase):
@@ -40,6 +40,50 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
         self.assertEqual(graph["7"]["inputs"]["strength_model"], 0.75)
         self.assertEqual(graph["8"]["inputs"]["model"], ["7", 0])
         self.assertEqual(graph["10"]["class_type"], "SaveImage")
+
+
+    def test_builds_image_to_image_graph_with_reference_and_strength(self):
+        graph = build_flux2_klein_img2img_workflow(
+            unet_name="flux-2-klein-4b-Q5_K_M.gguf",
+            clip_name="Qwen3-4B-Q4_K_M.gguf",
+            vae_name="flux2-vae.safetensors",
+            prompt="Keep the subject, replace the background with a forest.",
+            image_name="aeris-reference.png",
+            width=768,
+            height=640,
+            steps=8,
+            seed=42,
+            denoise=0.35,
+        )
+        self.assertEqual(graph["5"]["class_type"], "LoadImage")
+        self.assertEqual(graph["5"]["inputs"]["image"], "aeris-reference.png")
+        self.assertEqual(graph["6"]["class_type"], "ImageScale")
+        self.assertEqual(graph["6"]["inputs"]["width"], 768)
+        self.assertEqual(graph["7"]["class_type"], "VAEEncode")
+        self.assertEqual(graph["8"]["class_type"], "KSampler")
+        self.assertEqual(graph["8"]["inputs"]["latent_image"], ["7", 0])
+        self.assertEqual(graph["8"]["inputs"]["denoise"], 0.35)
+        self.assertEqual(graph["10"]["class_type"], "SaveImage")
+
+    def test_image_to_image_lora_does_not_overwrite_latent_nodes(self):
+        graph = build_flux2_klein_img2img_workflow(
+            unet_name="flux-2-klein-4b-Q5_K_M.gguf",
+            clip_name="Qwen3-4B-Q4_K_M.gguf",
+            vae_name="flux2-vae.safetensors",
+            prompt="Edit",
+            image_name="reference.png",
+            width=768,
+            height=768,
+            steps=8,
+            seed=42,
+            denoise=0.5,
+            lora_name="optional.safetensors",
+        )
+        self.assertEqual(graph["7"]["class_type"], "VAEEncode")
+        self.assertEqual(graph["8"]["class_type"], "LoraLoaderModelOnly")
+        self.assertEqual(graph["9"]["inputs"]["model"], ["8", 0])
+        self.assertEqual(graph["9"]["inputs"]["latent_image"], ["7", 0])
+        self.assertEqual(graph["11"]["class_type"], "SaveImage")
 
 
 if __name__ == "__main__":
