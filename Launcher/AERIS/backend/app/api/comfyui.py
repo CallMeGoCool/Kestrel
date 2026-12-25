@@ -340,7 +340,7 @@ async def start_comfyui():
 async def stop_comfyui():
     gpu = gpu_resources.status()
     current = await manager.status()
-    if gpu["owner"] == "comfyui" or current.get("queue_running", 0):
+    if gpu["owner"] in {"comfyui", "comfyui_release_error"} or gpu.get("waiting_comfyui", 0) or current.get("queue_running", 0) or current.get("queue_pending", 0):
         raise HTTPException(status_code=409, detail="ComfyUI is processing a job and cannot be stopped yet.")
     return await manager.stop()
 
@@ -361,7 +361,7 @@ async def generate_with_comfyui(payload: WorkflowRequest):
 async def retry_gpu_release():
     try:
         current = await manager.status()
-        if current.get("queue_running", 0) or current.get("queue_pending", 0):
+        if current.get("queue_running", 0) or current.get("queue_pending", 0) or gpu_resources.status().get("waiting_comfyui", 0):
             raise HTTPException(status_code=409, detail="ComfyUI still has queued or running jobs. Wait for its queue to drain before releasing GPU memory.")
         return await gpu_resources.retry_comfyui_release(manager.release_models)
     except HTTPException:
@@ -456,6 +456,12 @@ def _extract_vision_edit_prompt(response_data: dict) -> str:
     return result.strip()
 
 
+async def _ensure_comfyui_ready() -> None:
+    current = await manager.status()
+    if current.get("status") not in {"ready", "busy"}:
+        await manager.start()
+
+
 async def _enqueue_managed_workflow(workflow: dict, timeout: int = 900, metadata: dict | None = None):
     async def run_job(graph, job_timeout, job_id):
         manager.update_job(job_id, phase="waiting_gpu", progress=2)
@@ -469,6 +475,10 @@ async def _enqueue_managed_workflow(workflow: dict, timeout: int = 900, metadata
 async def create_ai_edit(payload: AIEditRequest):
     """Use a verified vision-capable Ollama model, then queue a FLUX.2 Klein img2img edit."""
     image_bytes = _decode_image_payload(payload)
+    try:
+        await _ensure_comfyui_ready()
+    except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail=f"ComfyUI is not ready for image editing: {exc}") from exc
     models = await _get_model_catalog()
     architecture = models["architectures"]["flux2_klein_gguf"]
     if not architecture["image_to_image_ready"]:
@@ -534,6 +544,10 @@ async def create_ai_edit(payload: AIEditRequest):
 @router.post("/chat-generate")
 async def generate_image_from_chat(payload: ChatImageRequest):
     """Chat entry point for the same FLUX.2 Klein generation service used by Image Studio."""
+    try:
+        await _ensure_comfyui_ready()
+    except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail=f"ComfyUI is not ready for image generation: {exc}") from exc
     models = await _get_model_catalog()
     architecture = models["architectures"]["flux2_klein_gguf"]
     if not architecture["ready"]:
