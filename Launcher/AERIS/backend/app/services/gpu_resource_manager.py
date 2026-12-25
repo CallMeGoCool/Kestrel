@@ -129,6 +129,8 @@ class GPUResourceManager:
                     ) from exc
                 else:
                     self._set_owner("idle")
+        finally:
+            self._lock.release()
 
     async def recover_startup(
         self,
