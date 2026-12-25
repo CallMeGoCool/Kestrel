@@ -65,7 +65,7 @@ def build_flux2_klein_workflow(
             },
         }
         model_output = ["7", 0]
-        sampler_id, decode_id, save_id = "8", "9", "10"
+        sampler_id, decode_id, save_id = "9", "10", "11"
 
     workflow[sampler_id] = {
         "class_type": "KSampler",
@@ -79,7 +79,7 @@ def build_flux2_klein_workflow(
             "model": model_output,
             "positive": ["4", 0],
             "negative": ["5", 0],
-            "latent_image": ["6", 0],
+            "latent_image": ["7", 0],
         },
     }
     workflow[decode_id] = {
@@ -116,10 +116,14 @@ def build_flux2_klein_img2img_workflow(
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}},
         "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
         "5": {"class_type": "LoadImage", "inputs": {"image": image_name}},
-        "6": {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}},
+        "6": {
+            "class_type": "ImageScale",
+            "inputs": {"upscale_method": "lanczos", "width": width, "height": height, "crop": "center", "image": ["5", 0]},
+        },
+        "7": {"class_type": "VAEEncode", "inputs": {"pixels": ["6", 0], "vae": ["3", 0]}},
     }
     model_output: list[str | int] = ["1", 0]
-    sampler_id, decode_id, save_id = "7", "8", "9"
+    sampler_id, decode_id, save_id = "8", "9", "10"
     if lora_name:
         workflow["7"] = {
             "class_type": "LoraLoaderModelOnly",
