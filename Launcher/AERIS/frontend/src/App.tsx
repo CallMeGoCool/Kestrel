@@ -251,7 +251,7 @@ function App() {
   async function send() {
     const content = draft.trim()
     if (!content || busy || !model) return
-    const imageRefinementModel = imageMode ? models.find((item) => /qwen3\\.5/i.test(item.name))?.name : undefined
+    const imageRefinementModel = imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
     if (imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
     const localUserId = 'local-' + Date.now()
     setDraft(''); setError(''); setBusy(true); setUsage(null)
@@ -275,7 +275,7 @@ function App() {
             conversation_id: conversation.id,
             prompt: content,
             refinement_model: imageRefinementModel,
-            conversation_context: messages.slice(-10).map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\\n').slice(-12000),
+            conversation_context: messages.slice(-10).map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000),
             width: 768, height: 768, steps: 4, seed: 0,
           }),
         })
