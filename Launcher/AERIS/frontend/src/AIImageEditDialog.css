@@ -22,3 +22,9 @@
 .ai-edit-controls footer button{padding:9px 12px;border:1px solid #384052;border-radius:7px;background:#202633;color:#bac2d0;font-size:10px}
 .ai-edit-controls footer .ai-edit-submit{border-color:#6b60b5;background:#6558c2;color:white;font-weight:650}
 @media(max-width:700px){.ai-edit-content{grid-template-columns:1fr}.ai-edit-preview{min-height:180px}.ai-edit-preview img{max-height:34vh}.ai-edit-dialog{max-height:95vh}}
+
+.ai-edit-context{padding:10px 11px;border:1px solid #343b4b;border-radius:8px;background:#141a25;color:#b9c2d1;font-size:10px;line-height:1.55}
+.ai-edit-context summary{cursor:pointer;color:#c9c2f5;font-weight:600}
+.ai-edit-context div{margin-top:9px}
+.ai-edit-context strong{color:#9c93d9;font-size:9px;text-transform:uppercase;letter-spacing:.6px}
+.ai-edit-context p{margin:4px 0 0;max-height:110px;overflow:auto;white-space:pre-wrap;color:#9aa5b6}
