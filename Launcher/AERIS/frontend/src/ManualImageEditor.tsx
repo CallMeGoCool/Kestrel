@@ -133,21 +133,15 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
   }
 
   function undo() {
-    setStrokes(current => {
-      if (!current.length) return current
-      const last = current[current.length - 1]
-      setRedo(items => [...items, last])
-      return current.slice(0, -1)
-    })
+    if (!strokes.length) return
+    setRedo(items => [...items, strokes[strokes.length - 1]])
+    setStrokes(strokes.slice(0, -1))
   }
 
   function redoStroke() {
-    setRedo(current => {
-      if (!current.length) return current
-      const last = current[current.length - 1]
-      setStrokes(items => [...items, last])
-      return current.slice(0, -1)
-    })
+    if (!redo.length) return
+    setStrokes(items => [...items, redo[redo.length - 1]])
+    setRedo(redo.slice(0, -1))
   }
 
   function resetAdjustments() {
