@@ -10,30 +10,23 @@ from app.services import web_search
 
 
 class WebSearchTests(unittest.IsolatedAsyncioTestCase):
-    async def test_shared_researchassistant_env_is_loaded_before_local_fallback(self):
+    async def test_shared_researchassistant_env_is_loaded_and_process_env_wins(self):
         with tempfile.TemporaryDirectory() as directory:
-            shared = Path(directory) / "shared.env"
-            local = Path(directory) / "aeris.env"
+            shared = Path(directory) / ".env"
             shared.write_text(
                 "AERIS_TEST_SHARED_KEY = shared-value\\n"
                 "AERIS_TEST_PROCESS_KEY = from-file\\n",
                 encoding="utf-8",
             )
-            local.write_text(
-                "AERIS_TEST_SHARED_KEY = local-value\\n"
-                "AERIS_TEST_LOCAL_KEY = local-only\\n",
-                encoding="utf-8",
-            )
             with patch.object(
                 web_search,
                 "_environment_file_paths",
-                return_value=(shared, local),
+                return_value=(shared,),
             ):
                 with patch.dict(os.environ, {"AERIS_TEST_PROCESS_KEY": "process-value"}):
                     web_search._load_env_files()
                     self.assertEqual(os.environ["AERIS_TEST_SHARED_KEY"], "shared-value")
                     self.assertEqual(os.environ["AERIS_TEST_PROCESS_KEY"], "process-value")
-                    self.assertEqual(os.environ["AERIS_TEST_LOCAL_KEY"], "local-only")
 
     async def test_shared_env_path_points_to_researchassistant_project(self):
         shared_path = web_search._environment_file_paths()[0]
@@ -41,6 +34,7 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
             shared_path.parts[-3:],
             ("Projects", "ResearchAssistant", ".env"),
         )
+        self.assertEqual(len(web_search._environment_file_paths()), 1)
 
     async def test_provider_status_never_exposes_credentials(self):
         with patch.dict(os.environ, {"TAVILY_API_KEY": "do-not-return-this"}):
