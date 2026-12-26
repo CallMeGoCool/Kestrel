@@ -166,26 +166,6 @@ def enqueue_existing_conversations(
                 (conversation_id, summary_sequence),
             ).fetchone()["message_count"]
 
-            deep = conn.execute(
-                """
-                SELECT COALESCE(
-                    MAX(COALESCE(
-                        summaries.through_sequence,
-                        checkpoint.sequence_number,
-                        0
-                    )),
-                    0
-                ) AS through_sequence
-                FROM conversation_summaries AS summaries
-                LEFT JOIN messages AS checkpoint
-                  ON checkpoint.id = summaries.through_message_id
-                WHERE summaries.conversation_id = ?
-                  AND summaries.layer = 'deep'
-                """,
-                (conversation_id,),
-            ).fetchone()
-            deep_sequence = int(deep["through_sequence"] or 0)
-
             state = conn.execute(
                 """
                 SELECT last_memory_sequence
@@ -201,7 +181,7 @@ def enqueue_existing_conversations(
             )
 
             summary_due = pending_messages >= min_unprocessed_messages
-            extraction_due = deep_sequence > memory_sequence
+            extraction_due = summary_sequence > memory_sequence
             if not summary_due and not extraction_due:
                 continue
 
@@ -305,7 +285,7 @@ def complete_maintenance_job(
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             """
-            SELECT conversation_id
+            SELECT conversation_id, started_at
             FROM maintenance_jobs
             WHERE id = ? AND status = 'running'
             """,
@@ -314,16 +294,37 @@ def complete_maintenance_job(
         if row is None:
             return False
 
+        # A chat can finish while this maintenance job is running. Its
+        # enqueue request coalesces with the active job, so detect messages
+        # written after this job began and schedule one follow-up pass.
+        new_messages = conn.execute(
+            """
+            SELECT COUNT(*) AS message_count
+            FROM messages
+            WHERE conversation_id = ?
+              AND role IN ('user', 'assistant')
+              AND created_at > ?
+            """,
+            (row["conversation_id"], row["started_at"] or ""),
+        ).fetchone()["message_count"]
+        next_status = "pending" if new_messages else "completed"
+
         conn.execute(
             """
             UPDATE maintenance_jobs
-            SET status = 'completed',
+            SET status = ?,
                 error_text = NULL,
-                completed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                completed_at = CASE
+                    WHEN ? = 'completed'
+                    THEN strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                    ELSE NULL
+                END,
+                started_at = NULL,
+                next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
             WHERE id = ?
             """,
-            (job_id,),
+            (next_status, next_status, job_id),
         )
         conn.execute(
             """

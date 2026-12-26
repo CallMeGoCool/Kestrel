@@ -10,6 +10,8 @@ import httpx
 import asyncio
 from app.models.ollama import get_model_context_length
 
+from app.services.gpu_resource_manager import gpu_resources
+
 from app.models.base import (
     ChatChunk,
     ChatRequest,
@@ -94,38 +96,70 @@ class OllamaChatProvider(ModelProvider):
             payload["keep_alive"] = request.keep_alive
 
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(
-                    self.timeout,
-                    connect=10.0,
-                )
-            ) as client:
+            async with gpu_resources.ollama_slot(timeout=self.timeout):
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(
+                        self.timeout,
+                        connect=10.0,
+                    )
+                ) as client:
 
-                async with client.stream(
-                    "POST",
-                    f"{self.base_url}/api/chat",
-                    json=payload,
-                ) as response:
+                    async with client.stream(
+                        "POST",
+                        f"{self.base_url}/api/chat",
+                        json=payload,
+                    ) as response:
 
-                    if response.status_code >= 400:
-                        error_body = await response.aread()
+                        if response.status_code >= 400:
+                            error_body = await response.aread()
 
-                        raise OllamaChatError(
-                            f"Ollama HTTP {response.status_code}: "
-                            f"{error_body.decode('utf-8', errors='replace')}"
-                        )
+                            raise OllamaChatError(
+                                f"Ollama HTTP {response.status_code}: "
+                                f"{error_body.decode('utf-8', errors='replace')}"
+                            )
 
-                    if request.stream:
-                        async for line in response.aiter_lines():
-                            if not line.strip():
-                                continue
+                        if request.stream:
+                            async for line in response.aiter_lines():
+                                if not line.strip():
+                                    continue
 
-                            try:
-                                data = json.loads(line)
-                            except json.JSONDecodeError as exc:
-                                raise OllamaChatError(
-                                    "Ollama returned invalid JSON."
-                                ) from exc
+                                try:
+                                    data = json.loads(line)
+                                except json.JSONDecodeError as exc:
+                                    raise OllamaChatError(
+                                        "Ollama returned invalid JSON."
+                                    ) from exc
+
+                                if "error" in data:
+                                    raise OllamaChatError(data["error"])
+
+                                message = data.get("message", {})
+
+                                yield ChatChunk(
+                                    content=message.get("content", ""),
+                                    thinking=message.get("thinking", ""),
+                                    done=data.get("done", False),
+                                    finish_reason=(
+                                        "stop" if data.get("done") else None
+                                    ),
+                                    usage={
+                                        key: data[key]
+                                        for key in (
+                                            "prompt_eval_count",
+                                            "eval_count",
+                                            "total_duration",
+                                            "load_duration",
+                                        )
+                                        if key in data
+                                    },
+                                    raw=data,
+                                )
+
+                                if data.get("done"):
+                                    break
+
+                        else:
+                            data = await response.json()
 
                             if "error" in data:
                                 raise OllamaChatError(data["error"])
@@ -135,10 +169,8 @@ class OllamaChatProvider(ModelProvider):
                             yield ChatChunk(
                                 content=message.get("content", ""),
                                 thinking=message.get("thinking", ""),
-                                done=data.get("done", False),
-                                finish_reason=(
-                                    "stop" if data.get("done") else None
-                                ),
+                                done=data.get("done", True),
+                                finish_reason="stop",
                                 usage={
                                     key: data[key]
                                     for key in (
@@ -151,35 +183,6 @@ class OllamaChatProvider(ModelProvider):
                                 },
                                 raw=data,
                             )
-
-                            if data.get("done"):
-                                break
-
-                    else:
-                        data = await response.json()
-
-                        if "error" in data:
-                            raise OllamaChatError(data["error"])
-
-                        message = data.get("message", {})
-
-                        yield ChatChunk(
-                            content=message.get("content", ""),
-                            thinking=message.get("thinking", ""),
-                            done=data.get("done", True),
-                            finish_reason="stop",
-                            usage={
-                                key: data[key]
-                                for key in (
-                                    "prompt_eval_count",
-                                    "eval_count",
-                                    "total_duration",
-                                    "load_duration",
-                                )
-                                if key in data
-                            },
-                            raw=data,
-                        )
 
         except httpx.HTTPError as exc:
             raise OllamaChatError(

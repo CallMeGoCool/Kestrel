@@ -33,6 +33,63 @@ with connect() as db:
 
 Store JSON-compatible settings with `set_setting` / `get_setting`; JSON columns are validated by SQLite. Keep original messages as the archive when creating summaries. Conversation deletion should be presented as a confirmed, permanent user action in the application layer.
 
+## Shared web-provider credentials
+
+AERIS reads web-search provider credentials from the shared ResearchAssistant
+environment file:
+
+`C:\\AI_Studio\\Projects\\ResearchAssistant\\.env`
+
+Supported variables include `TAVILY_API_KEY`, `EXA_API_KEY`,
+`LANGSEARCH_API_KEY`, `FIRECRAWL_API_KEY`, `SERPAPI_KEY`, and
+`GITHUB_PAT`. ArXiv search is public and does not require a key.
+
+Environment precedence is:
+1. Variables already present in the backend process environment.
+2. The shared ResearchAssistant `.env` file.
+
+AERIS does not read provider credentials from an AERIS-local `.env`, keeping
+one shared source of truth. The shared file is read-only from AERIS: do not
+copy credentials into the repository, commit any `.env` file, or print
+secret values in logs. The `GET /api/search/providers` endpoint reports
+provider readiness without returning credentials.
+
+## Web search and webpage reading
+
+The local web capability is exposed through:
+- `GET /api/search?q=...` and `POST /api/search` for web, academic, and code searches.
+- `GET /api/search/providers` for credential-safe provider readiness.
+- `POST /api/search/read` for bounded text extraction from a public webpage.
+
+The webpage reader accepts only HTTP(S) URLs resolving to public IP addresses,
+validates redirect destinations, rejects private/local network targets and
+unsupported content types, and limits responses to 2 MB and extracted text
+to 30,000 characters. Search results used by chat are treated as untrusted
+evidence; source links are persisted with the assistant response for display
+in the conversation.
+
+
+## Local image library
+
+AERIS archives completed ComfyUI results into its own data directory:
+- `data/images/generated/` for generated images.
+- `data/images/ai-edits/` for Qwen/FLUX image edits.
+- `data/images/manual-edits/` for manually edited copies.
+
+The gallery serves and deletes AERIS-managed copies from these folders. The
+original ComfyUI output or temporary file is left untouched. Recent completed
+jobs are lazily backfilled when they are still available from ComfyUI.
+
+## Chat web-tool routing
+
+When Web Search is enabled, the selected local chat model first decides whether
+a message needs a web search or a supplied URL should be read. Greetings,
+personal/opinion questions, stable general knowledge and explicit no-web
+requests stay local. Explicit public URLs are read directly; YouTube URLs are
+identified as video pages but are not treated as watched or transcribed videos.
+The backend host's local date, time, timezone and UTC offset are included in
+the assistant context for relative-date and time questions.
+
 ## Existing services
 
 Frontend and backend scaffolds remain independently runnable. Backend command:

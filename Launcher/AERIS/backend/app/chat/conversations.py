@@ -319,6 +319,250 @@ def get_messages(
     return messages
 
 
+
+def _invalidate_derived_state(conn, conversation_id: str, from_sequence: int, removed_ids: list[str]) -> None:
+    """Invalidate summaries and provenance that include removed conversation turns."""
+    conn.execute(
+        """
+        DELETE FROM conversation_summaries
+        WHERE conversation_id = ?
+          AND (
+              (through_sequence IS NOT NULL AND through_sequence >= ?)
+              OR (through_sequence IS NULL AND layer = 'legacy')
+              OR through_message_id IN (
+                  SELECT id FROM messages
+                  WHERE conversation_id = ? AND sequence_number >= ?
+              )
+          )
+        """,
+        (conversation_id, from_sequence, conversation_id, from_sequence),
+    )
+    if not removed_ids:
+        return
+    placeholders = ",".join("?" for _ in removed_ids)
+    candidate_rows = conn.execute(
+        f"SELECT DISTINCT candidate_id FROM memory_candidate_sources WHERE message_id IN ({placeholders})",
+        removed_ids,
+    ).fetchall()
+    memory_rows = conn.execute(
+        f"SELECT DISTINCT memory_id FROM memory_sources WHERE message_id IN ({placeholders})",
+        removed_ids,
+    ).fetchall()
+    candidate_ids = [row["candidate_id"] for row in candidate_rows]
+    memory_ids = [row["memory_id"] for row in memory_rows]
+    conn.execute(
+        f"DELETE FROM memory_candidate_sources WHERE message_id IN ({placeholders})",
+        removed_ids,
+    )
+    conn.execute(
+        f"DELETE FROM memory_sources WHERE message_id IN ({placeholders})",
+        removed_ids,
+    )
+    for candidate_id in candidate_ids:
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM memory_candidate_sources WHERE candidate_id = ? AND message_id IS NOT NULL",
+            (candidate_id,),
+        ).fetchone()[0]
+        if not remaining:
+            conn.execute(
+                """
+                UPDATE memory_candidates
+                SET status = 'rejected',
+                    validation_note = 'Source message was removed during conversation editing.',
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                WHERE id = ? AND status IN ('pending', 'validated', 'duplicate')
+                """,
+                (candidate_id,),
+            )
+    for memory_id in memory_ids:
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM memory_sources WHERE memory_id = ? AND message_id IS NOT NULL",
+            (memory_id,),
+        ).fetchone()[0]
+        if not remaining:
+            conn.execute(
+                """
+                UPDATE memories
+                SET status = 'outdated',
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                WHERE id = ? AND status = 'active'
+                """,
+                (memory_id,),
+            )
+
+
+def _message_row_to_dict(row):
+    result = _row_to_dict(row)
+    if result is None:
+        return None
+    result["parts"] = json.loads(result.pop("parts_json", "[]"))
+    result["metadata"] = json.loads(result.pop("metadata_json", "{}"))
+    return result
+
+
+def edit_user_message(
+    conversation_id: str,
+    message_id: str,
+    content: str,
+    path: str | Path | None = None,
+) -> dict:
+    """Replace a user message and truncate every later turn as a new branch."""
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Message content cannot be empty.")
+    content = content.strip()
+    with connect(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM messages WHERE id = ? AND conversation_id = ?",
+            (message_id, conversation_id),
+        ).fetchone()
+        if row is None:
+            raise LookupError("Message not found.")
+        if row["role"] != "user":
+            raise ValueError("Only user messages can be edited.")
+        sequence = int(row["sequence_number"])
+        removed = conn.execute(
+            "SELECT id FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
+            (conversation_id, sequence),
+        ).fetchall()
+        removed_ids = [item["id"] for item in removed]
+        _invalidate_derived_state(conn, conversation_id, sequence, removed_ids)
+        conn.execute(
+            "DELETE FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
+            (conversation_id, sequence),
+        )
+        new_id = _new_id()
+        conn.execute(
+            """
+            INSERT INTO messages (
+                id, conversation_id, role, content, parts_json, metadata_json
+            ) VALUES (?, ?, 'user', ?, ?, ?)
+            """,
+            (new_id, conversation_id, content, row["parts_json"], row["metadata_json"]),
+        )
+        if sequence == 1:
+            conn.execute(
+                "UPDATE conversations SET title = CASE WHEN title_status = 'manual' THEN title ELSE 'New conversation' END, title_status = CASE WHEN title_status = 'manual' THEN title_status ELSE 'pending' END WHERE id = ?",
+                (conversation_id,),
+            )
+        conn.execute(
+            "UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+            (conversation_id,),
+        )
+        created = conn.execute("SELECT * FROM messages WHERE id = ?", (new_id,)).fetchone()
+    return _message_row_to_dict(created)
+
+
+def delete_user_turn(
+    conversation_id: str,
+    message_id: str,
+    path: str | Path | None = None,
+) -> bool:
+    """Delete one user message and its following assistant/tool response, preserving later turns."""
+    with connect(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT role, sequence_number FROM messages WHERE id = ? AND conversation_id = ?",
+            (message_id, conversation_id),
+        ).fetchone()
+        if row is None:
+            return False
+        if row["role"] != "user":
+            raise ValueError("Only user messages can be deleted as a conversation turn.")
+        sequence = int(row["sequence_number"])
+        next_user = conn.execute(
+            """
+            SELECT MIN(sequence_number) AS next_sequence
+            FROM messages
+            WHERE conversation_id = ? AND role = 'user' AND sequence_number > ?
+            """,
+            (conversation_id, sequence),
+        ).fetchone()["next_sequence"]
+        if next_user is None:
+            removed = conn.execute(
+                "SELECT id FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
+                (conversation_id, sequence),
+            ).fetchall()
+        else:
+            removed = conn.execute(
+                """
+                SELECT id FROM messages
+                WHERE conversation_id = ? AND sequence_number >= ? AND sequence_number < ?
+                """,
+                (conversation_id, sequence, next_user),
+            ).fetchall()
+        removed_ids = [item["id"] for item in removed]
+        # Clean provenance before deleting messages because their foreign keys
+        # intentionally use SET NULL to preserve unrelated historical records.
+        _invalidate_derived_state(conn, conversation_id, sequence, removed_ids)
+        if next_user is None:
+            conn.execute(
+                "DELETE FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
+                (conversation_id, sequence),
+            )
+        else:
+            conn.execute(
+                """
+                DELETE FROM messages
+                WHERE conversation_id = ? AND sequence_number >= ? AND sequence_number < ?
+                """,
+                (conversation_id, sequence, next_user),
+            )
+        if sequence == 1:
+            conn.execute(
+                "UPDATE conversations SET title = CASE WHEN title_status = 'manual' THEN title ELSE 'New conversation' END, title_status = CASE WHEN title_status = 'manual' THEN title_status ELSE 'pending' END WHERE id = ?",
+                (conversation_id,),
+            )
+        conn.execute(
+            "UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+            (conversation_id,),
+        )
+    return True
+
+
+def prepare_assistant_retry(
+    conversation_id: str,
+    assistant_message_id: str,
+    path: str | Path | None = None,
+) -> dict:
+    """Remove an assistant response and later turns, returning its existing user prompt."""
+    with connect(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        assistant = conn.execute(
+            "SELECT role, sequence_number FROM messages WHERE id = ? AND conversation_id = ?",
+            (assistant_message_id, conversation_id),
+        ).fetchone()
+        if assistant is None:
+            raise LookupError("Assistant message not found.")
+        if assistant["role"] != "assistant":
+            raise ValueError("Only assistant messages can be retried.")
+        user = conn.execute(
+            """
+            SELECT * FROM messages
+            WHERE conversation_id = ? AND role = 'user' AND sequence_number < ?
+            ORDER BY sequence_number DESC LIMIT 1
+            """,
+            (conversation_id, int(assistant["sequence_number"])),
+        ).fetchone()
+        if user is None:
+            raise ValueError("No user message was found for this assistant response.")
+        user_sequence = int(user["sequence_number"])
+        removed = conn.execute(
+            "SELECT id FROM messages WHERE conversation_id = ? AND sequence_number > ?",
+            (conversation_id, user_sequence),
+        ).fetchall()
+        removed_ids = [item["id"] for item in removed]
+        _invalidate_derived_state(conn, conversation_id, user_sequence, removed_ids)
+        conn.execute(
+            "DELETE FROM messages WHERE conversation_id = ? AND sequence_number > ?",
+            (conversation_id, user_sequence),
+        )
+        conn.execute(
+            "UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+            (conversation_id,),
+        )
+    return _message_row_to_dict(user)
+
 def delete_conversation(
     conversation_id: str,
     path: str | Path | None = None,

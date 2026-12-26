@@ -1,0 +1,5 @@
+{
+  "id":"image-generation","name":"Image Generation","version":"1.0.0",
+  "description":"Prepare clear image prompts and generation requirements for local image workflows.",
+  "tags":["images","comfyui","creative"]
+}

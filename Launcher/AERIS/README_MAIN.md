@@ -322,6 +322,8 @@ The database foundation anticipates two broad categories:
 Memory must be handled conservatively:
 - Store useful, relevant information rather than every trivial detail.
 - Track sources for memory items.
+- Extract memories through the latest successfully persisted summary checkpoint, including lightweight summaries; do not wait for a deep consolidation cycle.
+- Preserve follow-up maintenance work when new messages arrive while a maintenance job is running.
 - Distinguish user-provided facts from model inferences.
 - Allow review and correction.
 - Do not allow deleting one conversation to accidentally delete independent persistent memories.
@@ -530,7 +532,7 @@ For consequential actions, present a review/confirmation step. Do not claim an a
 
 | Skill | Purpose | Dependencies |
 |---|---|---|
-| Web Research | Search, fetch, analyse and cite web sources | Existing search service |
+| Web Research | Search, fetch, analyse and cite web sources | AERIS search tool and page-fetch adapter |
 | ComfyUI Generation | Generate images/video through workflows | ComfyUI |
 | Coding Assistant | Help inspect, create, modify and test code | File/project tools; execution sandbox |
 | Knowledge Base / RAG | Ingest and retrieve information from documents | Extraction pipeline, index/vector store |
@@ -540,21 +542,31 @@ For consequential actions, present a review/confirmation step. Do not claim an a
 
 This is an intended initial catalogue, not a claim that these skills are already implemented.
 
+
+### 7.6 Local-first skills and MCP compatibility
+
+AERIS should support both native capabilities and MCP interoperability:
+- Native tools and locally stored skills are the primary path.
+- Skills should be readable, versioned local instruction bundles with optional supporting resources.
+- Multiple assistants may reuse shared skills without duplicating their contents.
+- MCP client/server compatibility is an optional integration layer for external tools and resources, not a requirement for core AERIS operation.
+- Installing or updating a skill/server is a user-initiated action. Newly discovered capabilities remain disabled until explicitly enabled.
+- Skill instructions cannot grant themselves permissions. Tool permissions, allowlists and confirmation rules are enforced independently by AERIS.
+- Core chat, local skills and native local tools must continue working without internet access. Remote MCP servers and web search are optional external capabilities.
 ---
 
 ## 8. Web research integration
 
-An existing local search service is available and should be integrated rather than unnecessarily recreated.
+AERIS has its own isolated local search service. The existing ResearchAssistant service remains untouched and is not a runtime dependency.
 
-Known endpoint:
-- `http://127.0.0.1:8000/search`
+AERIS endpoint:
+- `http://127.0.0.1:8001/api/search`
 
-Existing source:
-- `C:\AI_Studio\Projects\ResearchAssistant\search_service.py`
+Provider credentials are stored locally in `Launcher/AERIS/backend/.env` (see `.env.example`). Supported providers are optional; unconfigured providers are skipped.
 
 The Web Research skill should eventually:
 1. Interpret the research question.
-2. Search using the existing service.
+2. Search using the AERIS search adapter.
 3. Select relevant results.
 4. Fetch pages when supported.
 5. Extract useful content.
@@ -563,9 +575,7 @@ The Web Research skill should eventually:
 8. Attach citations/source links to claims.
 9. Report retrieval failures or missing evidence honestly.
 
-The search service is a separate local service. AERIS should call it through a well-defined adapter rather than duplicating its implementation.
-
----
+The search adapter is a discrete AERIS tool; research planning and synthesis belong to the Web Research skill.
 
 ## 9. ComfyUI integration and media generation
 
@@ -580,7 +590,7 @@ Installation:
 Start script:
 - `D:\AI Tools\ComfyUI_windows_portable\run_nvidia_gpu.bat`
 
-ComfyUI should run on demand rather than being assumed to be permanently active.
+AERIS can connect to an already-running ComfyUI instance or launch and manage its own instance. When the ComfyUI tool is enabled, its server may remain running in the background; generation checkpoints/LoRAs should be unloaded when idle where the workflow supports it. Disabling the tool may stop only an AERIS-owned process, never a process launched independently by the user.
 
 ### 9.1 Intended workflow
 
@@ -624,7 +634,7 @@ These are the current development constraints, not permanent application require
 
 ### 10.2 Resource coordination
 
-Ollama and ComfyUI may compete for GPU memory. AERIS should eventually provide a central resource coordinator that:
+The development GPU is an RTX 3050 Laptop GPU with 6 GB VRAM. Use exclusive GPU ownership between Ollama inference and ComfyUI generation initially; do not attempt concurrent GPU-heavy workloads. AERIS should provide a central resource coordinator that:
 - Tracks active GPU workloads.
 - Knows which services/models are active where possible.
 - Serialises conflicting GPU-heavy operations.
@@ -640,12 +650,12 @@ Ollama and ComfyUI may compete for GPU memory. AERIS should eventually provide a
 Example:
 - A chat generation is using Ollama.
 - The user requests image generation through ComfyUI.
-- AERIS checks resource availability.
-- If necessary, it pauses/finishes or unloads the Ollama model using a supported mechanism.
-- It verifies resource release.
-- It starts or activates ComfyUI and runs the generation.
-- It retrieves the result.
-- It returns to the previous service state when appropriate.
+- AERIS finishes all LLM prompt preparation and tool planning.
+- AERIS unloads the Ollama model through its supported API (`keep_alive: 0`) and verifies that GPU memory has been released.
+- AERIS connects to an existing ComfyUI instance or launches its managed instance if the tool is enabled.
+- ComfyUI loads the required generation models, runs the workflow and returns the output.
+- AERIS unloads ComfyUI generation models where supported and verifies resource release.
+- Ollama becomes available again for subsequent chat/inference.
 
 Exact policy must be tested against actual Ollama/ComfyUI behaviour. Never blindly kill processes or claim VRAM is free without checking.
 
@@ -671,7 +681,7 @@ Planned launcher responsibilities:
 - Start required services.
 - Detect services that are already running.
 - Avoid duplicate processes.
-- Start ComfyUI only when needed.
+- Start ComfyUI when the tool is enabled and no compatible instance is already running; it may remain running in the background while enabled.
 - Start/stop AERIS backend and frontend.
 - Provide health/status checks.
 - Stop only processes it owns or can safely identify.
@@ -704,7 +714,7 @@ Existing launcher scripts should be reviewed and corrected before being treated 
 - Ollama local HTTP API.
 
 **Search**
-- Existing local search service.
+- AERIS-owned local FastAPI search service with optional external provider adapters; provider credentials remain in AERIS-local environment files.
 
 **Image/video generation**
 - ComfyUI API.
@@ -836,9 +846,11 @@ This section is deliberately explicit so that plans are not mistaken for complet
 
 ### 14.2 Current implementation state
 
-The app is still at foundation/scaffold stage. The frontend is currently the Vite starter scaffold. The backend has a basic FastAPI health/root endpoint and the SQLite/chat foundation.
+The backend now includes the generic Ollama model registry, persistent conversations, assistant profiles, streaming chat, balanced context construction, layered summarisation and Memory V1 maintenance/retrieval. Memory extraction now follows the latest successful summary checkpoint (including lightweight summaries), and maintenance jobs schedule a follow-up when messages arrive during an active job. The expanded backend suite passed 252 tests in GitHub Actions (run #84, 2026-12-22); a real local Ollama smoke test remains outstanding. An AERIS-owned web search service is exposed through `/api/search` and the chat quick-toggle. The workspace tool registry gates chat search, which injects search snippets and URLs into model context as untrusted evidence. Full page retrieval and a citation-verification pipeline remain outstanding.
 
-The generic Ollama integration and actual streaming chat endpoint have **not yet been implemented**.
+The frontend has moved beyond the original Vite scaffold into the first integrated chat workspace implementation, including a Web Search quick toggle and a combined Tools & Skills panel. It includes conversation history and management, dynamic model discovery, Universal Chat and assistant-profile selection, per-conversation model/assistant switching without deleting or recreating message history, streaming chat, thinking and context-window controls, and a context/summary/memory inspector. The context meter displays Ollama's prompt-token usage from the last completed request against the selected runtime context setting.
+
+The tools control is currently a UI placeholder: the backend tool registry and per-conversation tool activation are not implemented yet. Attachments and rich Markdown rendering are also still pending. The frontend build and browser-level integration checks must pass before this UI milestone is considered verified.
 
 ### 14.3 Recommended build sequence
 
@@ -899,7 +911,8 @@ The generic Ollama integration and actual streaming chat endpoint have **not yet
 - Permission system.
 - Skill registry.
 - Enable/disable and discovery.
-- Web Research skill using existing service.
+- Web Research skill using the AERIS-owned search service.
+- MCP client/server compatibility, starting with local-first tool integrations.
 
 **Milestone 9 — ComfyUI and resource manager**
 - ComfyUI adapter.
@@ -998,12 +1011,12 @@ These are important collaboration rules for future development.
 | Conversation deletion | Immediate permanent deletion after explicit confirmation |
 | Independent persistent memory | Must survive deletion of an individual conversation |
 | Attachments | Multimodal, processed by file type |
-| Skills | Discoverable, user-controlled activation |
+| Skills | Native local skills plus MCP compatibility; local-first |
 | Newly discovered skills | Disabled until user enables them |
-| Web research | Integrate existing local search service |
+| Web research | AERIS-owned isolated search service; existing ResearchAssistant service untouched |
 | Media generation | ComfyUI integration |
-| GPU coordination | Central resource manager planned |
-| ComfyUI lifecycle | On demand |
+| GPU coordination | Exclusive Ollama/ComfyUI ownership on 6 GB VRAM |
+| ComfyUI lifecycle | Connect to existing or launch/manage; keep server running while tool enabled |
 | Desktop packaging | Possible later; not first milestone |
 
 ### Decisions still open
@@ -1060,3 +1073,31 @@ The platform must remain useful even if:
 That is the test of whether we have built a universal platform rather than a collection of hardcoded demos.
 
 **Build AERIS as the ecosystem. Let every model, assistant, tool and skill plug into it.**
+
+
+## Skills, assistants and capability registry (initial implementation)
+
+- Local skills live in `Launcher/AERIS/skills/` as a `skill.json` manifest plus `SKILL.md` instructions. Discovery validates IDs and paths, rejects symlink/path escapes, and never executes skill contents.
+- Newly discovered skills are disabled by default. Activation is persisted in SQLite settings and exposed through `GET /api/skills` and `PUT /api/skills/{id}/activation`. Explicitly enabled skill instructions are loaded into chat context with a bounded instruction budget; they cannot grant permissions.
+- Starter instruction bundles: Web Research and Image Generation. These provide guidance only; they do not grant network, filesystem, process, or GPU permissions.
+- Starter assistant profiles (Code Master, Research Assistant, Writer, System Assistant) are seeded once on startup. Existing user profiles are preserved, and deliberately deleted starter profiles are not recreated on every restart.
+- `GET /api/tools` and `PUT /api/tools/{id}/activation` expose persisted capability activation. Web Search is a quick-toggle capability. ComfyUI is available through the Image Studio panel and its activation toggle.
+- Chat requests accept `web_search: true`. The backend requires the workspace Web Search capability to be enabled, searches before generation, and appends returned snippets/URLs to the model-only copy of the current user turn as untrusted evidence. The original message remains unchanged in conversation storage.
+- Web Search is off by default. Enable it via the tools API before sending a chat request with `web_search: true`.
+
+The ComfyUI integration now includes an Image Studio panel, installed-checkpoint discovery from the live ComfyUI node catalogue, a standard checkpoint/CLIP/KSampler/VAE/SaveImage workflow, Ollama-assisted prompt refinement before GPU handoff, persistent asynchronous job records, restart recovery that marks in-flight jobs interrupted, and a generated-image gallery. Image dimensions are deliberately capped at 768px in the initial UI to keep the default workflow conservative for the target 6 GB GPU. The standard workflow assumes a checkpoint compatible with ComfyUI's `CheckpointLoaderSimple` + `KSampler` node path; specialized architectures (for example Flux workflows) need dedicated templates. Real Windows process lifecycle, checkpoint compatibility, and Ollama/ComfyUI VRAM handoff still require local smoke testing.
+
+
+## Workspace preferences and ComfyUI lifecycle foundation
+
+- Workspace defaults are stored in SQLite (not browser-only storage) through `GET /api/preferences` and `PATCH /api/preferences`. The initial preference set remembers the last model, assistant profile, Thinking Mode state, and context-window size per model.
+- Conversation-specific model and assistant selections remain stored on their conversation. Opening a conversation restores those values without overwriting its history.
+- The frontend restores the saved workspace defaults on startup and persists model, assistant, Thinking Mode and per-model context-window changes.
+- ComfyUI lifecycle endpoints are available at `GET /api/tools/comfyui/status`, `POST /api/tools/comfyui/start`, and `POST /api/tools/comfyui/stop`.
+- Readiness is determined by successful ComfyUI `/system_stats` and `/queue` API responses; launching a process is not treated as proof that the API is ready.
+- AERIS detects an already-running ComfyUI instance and treats it as externally owned. Stop requests only target a process recorded as AERIS-launched; externally launched processes are never terminated by AERIS.
+- To let AERIS launch ComfyUI, set `COMFYUI_LAUNCH_SCRIPT` to the full path of the launch script and optionally set `COMFYUI_BASE_URL` (default `http://127.0.0.1:8188`). The existing instance can be detected without configuring a launch script.
+- ComfyUI API endpoints include `GET /api/tools/comfyui/status`, `POST /api/tools/comfyui/start`, `POST /api/tools/comfyui/stop`, `POST /api/tools/comfyui/generate`, `GET /api/tools/comfyui/jobs`, `GET /api/tools/comfyui/gpu-status`, and `GET /api/tools/comfyui/image`. Generation accepts a ComfyUI API-format workflow object and persists the latest 50 job records in SQLite settings.
+- All AERIS Ollama chat calls enter the shared GPU lock. ComfyUI workflow calls acquire exclusive ownership, request Ollama to unload active models with `keep_alive: 0`, and verify the Ollama process list is empty before submission. After the job, AERIS calls ComfyUI's model-release endpoint. If release cannot be confirmed, Ollama requests remain blocked until the release retry endpoint succeeds. On AERIS startup, an already-running ComfyUI instance is reconciled before chat maintenance starts: idle ComfyUI models are released, while an active queue or an unconfirmed release blocks Ollama until the queue drains and release is retried.
+- The ComfyUI capability is now marked implemented and can be activated in Tools. Image Studio can also be opened directly from the workspace. Backend job execution is independent of the browser request and survives browser refresh; a backend restart marks in-flight jobs interrupted rather than attempting unsafe automatic replay. The job worker remains process-local, so it is not a durable external queue.
+- Backend unit/integration tests passed in GitHub Actions run #153 for commit `0080eaaf`; the subsequent README-only commit does not change executable code. The frontend build has not yet been run against this latest Image Studio integration, and ComfyUI/Ollama process lifecycle and VRAM handoff still require smoke testing on the target Windows machine.

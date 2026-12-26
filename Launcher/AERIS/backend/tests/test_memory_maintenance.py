@@ -253,9 +253,24 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
             all(len(batch) <= 24 for batch in batches)
         )
 
-    async def test_no_deep_summary_means_no_memory_extraction(self):
+    async def test_lightweight_summary_checkpoint_triggers_memory_extraction(self):
+        evidence = {
+            "candidates": [{
+                "content": "The user prefers concise answers.",
+                "category": "preference",
+                "scope": "universal",
+                "importance": 0.8,
+                "confidence": 0.95,
+                "evidence": [{
+                    "message_id": self.history[0]["id"],
+                    "kind": "user_statement",
+                    "quote": "I prefer concise answers.",
+                }],
+            }]
+        }
         provider = ScriptedProvider([
             "Initial lightweight working summary.",
+            json.dumps(evidence),
         ])
         result = await process_conversation_maintenance_job(
             {
@@ -266,10 +281,25 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
             path=self.db,
         )
 
-        self.assertEqual(result["memory_candidates"], 0)
-        self.assertEqual(len(provider.requests), 1)
-        self.assertIsNone(
-            get_summary(self.conversation_id, path=self.db, layer="deep")
+        lightweight = get_summary(
+            self.conversation_id, path=self.db, layer="lightweight"
+        )
+        memories = list_memories(
+            conversation_id=self.conversation_id,
+            path=self.db,
+        )
+        state = get_maintenance_state(
+            self.conversation_id, path=self.db
+        )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["validated_memories"], 1)
+        self.assertEqual(len(provider.requests), 2)
+        self.assertIsNotNone(lightweight)
+        self.assertEqual(len(memories), 1)
+        self.assertEqual(
+            state["last_memory_sequence"],
+            lightweight["through_sequence"],
         )
 
 

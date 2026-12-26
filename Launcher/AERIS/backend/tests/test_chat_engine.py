@@ -3,10 +3,11 @@
 
 import tempfile
 import unittest
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
-from app.chat.engine import stream_chat
+from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web
 from app.chat.conversations import (
     add_message,
     create_conversation,
@@ -110,6 +111,151 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
 
         return messages
 
+
+    async def test_current_time_is_answered_from_runtime_clock_without_model_generation(self):
+        provider = FakeProvider(context_length=2048)
+        chunks = []
+        async for chunk in stream_chat(
+            conversation_id=self.conversation_id,
+            user_content="Can u tell me the time currently?",
+            provider=provider,
+            path=self.db_path,
+        ):
+            chunks.append(chunk)
+        self.assertEqual(len(chunks), 1)
+        self.assertTrue(chunks[0].done)
+        self.assertRegex(chunks[0].content, r"\*\*\d{2}:\d{2} [AP]M\*\*")
+        self.assertIsNone(provider.request)
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        self.assertEqual(saved[-1]["content"], chunks[0].content)
+
+    async def test_weather_lookup_does_not_fall_through_to_uninitialised_search_response(self):
+        provider = FakeProvider(context_length=2048)
+        weather = {
+            "location": "Kirathoor, Tamil Nadu, India",
+            "timezone": "Asia/Kolkata",
+            "current_time": "27/12/2026, 12:20 AM",
+            "current": {"temperature_c": 25, "conditions": "Clear sky"},
+            "forecast": [],
+            "source_url": "https://api.open-meteo.com/v1/forecast?test=1",
+        }
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch("app.chat.engine.lookup_weather", return_value=weather):
+                with patch("app.chat.engine.perform_web_search", new=AsyncMock()) as search_mock:
+                    async for _ in stream_chat(
+                        conversation_id=self.conversation_id,
+                        user_content="What's the weather currently in Kirathoor, Kanyakumari district, Tamil Nadu?",
+                        provider=provider,
+                        web_search=True,
+                        path=self.db_path,
+                    ):
+                        pass
+        search_mock.assert_not_awaited()
+        self.assertIn("LIVE LOCATION-SPECIFIC WEATHER", provider.request.messages[-1]["content"])
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        assistant = next(item for item in reversed(saved) if item["role"] == "assistant")
+        self.assertEqual(assistant["metadata"]["sources"][0]["title"], "Open-Meteo weather for Kirathoor, Tamil Nadu, India")
+
+    async def test_web_search_sources_are_added_to_model_context_and_message_metadata(self):
+        provider = FakeProvider(context_length=2048)
+        search_result = {
+            "provider": "tavily",
+            "query": "latest battery research",
+            "intent": "web",
+            "count": 1,
+            "results": [{
+                "title": "Battery research update",
+                "url": "https://example.com/battery",
+                "snippet": "A new battery research result.",
+            }],
+        }
+
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch(
+                "app.chat.engine.perform_web_search",
+                new=AsyncMock(return_value=search_result),
+            ):
+                async for _ in stream_chat(
+                    conversation_id=self.conversation_id,
+                    user_content="Find the latest battery research.",
+                    provider=provider,
+                    web_search=True,
+                    path=self.db_path,
+                ):
+                    pass
+
+        self.assertIn(
+            "cite factual claims inline with [1], [2]",
+            provider.request.messages[-1]["content"],
+        )
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        assistant = next(item for item in reversed(saved) if item["role"] == "assistant")
+        self.assertEqual(
+            assistant["metadata"]["sources"][0]["url"],
+            "https://example.com/battery",
+        )
+
+    async def test_explicit_no_web_instruction_overrides_enabled_web_toggle(self):
+        provider = FakeProvider(context_length=2048)
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch("app.chat.engine.perform_web_search", new=AsyncMock()) as search_mock:
+                async for _ in stream_chat(
+                    conversation_id=self.conversation_id,
+                    user_content="Tell me about Ananya, but don't use the web for this answer.",
+                    provider=provider,
+                    web_search=True,
+                    path=self.db_path,
+                ):
+                    pass
+        search_mock.assert_not_awaited()
+        self.assertIn("CURRENT RUNTIME DATE AND TIME", provider.request.messages[0]["content"])
+
+    async def test_explicit_url_is_read_without_general_search(self):
+        provider = FakeProvider(context_length=2048)
+        page = {
+            "url": "https://example.com/chip-design",
+            "title": "Chip Design",
+            "description": "An overview of chip design.",
+            "content": "The supplied page explains architecture, logic design, and physical layout.",
+            "truncated": False,
+        }
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch("app.chat.engine.read_webpage", return_value=page):
+                with patch("app.chat.engine.perform_web_search", new=AsyncMock()) as search_mock:
+                    async for _ in stream_chat(
+                        conversation_id=self.conversation_id,
+                        user_content="Please explain this page: https://example.com/chip-design",
+                        provider=provider,
+                        web_search=True,
+                        path=self.db_path,
+                    ):
+                        pass
+        search_mock.assert_not_awaited()
+        self.assertIn("architecture, logic design, and physical layout", provider.request.messages[-1]["content"])
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        assistant = next(item for item in reversed(saved) if item["role"] == "assistant")
+        self.assertEqual(assistant["metadata"]["sources"][0]["url"], page["url"])
+
+    async def test_local_model_can_choose_no_search_for_stable_general_question(self):
+        provider = ScriptedProvider(
+            responses=[
+                [ChatChunk(content="A concise local answer."), ChatChunk(done=True)],
+            ],
+            context_length=2048,
+        )
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch("app.chat.engine.perform_web_search", new=AsyncMock()) as search_mock:
+                async for _ in stream_chat(
+                    conversation_id=self.conversation_id,
+                    user_content="What do you know about chip design?",
+                    provider=provider,
+                    web_search=True,
+                    path=self.db_path,
+                ):
+                    pass
+        search_mock.assert_not_awaited()
+        self.assertEqual(len(provider.requests), 1)
+        self.assertEqual(provider.requests[-1].messages[-1]["content"], "What do you know about chip design?")
 
     async def test_chat_enqueues_background_maintenance_after_response(self):
         from app.chat.summaries import get_summary
@@ -219,10 +365,16 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             pass
 
         first_job = claim_next_maintenance_job(path=self.db_path)
-        first_maintenance_provider = FakeProvider(
-            chunks=[
-                ChatChunk(content="Initial conversation summary."),
-                ChatChunk(done=True),
+        first_maintenance_provider = ScriptedProvider(
+            responses=[
+                [
+                    ChatChunk(content="Initial conversation summary."),
+                    ChatChunk(done=True),
+                ],
+                [
+                    ChatChunk(content='{"candidates": []}'),
+                    ChatChunk(done=True),
+                ],
             ],
             context_length=4096,
         )
@@ -257,10 +409,16 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             pass
 
         second_job = claim_next_maintenance_job(path=self.db_path)
-        second_maintenance_provider = FakeProvider(
-            chunks=[
-                ChatChunk(content="Updated conversation summary."),
-                ChatChunk(done=True),
+        second_maintenance_provider = ScriptedProvider(
+            responses=[
+                [
+                    ChatChunk(content="Updated conversation summary."),
+                    ChatChunk(done=True),
+                ],
+                [
+                    ChatChunk(content='{"candidates": []}'),
+                    ChatChunk(done=True),
+                ],
             ],
             context_length=4096,
         )
@@ -349,9 +507,12 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             "system",
         )
 
-        self.assertEqual(
+        self.assertTrue(
+            provider.request.messages[0]["content"].startswith("You are a helpful test assistant.")
+        )
+        self.assertIn(
+            "CURRENT RUNTIME DATE AND TIME",
             provider.request.messages[0]["content"],
-            "You are a helpful test assistant.",
         )
 
     async def test_missing_conversation(self):
@@ -549,6 +710,67 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             "Continue our discussion.",
             sent_content,
         )
+
+
+
+class WebIntentRoutingTests(unittest.TestCase):
+    def test_stable_educational_question_does_not_require_search(self):
+        self.assertTrue(_obvious_no_search_request("What do you know about chip design?"))
+        self.assertTrue(_obvious_no_search_request("Explain CMOS inverter operation."))
+        self.assertFalse(_obvious_no_search_request("Explain the latest developments in chip design."))
+
+    def test_weather_location_keeps_district_context(self):
+        self.assertEqual(
+            _extract_weather_location("What is the weather in Kollenkode, in Kanyakumari district?"),
+            "Kollenkode, Kanyakumari district",
+        )
+
+    def test_explicit_no_web_instruction_is_respected(self):
+        self.assertTrue(_explicitly_disables_web("Don't use the web for this answer."))
+
+    def test_explicit_permission_to_look_online_triggers_search(self):
+        self.assertTrue(_obvious_search_request("You may look into the net: what are the current reviews and box office earnings for this movie?"))
+        self.assertTrue(_obvious_search_request("How much has the film earned so far?"))
+
+    def test_current_time_question_is_not_a_web_search(self):
+        self.assertTrue(_is_current_time_request("Can u tell me the time currently?"))
+        self.assertFalse(_obvious_search_request("Can u tell me the time currently?"))
+
+    def test_runtime_clock_uses_indian_display_formats(self):
+        value = _runtime_time_context()
+        self.assertIn("dd/mm/yyyy", value)
+        self.assertIn("hh:mm AM/PM", value)
+
+
+class ExistingUserMessageRetryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "retry.sqlite3"
+        initialize_database(self.db_path)
+        self.conversation = create_conversation(
+            title="Retry test", model="test-model", path=self.db_path
+        )
+        self.conversation_id = self.conversation["id"]
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_retry_reuses_existing_user_message_without_duplicate(self):
+        add_message(
+            self.conversation_id, "user", "Keep this exact prompt", path=self.db_path
+        )
+        provider = FakeProvider(context_length=4096)
+        async for _ in stream_chat(
+            conversation_id=self.conversation_id,
+            user_content="Keep this exact prompt",
+            provider=provider,
+            persist_user_message=False,
+            path=self.db_path,
+        ):
+            pass
+        messages = get_messages(self.conversation_id, path=self.db_path)
+        self.assertEqual([item["role"] for item in messages], ["user", "assistant"])
+        self.assertEqual(messages[0]["content"], "Keep this exact prompt")
 
 
 

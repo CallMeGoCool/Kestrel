@@ -196,20 +196,28 @@ async def process_conversation_maintenance_job(
                 raise_on_error=True,
             )
 
-    deep_summary = get_summary(
-        conversation_id,
-        path=path,
-        layer="deep",
+    # Memory extraction follows the latest successfully persisted summary
+    # checkpoint, regardless of whether it is lightweight or deep. Waiting
+    # for a deep consolidation delayed first-time memories by several cycles.
+    summary_layers = (
+        get_summary(conversation_id, path=path, layer="lightweight"),
+        get_summary(conversation_id, path=path, layer="deep"),
+        get_summary(conversation_id, path=path, layer="legacy"),
     )
+    checkpoints = [
+        summary.get("through_sequence")
+        for summary in summary_layers
+        if summary is not None
+        and isinstance(summary.get("through_sequence"), int)
+        and not isinstance(summary.get("through_sequence"), bool)
+        and summary.get("through_sequence") > 0
+    ]
+    target_sequence = max(checkpoints, default=0)
 
     stats = {
         "conversation_id": conversation_id,
         "status": "completed",
-        "summary_checkpoint": (
-            deep_summary.get("through_sequence")
-            if deep_summary is not None
-            else None
-        ),
+        "summary_checkpoint": target_sequence or None,
         "memory_candidates": 0,
         "validated_memories": 0,
         "pending_candidates": 0,
@@ -217,15 +225,7 @@ async def process_conversation_maintenance_job(
         "invalid_candidates": 0,
     }
 
-    if deep_summary is None:
-        return stats
-
-    target_sequence = deep_summary.get("through_sequence")
-    if (
-        not isinstance(target_sequence, int)
-        or isinstance(target_sequence, bool)
-        or target_sequence < 1
-    ):
+    if target_sequence < 1:
         return stats
 
     state = get_maintenance_state(conversation_id, path=path) or {}

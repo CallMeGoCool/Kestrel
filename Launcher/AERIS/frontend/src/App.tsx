@@ -1,301 +1,534 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import MessageRenderer from './MessageRenderer'
+import ComfyUIPanel from './ComfyUIPanel'
 
-type InspectorTab = 'messages' | 'summary' | 'memory'
+const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
+type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
+type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
+type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
+type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
+type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
+type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
+type WebSource = { title: string; url: string; snippet?: string }
+type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
+type WorkspacePreferences = { model: string | null; assistant_profile_id: string | null; thinking: boolean; context_by_model: Record<string, number> }
+type ChatImageJob = { id: string; status: string; phase?: string; progress?: number; error?: string | null; metadata?: Record<string, unknown>; outputs?: { filename: string; subfolder?: string; type?: string; aeris_url?: string }[] }
+function chatImageUrl(image: { filename: string; subfolder?: string; type?: string; aeris_url?: string }) {
+  if (image.aeris_url) return API + image.aeris_url
+  return API + '/api/tools/comfyui/image?filename=' + encodeURIComponent(image.filename) + '&subfolder=' + encodeURIComponent(image.subfolder ?? '') + '&type=' + encodeURIComponent(image.type ?? 'output')
+}
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(API + '/api' + path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
+  if (!response.ok) {
+    let detail = 'Request failed (' + response.status + ')'
+    try { const body = await response.json(); detail = body.detail ?? body.message ?? detail } catch { /* non-JSON error */ }
+    throw new Error(detail)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+function duration(ns?: number) { if (!ns) return '—'; return ns >= 1e9 ? (ns / 1e9).toFixed(1) + ' s' : (ns / 1e6).toFixed(0) + ' ms' }
 
 function App() {
-  const [activeTab, setActiveTab] = useState<InspectorTab>('messages')
+  const [models, setModels] = useState<Model[]>([])
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [active, setActive] = useState<Conversation | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [model, setModel] = useState('')
+  const [profile, setProfile] = useState('')
+  const [contextLimit, setContextLimit] = useState(4096)
   const [thinking, setThinking] = useState(false)
-  const [message, setMessage] = useState('')
+  const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
+  const [draft, setDraft] = useState('')
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState('')
+  const [search, setSearch] = useState('')
+  const [connection, setConnection] = useState('checking')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [usage, setUsage] = useState<Usage | null>(null)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [imageStudioOpen, setImageStudioOpen] = useState(false)
+  const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
+  const [imageMode, setImageMode] = useState(false)
+  const [toolItems, setToolItems] = useState<ToolItem[]>([])
+  const [skillItems, setSkillItems] = useState<SkillItem[]>([])
+  const [toolBusy, setToolBusy] = useState(false)
+  const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
+  const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
+  const [summary, setSummary] = useState<unknown>(null)
+  const [memories, setMemories] = useState<Record<string, unknown>[]>([])
+  const [loading, setLoading] = useState(false)
+  const abortRef = useRef<AbortController | null>(null)
+  const messageScrollRef = useRef<HTMLElement | null>(null)
+  const shouldAutoScrollRef = useRef(true)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const toolsPopoverRef = useRef<HTMLDivElement | null>(null)
+  const toolsTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [showScrollLatest, setShowScrollLatest] = useState(false)
+
+  const selected = models.find((item) => item.name === model)
+  const architecture = selected?.metadata?.architecture ?? {}
+  const modelMax = useMemo(() => {
+    const entry = Object.entries(architecture).find(([key]) => key.endsWith('.context_length'))
+    return entry ? Number(entry[1]) : undefined
+  }, [architecture])
+  const effectiveContext = modelMax ? Math.min(contextLimit, modelMax) : contextLimit
+  const percent = usage?.prompt_eval_count ? Math.min(100, usage.prompt_eval_count / effectiveContext * 100) : 0
+  const activeProfileName = profiles.find((item) => item.id === profile)?.name ?? 'Universal Chat'
+  const filtered = conversations.filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
+
+  const refreshConversations = useCallback(async () => {
+    const result = await api<Conversation[]>('/conversations?limit=100')
+    setConversations(result)
+    return result
+  }, [])
+  const loadMessages = useCallback(async (id: string) => {
+    setLoading(true)
+    try {
+      const result = await api<Message[]>('/conversations/' + id + '/messages')
+      setMessages(result.filter((item) => item.role === 'user' || item.role === 'assistant'))
+      const last = [...result].reverse().find((item) => item.role === 'assistant')
+      setUsage((last?.metadata?.usage as Usage | undefined) ?? null)
+    } finally { setLoading(false) }
+  }, [])
+  const refreshChatImageJobs = useCallback(async () => {
+    try {
+      const allJobs = await api<ChatImageJob[]>('/tools/comfyui/jobs')
+      setChatImageJobs(allJobs.filter((job) => job.metadata?.kind === 'chat_image').slice(0, 50))
+    } catch { /* Image Studio may be offline; chat itself remains available. */ }
+  }, [])
+
+  useEffect(() => {
+    if (!toolsOpen) return
+    function closeOnOutsidePointer(event: PointerEvent) {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (toolsPopoverRef.current?.contains(target) || toolsTriggerRef.current?.contains(target)) return
+      setToolsOpen(false)
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setToolsOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [toolsOpen])
+
+  useEffect(() => {
+    void refreshChatImageJobs()
+    const timer = window.setInterval(() => void refreshChatImageJobs(), 3000)
+    return () => window.clearInterval(timer)
+  }, [refreshChatImageJobs])
+
+  const refreshInspector = useCallback(async (id: string) => {
+    try {
+      const results = await Promise.all([
+        api<{ summary?: unknown }>('/inspect/' + id + '/summary'),
+        api<{ memories: Record<string, unknown>[] }>('/inspect/' + id + '/memories'),
+      ])
+      setSummary(results[0].summary ?? null)
+      setMemories(results[1].memories ?? [])
+    } catch { setSummary(null); setMemories([]) }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    async function init() {
+      try {
+        const results = await Promise.all([
+          fetch(API).then((response) => response.ok),
+          api<{ models: Model[] }>('/models'),
+          api<Profile[]>('/profiles'),
+          api<Conversation[]>('/conversations?limit=100'),
+          api<ToolItem[]>('/tools'),
+          api<SkillItem[]>('/skills'),
+          api<WorkspacePreferences>('/preferences'),
+        ])
+        if (!alive) return
+        setConnection(results[0] ? 'online' : 'offline')
+        setModels(results[1].models ?? [])
+        setProfiles(results[2])
+        setConversations(results[3])
+        setToolItems(results[4])
+        setSkillItems(results[5])
+        setWorkspacePreferences(results[6])
+        setThinking(results[6].thinking ?? false)
+        const availableModels = results[1].models ?? []
+        const firstModel = availableModels.some((item) => item.name === results[6].model)
+          ? (results[6].model ?? '') : (availableModels[0]?.name ?? '')
+        const preferredProfile = results[2].some((item) => item.id === results[6].assistant_profile_id)
+          ? (results[6].assistant_profile_id ?? '') : (results[2].find((item) => item.is_default)?.id ?? '')
+        setModel(firstModel)
+        setProfile(preferredProfile)
+        setContextLimit(results[6].context_by_model?.[firstModel] ?? 4096)
+        if (results[3].length) {
+          const first = results[3][0]
+          setActive(first)
+          setModel(first.model ?? firstModel)
+          setProfile(first.assistant_profile_id ?? '')
+          setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
+          await loadMessages(first.id)
+          await refreshInspector(first.id)
+        }
+      } catch (reason) {
+        if (alive) { setConnection('offline'); setError(reason instanceof Error ? reason.message : 'Could not connect to AERIS.') }
+      }
+    }
+    void init()
+    return () => { alive = false }
+  }, [loadMessages, refreshInspector])
+  useEffect(() => {
+    const container = messageScrollRef.current
+    if (!container || !shouldAutoScrollRef.current) return
+    container.scrollTop = container.scrollHeight
+    setShowScrollLatest(false)
+  }, [messages, busy])
+  function handleMessageScroll() {
+    const container = messageScrollRef.current
+    if (!container) return
+    const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 90
+    shouldAutoScrollRef.current = nearBottom
+    setShowScrollLatest(!nearBottom)
+  }
+  function scrollToLatest() {
+    const container = messageScrollRef.current
+    if (!container) return
+    shouldAutoScrollRef.current = true
+    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
+    setShowScrollLatest(false)
+  }
+  useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
+
+  async function saveWorkspacePreferences(patch: Partial<WorkspacePreferences>) {
+    try {
+      const updated = await api<WorkspacePreferences>('/preferences', { method: 'PATCH', body: JSON.stringify(patch) })
+      setWorkspacePreferences(updated)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not save workspace preferences.')
+    }
+  }
+
+  function changeContextLimit(value: number) {
+    setContextLimit(value)
+    if (model) {
+      void saveWorkspacePreferences({
+        context_by_model: { ...workspacePreferences.context_by_model, [model]: value },
+      })
+    }
+  }
+
+  async function toggleTool(toolId: string, enabled: boolean) {
+    setToolBusy(true)
+    try {
+      const updated = await api<ToolItem>('/tools/' + toolId + '/activation', { method: 'PUT', body: JSON.stringify({ enabled }) })
+      setToolItems((items) => items.map((item) => item.id === toolId ? updated : item))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update tool.') }
+    finally { setToolBusy(false) }
+  }
+
+  async function toggleSkill(skillId: string, enabled: boolean) {
+    setToolBusy(true)
+    try {
+      const updated = await api<SkillItem>('/skills/' + skillId + '/activation', { method: 'PUT', body: JSON.stringify({ enabled }) })
+      setSkillItems((items) => items.map((item) => item.id === skillId ? updated : item))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update skill.') }
+    finally { setToolBusy(false) }
+  }
+
+  async function newChat() {
+    abortRef.current?.abort()
+    shouldAutoScrollRef.current = true
+    setShowScrollLatest(false)
+    setActive(null); setMessages([]); setUsage(null); setDraft(''); setError(''); setBusy(false)
+    setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
+    textareaRef.current?.focus()
+  }
+  async function openChat(item: Conversation) {
+    if (busy) return
+    shouldAutoScrollRef.current = true
+    setShowScrollLatest(false)
+    setError(''); setActive(item); setModel(item.model ?? models[0]?.name ?? ''); setProfile(item.assistant_profile_id ?? ''); setUsage(null)
+    const selectedModel = item.model ?? models[0]?.name ?? ''
+    setContextLimit(workspacePreferences.context_by_model[selectedModel] ?? 4096)
+    void saveWorkspacePreferences({ model: selectedModel, assistant_profile_id: item.assistant_profile_id })
+    try { await loadMessages(item.id); await refreshInspector(item.id) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load conversation.') }
+  }
+  async function changeSetting(kind: 'model' | 'assistant', value: string) {
+    if (kind === 'model') {
+      setModel(value)
+      setContextLimit(workspacePreferences.context_by_model[value] ?? 4096)
+      void saveWorkspacePreferences({ model: value })
+    } else {
+      setProfile(value)
+      void saveWorkspacePreferences({ assistant_profile_id: value || null })
+    }
+    if (!active) return
+    try {
+      const payload = kind === 'model' ? { model: value } : { assistant_profile_id: value || null }
+      const updated = await api<Conversation>('/conversations/' + active.id, { method: 'PATCH', body: JSON.stringify(payload) })
+      setActive(updated); setConversations((items) => items.map((item) => item.id === updated.id ? updated : item))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not update conversation settings.')
+      if (kind === 'model') setModel(active.model ?? ''); else setProfile(active.assistant_profile_id ?? '')
+    }
+  }
+  async function renameChat(item: Conversation) {
+    const title = window.prompt('Rename conversation', item.title)
+    if (!title?.trim()) return
+    try {
+      const updated = await api<Conversation>('/conversations/' + item.id + '/title', { method: 'PATCH', body: JSON.stringify({ title: title.trim() }) })
+      setConversations((items) => items.map((entry) => entry.id === updated.id ? updated : entry))
+      if (active?.id === updated.id) setActive(updated)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not rename conversation.') }
+  }
+  async function deleteChat(item: Conversation) {
+    if (!window.confirm('Permanently delete "' + item.title + '" and its conversation data?')) return
+    try {
+      await api<void>('/conversations/' + item.id, { method: 'DELETE' })
+      setConversations((items) => items.filter((entry) => entry.id !== item.id))
+      if (active?.id === item.id) await newChat()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete conversation.') }
+  }
+
+
+  async function send(contentOverride?: string, persistUserMessage = true) {
+    const content = (contentOverride ?? draft).trim()
+    if (!content || busy || !model) return
+    const imageRefinementModel = persistUserMessage && imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
+    if (persistUserMessage && imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
+    const localUserId = 'local-' + Date.now()
+    shouldAutoScrollRef.current = true
+    setShowScrollLatest(false)
+    setDraft(''); setError(''); setBusy(true); setUsage(null)
+    if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
+    const controller = new AbortController()
+    abortRef.current = controller
+    let conversation: Conversation | null = active
+    try {
+      if (!conversation) {
+        conversation = await api<Conversation>('/conversations', {
+          method: 'POST',
+          body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null }),
+        })
+        setActive(conversation)
+        setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
+      }
+      if (imageMode && imageRefinementModel) {
+        const imageResult = await api<{ intent: 'image' | 'chat'; messages?: Message[] }>('/tools/comfyui/chat-generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            conversation_id: conversation.id,
+            prompt: content,
+            refinement_model: imageRefinementModel,
+            conversation_context: messages.slice(-10).map((item) => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000),
+            width: 768, height: 768, steps: 4, seed: 0,
+          }),
+          signal: controller.signal,
+        })
+        if (imageResult.intent === 'image') {
+          const history = await refreshConversations()
+          const latest = history.find((item) => item.id === conversation?.id) ?? conversation
+          setActive(latest)
+          await loadMessages(latest.id)
+          await refreshChatImageJobs()
+          await refreshInspector(latest.id)
+          return
+        }
+      }
+      const response = await fetch(API + '/api/chat/' + conversation.id, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, think: thinking, web_search: webSearch, persist_user_message: persistUserMessage, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
+        signal: controller.signal,
+      })
+      if (!response.ok || !response.body) {
+        let detail = 'Chat request failed (' + response.status + ')'
+        try { detail = (await response.json()).detail ?? detail } catch { /* ignore */ }
+        throw new Error(detail)
+      }
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let answer = ''
+      let thoughts = ''
+      const tempId = 'assistant-' + Date.now()
+      function processBlock(block: string) {
+        const event = block.split('\n').find((line) => line.startsWith('event:'))?.slice(6).trim()
+        const dataLine = block.split('\n').find((line) => line.startsWith('data:'))?.slice(5).trim()
+        if (!event || !dataLine) return
+        const data = JSON.parse(dataLine) as Record<string, unknown>
+        if (event === 'chunk') {
+          answer += String(data.content ?? '')
+          thoughts += String(data.thinking ?? '')
+          if (data.usage && typeof data.usage === 'object') setUsage(data.usage as Usage)
+          setMessages((items) => [...items.filter((item) => item.id !== tempId), {
+            id: tempId, role: 'assistant', content: answer, created_at: new Date().toISOString(), metadata: { thinking: thoughts },
+          }])
+        } else if (event === 'error') throw new Error(String(data.message ?? 'Generation failed.'))
+      }
+      while (true) {
+        const result = await reader.read()
+        if (result.done) break
+        buffer += decoder.decode(result.value, { stream: true })
+        const blocks = buffer.split('\n\n')
+        buffer = blocks.pop() ?? ''
+        for (const block of blocks) processBlock(block)
+      }
+      if (buffer.trim()) processBlock(buffer)
+      const history = await refreshConversations()
+      const latest = history.find((item) => item.id === conversation?.id) ?? conversation
+      setActive(latest)
+      await loadMessages(latest.id)
+      await refreshInspector(latest.id)
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(reason instanceof Error ? reason.message : 'Generation failed.')
+      setDraft(content)
+      if (conversation) { try { await loadMessages(conversation.id) } catch { /* keep current display */ } }
+      else setMessages((items) => items.filter((item) => item.id !== localUserId))
+    } finally { abortRef.current = null; setBusy(false) }
+  }
+  function stop() { abortRef.current?.abort(); setBusy(false) }
+
+  async function copyMessage(content: string) {
+    try {
+      await navigator.clipboard.writeText(content)
+      setError('')
+    } catch {
+      setError('Could not copy this message. Check clipboard permissions.')
+    }
+  }
+
+  async function saveEditedMessage(item: Message) {
+    if (!active || !editDraft.trim() || busy) return
+    try {
+      const updated = await api<Message>('/conversations/' + active.id + '/messages/' + item.id, {
+        method: 'PATCH', body: JSON.stringify({ content: editDraft.trim() }),
+      })
+      setEditingMessageId(null)
+      setEditDraft('')
+      await loadMessages(active.id)
+      await send(updated.content, false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not edit this message.')
+    }
+  }
+
+  async function deleteUserMessage(item: Message) {
+    if (!active || !window.confirm('Delete this user message and its assistant response? Later conversation turns will remain.')) return
+    try {
+      await api<void>('/conversations/' + active.id + '/messages/' + item.id, { method: 'DELETE' })
+      await loadMessages(active.id)
+      await refreshConversations()
+      await refreshInspector(active.id)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not delete this message.')
+    }
+  }
+
+  async function retryAssistantMessage(item: Message) {
+    if (!active || busy) return
+    try {
+      const result = await api<{ user_message: Message }>('/conversations/' + active.id + '/messages/' + item.id + '/retry', { method: 'POST' })
+      await loadMessages(active.id)
+      await send(result.user_message.content, false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not retry this response.')
+    }
+  }
 
   return (
-    <div className="aeris-app">
-
-      {/* LEFT SIDEBAR */}
+    <div className="aeris-shell">
       <aside className="sidebar">
-
-        <div className="brand">
-          <div className="brand-icon">A</div>
-          <div>
-            <h1>AERIS</h1>
-            <span>Developer Console</span>
-          </div>
+        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
+        <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat</button>
+        <div className="sidebar-label">YOUR WORKSPACE</div>
+        <div className="history-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /></div>
+        <div className="conversation-list">
+          {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.map((item) => (
+            <div className={'conversation-item ' + (active?.id === item.id ? 'selected' : '')} key={item.id}>
+              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}><span className="conversation-glyph">◷</span><span>{item.title}</span></button>
+              <div className="conversation-actions"><button title="Rename" onClick={() => void renameChat(item)}>···</button><button title="Delete" onClick={() => void deleteChat(item)}>×</button></div>
+            </div>
+          ))}
         </div>
-
-        <button className="new-chat-button">
-          <span>＋</span> New conversation
-        </button>
-
-        <div className="sidebar-section">
-          <div className="section-label">WORKSPACE</div>
-
-          <div className="empty-history">
-            <span className="empty-icon">◷</span>
-            <p>No conversations loaded</p>
-            <small>Connect to the AERIS API to view history.</small>
-          </div>
-        </div>
-
-        <div className="sidebar-footer">
-          <div className="connection-indicator">
-            <span className="status-dot offline" />
-            Backend connection pending
-          </div>
-          <div className="version-label">AERIS UI · v0.1.0</div>
-        </div>
-
+        <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button title="Settings">⚙</button></div></div>
       </aside>
 
-
-      {/* CENTRAL WORKSPACE */}
-      <main className="workspace">
-
-        {/* TOP BAR */}
-        <header className="workspace-header">
-
-          <div className="breadcrumb">
-            <span>Workspace</span>
-            <span className="breadcrumb-divider">/</span>
-            <strong>New conversation</strong>
-          </div>
-
-          <div className="header-actions">
-            <span className="mode-badge">DEVELOPER MODE</span>
-          </div>
-
-        </header>
-
-
-        {/* GENERATION CONTROLS */}
-        <section className="control-panel">
-
-          <div className="control-group">
-            <label>MODEL</label>
-            <select defaultValue="qwen3.5:4b-q8_0">
-              <option value="qwen3.5:4b-q8_0">
-                qwen3.5:4b-q8_0
-              </option>
-            </select>
-          </div>
-
-          <div className="control-group">
-            <label>ASSISTANT PROFILE</label>
-            <select defaultValue="">
-              <option value="">No profile selected</option>
-            </select>
-          </div>
-
-          <div className="control-group thinking-control">
-            <label>THINKING</label>
-
-            <button
-              className={`toggle ${thinking ? 'enabled' : ''}`}
-              onClick={() => setThinking(!thinking)}
-              type="button"
-            >
-              <span />
-              {thinking ? 'ON' : 'OFF'}
-            </button>
-          </div>
-
-          <div className="control-group">
-            <label>STREAMING</label>
-            <div className="setting-value">
-              <span className="status-dot online" />
-              ON
-            </div>
-          </div>
-
+      <main className="chat-workspace">
+        <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
+        <section className="config-strip">
+          <div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
+          <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}><option value="">Universal Chat</option>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
+          <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div>
+          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
+          <div className="config-spacer" /><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button ref={toolsTriggerRef} className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
         </section>
+        {imageStudioOpen && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
+        {toolsOpen && <div ref={toolsPopoverRef} className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
 
-
-        {/* CHAT AREA */}
-        <section className="chat-area">
-
-          <div className="welcome-state">
-            <div className="welcome-symbol">A</div>
-
-            <h2>Welcome to AERIS</h2>
-
-            <p>
-              Your local AI workspace.
-              <br />
-              Start a conversation to begin testing.
-            </p>
-
-            <div className="welcome-info">
-              <div>
-                <span>MODEL</span>
-                <strong>qwen3.5:4b-q8_0</strong>
-              </div>
-
-              <div>
-                <span>THINKING</span>
-                <strong>{thinking ? 'Enabled' : 'Disabled'}</strong>
-              </div>
-
-              <div>
-                <span>STREAMING</span>
-                <strong>Enabled</strong>
-              </div>
-            </div>
-          </div>
-
+        <section className="message-scroll" ref={messageScrollRef} onScroll={handleMessageScroll}>
+          {!messages.length && !busy ? <div className="welcome-panel"><div className="welcome-emblem"><span>✳</span></div><div className="welcome-kicker">YOUR LOCAL AI, ONE WORKSPACE</div><h2>What would you like<br />to work on?</h2><p>Choose a model, bring an assistant into the conversation,<br className="desktop-break" /> and pick up right where you left off.</p><div className="suggestion-grid">
+            <button onClick={() => setDraft('Help me understand a complex topic step by step.')}><span>✧</span><strong>Learn something</strong><small>Break down a difficult concept</small></button>
+            <button onClick={() => setDraft('Help me plan and structure a project.')}><span>⌘</span><strong>Plan a project</strong><small>Turn an idea into clear next steps</small></button>
+            <button onClick={() => setDraft('Review this code and help me improve it.')}><span>{'{ }'}</span><strong>Write or debug code</strong><small>Build, inspect and troubleshoot</small></button>
+          </div></div> : <div className="message-column">
+            {loading && <div className="loading-label">Loading conversation…</div>}
+            {messages.map((item) => {
+              const imageJobId = typeof item.metadata?.image_job_id === 'string' ? item.metadata.image_job_id : ''
+              const imageJob = imageJobId ? chatImageJobs.find((job) => job.id === imageJobId) : undefined
+              const sources = Array.isArray(item.metadata?.sources) ? item.metadata.sources as WebSource[] : []
+              return <article className={'message-row ' + item.role} key={item.id}>
+                <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
+                <div className="message-body">
+                  <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
+                  {editingMessageId === item.id ? <div className="message-edit"><textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={Math.min(8, Math.max(3, editDraft.split('\n').length))} autoFocus /><div><button onClick={() => void saveEditedMessage(item)} disabled={!editDraft.trim() || busy}>Save & regenerate</button><button onClick={() => { setEditingMessageId(null); setEditDraft('') }}>Cancel</button></div></div> : <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>}
+                  {item.role === 'assistant' && sources.length > 0 && <details className="message-sources"><summary>Sources</summary><ol>{sources.map((source, index) => <li key={source.url + index}><a href={source.url} target="_blank" rel="noreferrer noopener">[{index + 1}] {source.title}</a></li>)}</ol></details>}
+                  {!item.id.startsWith('local-') && !item.id.startsWith('assistant-') && <div className="message-actions">
+                    {item.role === 'user' ? <>
+                      <button onClick={() => { setEditingMessageId(item.id); setEditDraft(item.content) }} disabled={busy || editingMessageId === item.id}>Edit</button>
+                      <button onClick={() => void copyMessage(item.content)}>Copy</button>
+                      <button onClick={() => void deleteUserMessage(item)} disabled={busy}>Delete</button>
+                    </> : <>
+                      <button onClick={() => void copyMessage(item.content)}>Copy</button>
+                      {item.metadata?.kind !== 'generated_image' && <button onClick={() => void retryAssistantMessage(item)} disabled={busy}>Retry</button>}
+                    </>}
+                  </div>}
+                  {imageJobId && <div className="message-generated-media">
+                    {!imageJob && <span className="message-generated-status">Image job queued…</span>}
+                    {imageJob && !['completed', 'failed', 'interrupted'].includes(imageJob.status) && <span className="message-generated-status">{imageJob.phase ?? imageJob.status} · {imageJob.progress ?? 0}%</span>}
+                    {imageJob?.error && <span className="message-generated-error">{imageJob.error}</span>}
+                    {imageJob?.outputs?.map((output, index) => <a className="message-generated-image" key={imageJob.id + output.filename + index} href={chatImageUrl(output)} target="_blank" rel="noreferrer"><img src={chatImageUrl(output)} alt={String(item.metadata?.prompt ?? 'Image generated by AERIS')} loading="lazy"/></a>)}
+                  </div>}
+                </div>
+              </article>
+            })}
+            {busy && !messages.some((item) => item.id.startsWith('assistant-')) && <div className="generation-indicator"><span /><span /><span /> Thinking…</div>}
+            {showScrollLatest && <button type="button" className="scroll-latest-button" onClick={scrollToLatest}>↓ Latest message</button>}
+          </div>}
         </section>
-
-
-        {/* COMPOSER */}
-        <footer className="composer-area">
-
-          <div className="composer">
-
-            <textarea
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              placeholder="Message AERIS..."
-              rows={3}
-            />
-
-            <div className="composer-bottom">
-
-              <div className="composer-settings">
-                <span>Keep alive: 5m</span>
-                <span>Options: Default</span>
-              </div>
-
-              <button
-                className="send-button"
-                type="button"
-                disabled={!message.trim()}
-                title="Backend connection will be added next"
-              >
-                ↑
-              </button>
-
-            </div>
-
-          </div>
-
-          <div className="composer-note">
-            Generation is not connected yet. API integration comes next.
-          </div>
-
-        </footer>
-
+        {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
+        <footer className="composer-zone"><div className="composer-box"><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} /><div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button className="attach-button" title="Attachments are planned for a later milestone" disabled>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={!draft.trim() || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
-
-      {/* RIGHT INSPECTOR */}
-      <aside className="inspector">
-
-        <div className="inspector-header">
-          <h2>Inspector</h2>
-          <span className="inspector-indicator">DEV</span>
-        </div>
-
-
-        {/* INSPECTOR TABS */}
-        <div className="inspector-tabs">
-
-          <button
-            className={activeTab === 'messages' ? 'active' : ''}
-            onClick={() => setActiveTab('messages')}
-          >
-            Messages
-          </button>
-
-          <button
-            className={activeTab === 'summary' ? 'active' : ''}
-            onClick={() => setActiveTab('summary')}
-          >
-            Summary
-          </button>
-
-          <button
-            className={activeTab === 'memory' ? 'active' : ''}
-            onClick={() => setActiveTab('memory')}
-          >
-            Memory
-          </button>
-
-        </div>
-
-
-        {/* INSPECTOR CONTENT */}
+      <aside className="inspector-panel">
+        <div className="inspector-top"><div><span className="inspector-eyebrow">SESSION DETAILS</span><h2>Inspector</h2></div><span className="live-badge"><i /> LIVE</span></div>
+        <div className="context-card"><div className="card-heading"><div><span className="card-icon">◔</span><strong>Context window</strong></div><span className="approx-label">LAST REQUEST</span></div><div className="context-numbers"><strong>{usage?.prompt_eval_count ? usage.prompt_eval_count.toLocaleString() : '—'}</strong><span>/ {effectiveContext.toLocaleString()} tokens</span></div><div className="context-track"><div className="context-fill" style={{ width: percent + '%' }} /></div><div className="context-foot"><span>{usage?.prompt_eval_count ? percent.toFixed(1) + '% used' : 'Waiting for token usage'}</span><span>{effectiveContext.toLocaleString()} limit</span></div><p className="context-caption">Ollama reports prompt tokens after generation. AERIS assembles each prompt from recent messages, summaries and relevant memories.</p></div>
+        <div className="inspector-tabs"><button className={tab === 'context' ? 'active' : ''} onClick={() => setTab('context')}>Context</button><button className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>Summary</button><button className={tab === 'memory' ? 'active' : ''} onClick={() => setTab('memory')}>Memory</button></div>
         <div className="inspector-content">
-
-          {activeTab === 'messages' && (
-            <div className="inspector-empty">
-              <span>▤</span>
-              <h3>Message history</h3>
-              <p>
-                Messages and metadata will appear here after loading a conversation.
-              </p>
-            </div>
-          )}
-
-          {activeTab === 'summary' && (
-            <div className="inspector-empty">
-              <span>◫</span>
-              <h3>Conversation summary</h3>
-              <p>
-                Active summary, checkpoint and consolidation metadata will appear here.
-              </p>
-            </div>
-          )}
-
-          {activeTab === 'memory' && (
-            <div className="inspector-empty">
-              <span>◈</span>
-              <h3>Memory inspector</h3>
-              <p>
-                Stored memories and retrieved memories will be displayed separately here.
-              </p>
-            </div>
-          )}
-
+          {tab === 'context' && <><div className="inspector-section-title">ACTIVE CONFIGURATION</div><div className="detail-row"><span>Assistant</span><strong>{activeProfileName}</strong></div><div className="detail-row"><span>Model</span><strong title={model}>{model || '—'}</strong></div><div className="detail-row"><span>Thinking</span><strong>{thinking ? 'Enabled' : 'Disabled'}</strong></div><div className="detail-row"><span>Context limit</span><strong>{effectiveContext.toLocaleString()} tokens</strong></div><div className="inspector-divider" /><div className="inspector-section-title">LAST GENERATION</div><div className="detail-row"><span>Prompt tokens</span><strong>{usage?.prompt_eval_count?.toLocaleString() ?? '—'}</strong></div><div className="detail-row"><span>Output tokens</span><strong>{usage?.eval_count?.toLocaleString() ?? '—'}</strong></div><div className="detail-row"><span>Model load</span><strong>{duration(usage?.load_duration)}</strong></div><div className="detail-row"><span>Total time</span><strong>{duration(usage?.total_duration)}</strong></div></>}
+          {tab === 'summary' && <><div className="inspector-section-title">CONVERSATION SUMMARY</div>{summary ? <pre className="inspector-pre">{typeof summary === 'string' ? summary : JSON.stringify(summary, null, 2)}</pre> : <div className="inspector-empty"><span>◫</span><strong>No summary available yet</strong><p>As the conversation grows, AERIS creates and consolidates summaries in the background.</p></div>}</>}
+          {tab === 'memory' && <><div className="inspector-section-title">ACCESSIBLE MEMORIES · {memories.length}</div>{memories.length ? memories.map((item, index) => <div className="memory-card" key={String(item.id ?? index)}><span>{String(item.category ?? 'MEMORY')}</span><p>{String(item.content ?? '')}</p><small>{String(item.scope_type ?? 'scoped')}</small></div>) : <div className="inspector-empty"><span>◈</span><strong>No memories to show</strong><p>Relevant validated memories will appear here when available.</p></div>}</>}
         </div>
-
-
-        {/* DIAGNOSTICS */}
-        <div className="diagnostics">
-
-          <div className="diagnostics-heading">
-            <span>DIAGNOSTICS</span>
-            <span className="status-dot offline" />
-          </div>
-
-          <div className="diagnostic-row">
-            <span>Context length</span>
-            <strong>—</strong>
-          </div>
-
-          <div className="diagnostic-row">
-            <span>Prompt tokens</span>
-            <strong>—</strong>
-          </div>
-
-          <div className="diagnostic-row">
-            <span>Output tokens</span>
-            <strong>—</strong>
-          </div>
-
-          <div className="diagnostic-row">
-            <span>Generation time</span>
-            <strong>—</strong>
-          </div>
-
-          <div className="diagnostic-row">
-            <span>Finish reason</span>
-            <strong>—</strong>
-          </div>
-
-        </div>
-
+        <div className="inspector-footer"><div className="footer-status"><i className={connection === 'online' ? 'online' : ''} /><span>Backend {connection === 'online' ? 'connected' : connection}</span></div><span>AERIS · V1</span></div>
       </aside>
-
     </div>
   )
 }
-
 export default App
