@@ -172,7 +172,7 @@ function App() {
           const first = results[3][0]
           setActive(first)
           setModel(first.model ?? firstModel)
-          setProfile(first.assistant_profile_id ?? preferredProfile)
+          setProfile(first.assistant_profile_id ?? results[2].find((item) => item.is_default)?.id ?? preferredProfile)
           setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
           await loadMessages(first.id)
           await refreshInspector(first.id)
