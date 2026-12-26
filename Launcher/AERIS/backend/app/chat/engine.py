@@ -26,6 +26,7 @@ from app.memory.retrieval import retrieve_memories
 from app.database import get_setting
 from app.services.web_search import search as perform_web_search
 from app.services.web_reader import WebReaderError, read_webpage
+from app.services.weather import WeatherLookupError, lookup_weather
 from app.skills.manager import load_enabled_instructions
 from app.models.base import ChatChunk, ChatRequest, ModelProvider
 
@@ -96,9 +97,9 @@ def _runtime_time_context() -> str:
     zone = getattr(now.tzinfo, "key", None) or now.tzname() or "local timezone"
     return (
         "CURRENT RUNTIME DATE AND TIME (from the AERIS host machine)\n"
-        f"Date: {now:%A, %Y-%m-%d}\nTime: {now:%H:%M:%S}\n"
+        f"Date: {now:%A, %d/%m/%Y}\nTime: {now:%I:%M:%S %p}\n"
         f"Timezone: {zone}\nUTC offset: {now:%z}\n"
-        "Use this clock for relative dates and current-time questions. Never infer the current time from search results."
+        "Use this clock for relative dates and current-time questions. Never infer the current time from search results. Format dates as dd/mm/yyyy and times as hh:mm AM/PM. Prefer metric/SI units (m, cm, km, kg, °C) and Indian number/currency conventions where appropriate."
     )
 
 
@@ -124,6 +125,31 @@ def _obvious_search_request(text: str) -> bool:
         value,
     ))
 
+
+
+def _obvious_no_search_request(text: str) -> bool:
+    """Keep stable educational questions in the model's own knowledge path."""
+    value = (text or "").strip().lower()
+    if re.search(r"\\b(latest|recent|current|today|tonight|this week|this month|live|forecast|weather)\\b", value):
+        return False
+    return bool(re.match(
+        r"^(?:what do you know about|tell me about|explain|what is|what are|describe|how does|how do)\\b",
+        value,
+    ))
+
+
+def _is_weather_request(text: str) -> bool:
+    return bool(re.search(r"\\b(weather|forecast|temperature|rainfall)\\b", (text or "").lower()))
+
+
+def _extract_weather_location(text: str) -> str:
+    match = re.search(
+        r"\\b(?:weather|forecast|temperature|rainfall)\\b.*?\\b(?:in|at|for)\\s+(.+)$",
+        (text or "").strip(), re.IGNORECASE,
+    )
+    if not match:
+        return ""
+    return match.group(1).strip().strip(" .?!,;:")
 
 def _parse_router_json(raw: str) -> dict[str, Any] | None:
     if not isinstance(raw, str) or not raw.strip():
@@ -153,6 +179,8 @@ async def _choose_web_action(*, model: str, provider: ModelProvider, user_conten
         return {"action": "read_url", "query": "", "reason": "explicit_url"}
     if _obvious_search_request(user_content):
         return {"action": "search", "query": user_content.strip(), "reason": "explicit_or_time_sensitive"}
+    if _obvious_no_search_request(user_content):
+        return {"action": "none", "query": "", "reason": "stable_general_knowledge"}
     if re.match(r"^(hi|hello|hey|good morning|good afternoon|good evening|good night|how are you|how are u|how are you doing|how u doing)\b", (user_content or "").strip().lower()):
         return {"action": "none", "query": "", "reason": "casual_conversation"}
     if re.search(r"\b(personally|your personal preference|what would you pick|which would you choose|your opinion|do you like|do you prefer)\b", (user_content or "").lower()):
@@ -290,7 +318,11 @@ async def stream_chat(
 
         # Inject the host clock for relative-date and current-time reasoning.
         assistant_profile = dict(assistant_profile or {})
-        assistant_profile["system_prompt"] = str(assistant_profile.get("system_prompt", "")).strip() + "\n\n" + _runtime_time_context()
+        assistant_profile["system_prompt"] = (
+            str(assistant_profile.get("system_prompt", "")).strip()
+            + "\n\n" + _runtime_time_context()
+            + "\n\nUser response conventions: use dd/mm/yyyy dates, hh:mm AM/PM times, metric/SI units (m, cm, km, kg, °C), and Indian number/currency conventions where appropriate."
+        )
 
         # 3b. Add only explicitly enabled local skill instructions to this
         # request. Skill text is guidance, not a permission grant.
@@ -361,8 +393,52 @@ async def stream_chat(
                     "snippet": str(page.get("description", ""))[:1000],
                 })
             if action.get("action") in {"search", "read_url_search"}:
-                query = action.get("query") or user_content
-                search_response = await perform_web_search(query, max_results=6, intent="web")
+                if _is_weather_request(user_content):
+                    location = _extract_weather_location(user_content)
+                    if not location:
+                        web_evidence.append(
+                            "\\nWeather lookup: no location was supplied. Ask the user which town or city they mean; do not guess."
+                        )
+                    else:
+                        try:
+                            weather = await asyncio.to_thread(lookup_weather, location)
+                            web_evidence.append(
+                                "\\n[1] LIVE LOCATION-SPECIFIC WEATHER — Open-Meteo"
+                                + "\\nLocation: " + str(weather["location"])
+                                + "\\nLocation timezone: " + str(weather["timezone"])
+                                + "\\nLocal time at location: " + str(weather["current_time"])
+                                + "\\nCurrent conditions: " + json.dumps(weather["current"], ensure_ascii=False)
+                                + "\\nThree-day forecast: " + json.dumps(weather["forecast"], ensure_ascii=False)
+                                + "\\nUse these returned values only. If the place match is not exact enough, say so rather than substituting another town."
+                            )
+                            search_sources.append({
+                                "title": "Open-Meteo weather for " + str(weather["location"]),
+                                "url": str(weather["source_url"]),
+                                "snippet": "Current conditions and three-day forecast; local timezone " + str(weather["timezone"]),
+                            })
+                        except WeatherLookupError as exc:
+                            web_evidence.append(
+                                "\\nWeather lookup unavailable for the requested place: " + str(exc)
+                                + " Do not invent temperatures or substitute unrelated search results; ask the user for a more precise location."
+                            )
+                else:
+                    query = action.get("query") or user_content
+                    search_response = await perform_web_search(query, max_results=6, intent="web")
+                    search_context = search_response.get("results", [])
+                    for item in search_context:
+                        url = str(item.get("url", ""))
+                        if not url.startswith(("https://", "http://")):
+                            continue
+                        search_sources.append({
+                            "title": str(item.get("title", "Untitled"))[:500],
+                            "url": url[:2048], "snippet": str(item.get("snippet", ""))[:1000],
+                        })
+                    search_sources = search_sources[:8]
+                    for index, item in enumerate(search_context, len(web_evidence) + 1):
+                        web_evidence.append(
+                            f"\\n[{index}] {item.get('title', 'Untitled')}\\nURL: {item.get('url', '')}\\n"
+                            f"Snippet: {item.get('snippet', '')}"
+                        )
                 search_context = search_response.get("results", [])
                 for item in search_context:
                     url = str(item.get("url", ""))
@@ -378,6 +454,13 @@ async def stream_chat(
                         f"\n[{index}] {item.get('title', 'Untitled')}\nURL: {item.get('url', '')}\n"
                         f"Snippet: {item.get('snippet', '')}"
                     )
+
+        if not web_evidence:
+            assistant_profile["system_prompt"] = str(assistant_profile.get("system_prompt", "")).strip() + (
+                "\\n\\nNo external web retrieval was performed for this turn. Do not claim to have searched, "
+                "do not cite or list sources, and do not treat old source lists in conversation history as evidence "
+                "for the current answer. Answer from stable knowledge or state uncertainty."
+            )
 
         # 5. Save the original user message unchanged.
         add_message(
