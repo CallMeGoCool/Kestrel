@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 import zipfile
+import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
@@ -77,6 +78,28 @@ class DocumentProcessingTests(unittest.TestCase):
         )
         selected = processing.select_relevant_text(text, "RTL synthesis gate-level netlist", limit=1200)
         self.assertIn("RTL synthesis", selected)
+
+    def test_context_manager_preserves_model_facing_images(self):
+        from app.chat.context_manager import build_context_messages
+
+        messages = build_context_messages(
+            history=[{"role": "user", "content": "Describe this image", "images": ["c2FtcGxl"]}],
+            context_length=4096,
+        )
+        self.assertEqual(messages[-1].get("images"), ["c2FtcGxl"])
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is installed through optional attachment dependencies")
+    def test_image_preprocessing_returns_downscaled_jpeg_payload(self):
+        from PIL import Image
+        import base64
+
+        path = self.upload_dir / "photo.png"
+        Image.new("RGBA", (2200, 1200), (20, 40, 60, 128)).save(path)
+        result = processing.preprocess_image(path)
+        self.assertEqual(result["mime_type"], "image/jpeg")
+        self.assertLessEqual(result["width"], processing.MAX_IMAGE_EDGE)
+        self.assertLessEqual(result["height"], processing.MAX_IMAGE_EDGE)
+        self.assertTrue(base64.b64decode(result["base64"]).startswith(b"\\xff\\xd8"))
 
     def test_rejects_paths_outside_upload_directory(self):
         outside = self.root / "private.txt"
