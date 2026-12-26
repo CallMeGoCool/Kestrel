@@ -59,7 +59,8 @@ async def gpu_status():
 
 @router.get("/jobs")
 async def comfyui_jobs():
-    return manager.list_jobs()
+    # One-time lazy backfill makes recent pre-library jobs manageable in AERIS.
+    return await manager.archive_recent_jobs(limit=12)
 
 
 async def _read_node_catalog() -> dict:
