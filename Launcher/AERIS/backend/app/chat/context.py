@@ -99,9 +99,15 @@ def build_chat_messages(
         if not content.strip():
             continue
 
-        messages.append({
+        model_message: dict[str, Any] = {
             "role": role,
             "content": content,
-        })
+        }
+        # Ollama accepts base64 image payloads on user messages. Keep them
+        # model-facing only; they are never written into conversation text.
+        images = message.get("images")
+        if role == "user" and isinstance(images, list) and images:
+            model_message["images"] = images
+        messages.append(model_message)
 
     return messages
