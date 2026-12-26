@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
-from app.chat.engine import stream_chat
+from app.chat.engine import stream_chat, _obvious_no_search_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web
 from app.chat.conversations import (
     add_message,
     create_conversation,
@@ -668,6 +668,27 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             sent_content,
         )
 
+
+
+class WebIntentRoutingTests(unittest.TestCase):
+    def test_stable_educational_question_does_not_require_search(self):
+        self.assertTrue(_obvious_no_search_request("What do you know about chip design?"))
+        self.assertTrue(_obvious_no_search_request("Explain CMOS inverter operation."))
+        self.assertFalse(_obvious_no_search_request("Explain the latest developments in chip design."))
+
+    def test_weather_location_keeps_district_context(self):
+        self.assertEqual(
+            _extract_weather_location("What is the weather in Kollenkode, in Kanyakumari district?"),
+            "Kollenkode, Kanyakumari district",
+        )
+
+    def test_explicit_no_web_instruction_is_respected(self):
+        self.assertTrue(_explicitly_disables_web("Don't use the web for this answer."))
+
+    def test_runtime_clock_uses_indian_display_formats(self):
+        value = _runtime_time_context()
+        self.assertIn("dd/mm/yyyy", value)
+        self.assertIn("hh:mm AM/PM", value)
 
 
 if __name__ == "__main__":
