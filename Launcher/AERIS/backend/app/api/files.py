@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import unquote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -25,7 +25,7 @@ async def upload_conversation_file(conversation_id: str, request: Request):
     """Upload one raw file body; the original filename is supplied in X-File-Name."""
     if get_conversation(conversation_id) is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
-    filename = request.headers.get("x-file-name", "")
+    filename = unquote(request.headers.get("x-file-name", ""))
     if not filename:
         raise HTTPException(status_code=422, detail="X-File-Name header is required.")
 
