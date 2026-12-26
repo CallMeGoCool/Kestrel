@@ -10,6 +10,7 @@ type Conversation = { id: string; title: string; assistant_profile_id: string | 
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
+type SearchProvider = { id: string; configured: boolean; requires_key: boolean }
 type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
 type WorkspacePreferences = { model: string | null; assistant_profile_id: string | null; thinking: boolean; context_by_model: Record<string, number> }
 type ChatImageJob = { id: string; status: string; phase?: string; progress?: number; error?: string | null; metadata?: Record<string, unknown>; outputs?: { filename: string; subfolder?: string; type?: string }[] }
@@ -51,6 +52,7 @@ function App() {
   const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
   const [imageMode, setImageMode] = useState(false)
   const [toolItems, setToolItems] = useState<ToolItem[]>([])
+  const [searchProviders, setSearchProviders] = useState<SearchProvider[]>([])
   const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
   const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
@@ -94,6 +96,14 @@ function App() {
       const allJobs = await api<ChatImageJob[]>('/tools/comfyui/jobs')
       setChatImageJobs(allJobs.filter((job) => job.metadata?.kind === 'chat_image').slice(0, 50))
     } catch { /* Image Studio may be offline; chat itself remains available. */ }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    api<{ providers: SearchProvider[] }>('/search/providers')
+      .then((result) => { if (alive) setSearchProviders(result.providers ?? []) })
+      .catch(() => { if (alive) setSearchProviders([]) })
+    return () => { alive = false }
   }, [])
 
   useEffect(() => {
@@ -399,7 +409,7 @@ function App() {
           <div className="config-spacer" /><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
         </section>
         {imageStudioOpen && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
-        {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
+        {toolsOpen && <div className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label">WEB SEARCH PROVIDERS</div>{searchProviders.map((provider) => <div className="tool-registry-row provider-status-row" key={provider.id}><div><strong>{provider.id === 'serpapi' ? 'SerpApi' : provider.id === 'arxiv' ? 'arXiv' : provider.id.charAt(0).toUpperCase() + provider.id.slice(1)}</strong><small>{provider.configured ? provider.requires_key ? 'API key detected in shared environment' : 'Public provider available' : 'Add its key to the shared ResearchAssistant environment'}</small><span>{provider.configured ? 'READY' : 'NOT CONFIGURED'}</span></div><span className={'provider-status-dot ' + (provider.configured ? 'ready' : '')} /></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
 
         <section className="message-scroll" ref={messageScrollRef} onScroll={handleMessageScroll}>
           {!messages.length && !busy ? <div className="welcome-panel"><div className="welcome-emblem"><span>✳</span></div><div className="welcome-kicker">YOUR LOCAL AI, ONE WORKSPACE</div><h2>What would you like<br />to work on?</h2><p>Choose a model, bring an assistant into the conversation,<br className="desktop-break" /> and pick up right where you left off.</p><div className="suggestion-grid">
