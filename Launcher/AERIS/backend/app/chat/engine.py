@@ -153,6 +153,10 @@ async def _choose_web_action(*, model: str, provider: ModelProvider, user_conten
         return {"action": "read_url", "query": "", "reason": "explicit_url"}
     if _obvious_search_request(user_content):
         return {"action": "search", "query": user_content.strip(), "reason": "explicit_or_time_sensitive"}
+    if re.match(r"^(hi|hello|hey|good morning|good afternoon|good evening|good night|how are you|how are u|how are you doing|how u doing)\b", (user_content or "").strip().lower()):
+        return {"action": "none", "query": "", "reason": "casual_conversation"}
+    if re.search(r"\b(personally|your personal preference|what would you pick|which would you choose|your opinion|do you like|do you prefer)\b", (user_content or "").lower()):
+        return {"action": "none", "query": "", "reason": "personal_opinion"}
     system = (
         "You are AERIS's private tool-intent router. Choose none for greetings, casual conversation, "
         "personal/opinion questions, stable general knowledge, basic explanations, and simple calculations. "
