@@ -144,7 +144,7 @@ def _is_weather_request(text: str) -> bool:
 
 def _extract_weather_location(text: str) -> str:
     match = re.search(
-        r"\b(?:weather|forecast|temperature|rainfall)\b.*?\b(?:in|at|for)\\s+(.+)$",
+        r"\b(?:weather|forecast|temperature|rainfall)\b.*?\b(?:in|at|for)\s+(.+)$",
         (text or "").strip(), re.IGNORECASE,
     )
     if not match:
