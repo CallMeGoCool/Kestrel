@@ -16,6 +16,7 @@ from app.api.skills import router as skills_router
 from app.api.tools import router as tools_router
 from app.api.preferences import router as preferences_router
 from app.api.comfyui import router as comfyui_router
+from app.api.files import router as files_router
 from app.services.comfyui_manager import manager as comfyui_manager
 from app.services.gpu_resource_manager import gpu_resources
 from app.chat.seed_assistants import seed_starter_assistants
@@ -83,6 +84,7 @@ for api_router in (
     tools_router,
     preferences_router,
     comfyui_router,
+    files_router,
 ):
     app.include_router(api_router, prefix="/api")
 
