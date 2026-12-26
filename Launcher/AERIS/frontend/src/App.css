@@ -15,9 +15,9 @@ button,select,textarea,input{font:inherit}button{cursor:pointer}button:disabled,
 .registry-section-label{margin:8px 0 2px;color:#8b82c5;font-size:8px;font-weight:700;letter-spacing:1px}.skills-label{margin-top:16px;padding-top:12px;border-top:1px solid #2c3240}
 
 
-.chat-image-button{padding:7px 10px;border:1px solid #514b80!important;border-radius:7px;background:#211e35;color:#c8c1ff;font-size:10px;font-weight:600;white-space:nowrap}
-.chat-image-button:hover:not(:disabled){border-color:#8d80e6!important;background:#2b2648}
-.chat-image-button.active{border-color:#9184ed!important;background:#37305c;color:#eeeaff;box-shadow:0 0 0 2px #7166bd33}
+.chat-image-button{padding:7px 10px;border:1px solid #343b49!important;border-radius:7px;background:#202532;color:#8791a2;font-size:10px;font-weight:600;white-space:nowrap;opacity:.72;transition:all .16s ease}
+.chat-image-button:hover:not(:disabled){border-color:#5a557e!important;background:#29283a;color:#c2bddf;opacity:1}
+.chat-image-button.active{border-color:#9184ed!important;background:#37305c;color:#eeeaff;opacity:1;box-shadow:0 0 0 2px #7166bd33}
 .chat-image-button.active::before{content:'●';display:inline-block;margin-right:6px;color:#a99cff;font-size:7px;vertical-align:2px}
 .chat-image-notice{width:min(790px,100%);margin:0 auto 12px;padding:9px 12px;border:1px solid #3e3a60;border-radius:7px;background:#19182a;color:#bcb5f2;font-size:10px;line-height:1.5}
 .chat-image-gallery{width:min(790px,100%);margin:0 auto 18px;padding:12px;border:1px solid #2c3241;border-radius:9px;background:#121720}
