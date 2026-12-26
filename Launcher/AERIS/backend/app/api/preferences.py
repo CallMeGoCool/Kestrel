@@ -6,7 +6,8 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.database import get_setting, set_setting\nfrom app.chat.profiles import get_default_profile, get_profile
+from app.database import get_setting, set_setting
+from app.chat.profiles import get_default_profile, get_profile
 
 router = APIRouter(prefix="/preferences", tags=["Workspace preferences"])
 
