@@ -98,6 +98,12 @@ def _extract_office(path: Path, suffix: str) -> str:
                                 continue
                             value_node = next((x for x in cell if x.tag.rsplit("}", 1)[-1] == "v"), None)
                             value = value_node.text if value_node is not None else ""
+                            if cell.attrib.get("t") == "inlineStr":
+                                value = "".join(
+                                    node.text or ""
+                                    for node in cell.iter()
+                                    if node.tag.rsplit("}", 1)[-1] == "t"
+                                )
                             if cell.attrib.get("t") == "s" and value:
                                 try:
                                     value = shared[int(value)]
@@ -209,10 +215,10 @@ def select_relevant_text(text: str, query: str, limit: int = MAX_CONTEXT_CHARS) 
     if len(text) <= limit:
         return text
     chunks = _chunks(text)
-    terms = {term for term in re.findall(r"[a-z0-9]{2,}", query.lower())}
+    terms = {term for term in re.findall(r"[\w]{2,}", query.lower())}
     ranked = []
     for index, chunk in enumerate(chunks):
-        words = set(re.findall(r"[a-z0-9]{2,}", chunk.lower()))
+        words = set(re.findall(r"[\w]{2,}", chunk.lower()))
         score = len(terms & words)
         ranked.append((score, index, chunk))
     ranked.sort(key=lambda item: (-item[0], item[1]))
@@ -236,15 +242,15 @@ def preprocess_image(path: str | Path) -> dict[str, Any]:
     source = _safe_upload_path(path)
     try:
         from PIL import Image, ImageOps
-        Image.MAX_IMAGE_PIXELS = 80_000_000
+        Image.MAX_IMAGE_PIXELS = 50_000_000
     except ImportError as exc:
         raise AttachmentProcessingError(
             "Image preprocessing needs Pillow. Install backend/requirements-attachments.txt."
         ) from exc
     try:
         with Image.open(source) as opened:
-            if opened.width * opened.height > 80_000_000:
-                raise AttachmentProcessingError("Images larger than 80 megapixels cannot be processed safely.")
+            if opened.width * opened.height > 50_000_000:
+                raise AttachmentProcessingError("Images larger than 50 megapixels cannot be processed safely.")
             image = ImageOps.exif_transpose(opened)
             image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
             if image.mode not in {"RGB", "L"}:
