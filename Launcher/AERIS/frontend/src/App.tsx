@@ -43,6 +43,8 @@ function App() {
   const [thinking, setThinking] = useState(false)
   const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
   const [draft, setDraft] = useState('')
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState('')
   const [search, setSearch] = useState('')
   const [connection, setConnection] = useState('checking')
   const [busy, setBusy] = useState(false)
@@ -297,16 +299,16 @@ function App() {
   }
 
 
-  async function send() {
-    const content = draft.trim()
+  async function send(contentOverride?: string, persistUserMessage = true) {
+    const content = (contentOverride ?? draft).trim()
     if (!content || busy || !model) return
-    const imageRefinementModel = imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
+    const imageRefinementModel = persistUserMessage && imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
     if (imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
     const localUserId = 'local-' + Date.now()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
     setDraft(''); setError(''); setBusy(true); setUsage(null)
-    setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
+    if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
     const controller = new AbortController()
     abortRef.current = controller
     let conversation: Conversation | null = active
@@ -343,7 +345,7 @@ function App() {
       }
       const response = await fetch(API + '/api/chat/' + conversation.id, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, think: thinking, web_search: webSearch, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
+        body: JSON.stringify({ content, think: thinking, web_search: webSearch, persist_user_message: persistUserMessage, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
         signal: controller.signal,
       })
       if (!response.ok || !response.body) {
@@ -394,6 +396,52 @@ function App() {
   }
   function stop() { abortRef.current?.abort(); setBusy(false) }
 
+  async function copyMessage(content: string) {
+    try {
+      await navigator.clipboard.writeText(content)
+      setError('')
+    } catch {
+      setError('Could not copy this message. Check clipboard permissions.')
+    }
+  }
+
+  async function saveEditedMessage(item: Message) {
+    if (!active || !editDraft.trim() || busy) return
+    try {
+      const updated = await api<Message>('/conversations/' + active.id + '/messages/' + item.id, {
+        method: 'PATCH', body: JSON.stringify({ content: editDraft.trim() }),
+      })
+      setEditingMessageId(null)
+      setEditDraft('')
+      await loadMessages(active.id)
+      await send(updated.content, false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not edit this message.')
+    }
+  }
+
+  async function deleteUserMessage(item: Message) {
+    if (!active || !window.confirm('Delete this user message and its assistant response? Later conversation turns will remain.')) return
+    try {
+      await api<void>('/conversations/' + active.id + '/messages/' + item.id, { method: 'DELETE' })
+      await loadMessages(active.id)
+      await refreshInspector(active.id)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not delete this message.')
+    }
+  }
+
+  async function retryAssistantMessage(item: Message) {
+    if (!active || busy) return
+    try {
+      const result = await api<{ user_message: Message }>('/conversations/' + active.id + '/messages/' + item.id + '/retry', { method: 'POST' })
+      await loadMessages(active.id)
+      await send(result.user_message.content, false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not retry this response.')
+    }
+  }
+
   return (
     <div className="aeris-shell">
       <aside className="sidebar">
@@ -438,9 +486,19 @@ function App() {
               return <article className={'message-row ' + item.role} key={item.id}>
                 <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
                 <div className="message-body">
-                  <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
-                  <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>
+                  <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
+                  {editingMessageId === item.id ? <div className="message-edit"><textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={Math.min(8, Math.max(3, editDraft.split('\\n').length))} autoFocus /><div><button onClick={() => void saveEditedMessage(item)} disabled={!editDraft.trim() || busy}>Save & regenerate</button><button onClick={() => { setEditingMessageId(null); setEditDraft('') }}>Cancel</button></div></div> : <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>}
                   {item.role === 'assistant' && sources.length > 0 && <details className="message-sources"><summary>Sources <span>{sources.length} {sources.length === 1 ? 'reference' : 'references'}</span></summary><ol>{sources.map((source, index) => <li key={source.url + index}><a href={source.url} target="_blank" rel="noreferrer noopener">[{index + 1}] {source.title}</a></li>)}</ol></details>}
+                  {!item.id.startsWith('local-') && !item.id.startsWith('assistant-') && <div className="message-actions">
+                    {item.role === 'user' ? <>
+                      <button onClick={() => { setEditingMessageId(item.id); setEditDraft(item.content) }} disabled={busy || editingMessageId === item.id}>Edit</button>
+                      <button onClick={() => void copyMessage(item.content)}>Copy</button>
+                      <button onClick={() => void deleteUserMessage(item)} disabled={busy}>Delete</button>
+                    </> : <>
+                      <button onClick={() => void copyMessage(item.content)}>Copy</button>
+                      {item.metadata?.kind !== 'generated_image' && <button onClick={() => void retryAssistantMessage(item)} disabled={busy}>Retry</button>}
+                    </>}
+                  </div>}
                   {imageJobId && <div className="message-generated-media">
                     {!imageJob && <span className="message-generated-status">Image job queued…</span>}
                     {imageJob && !['completed', 'failed', 'interrupted'].includes(imageJob.status) && <span className="message-generated-status">{imageJob.phase ?? imageJob.status} · {imageJob.progress ?? 0}%</span>}
