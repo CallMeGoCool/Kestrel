@@ -261,6 +261,7 @@ async def stream_chat(
     think: bool | str | None = None,
     keep_alive: str | int | None = None,
     web_search: bool = False,
+    persist_user_message: bool = True,
     path: str | Path | None = None,
 ) -> AsyncIterator[ChatChunk]:
     """
@@ -469,13 +470,19 @@ async def stream_chat(
                 "for the current answer. Answer from stable knowledge or state uncertainty."
             )
 
-        # 5. Save the original user message unchanged.
-        add_message(
-            conversation_id=conversation_id,
-            role="user",
-            content=user_content,
-            path=path,
-        )
+        # 5. Save a new user message, or reuse the existing prompt for edit/retry.
+        if persist_user_message:
+            add_message(
+                conversation_id=conversation_id,
+                role="user",
+                content=user_content,
+                path=path,
+            )
+        else:
+            existing_history = get_messages(conversation_id, path=path)
+            latest = existing_history[-1] if existing_history else None
+            if not latest or latest.get("role") != "user" or latest.get("content") != user_content:
+                raise ValueError("The existing user prompt is no longer the latest conversation message.")
 
         # 6. Retrieve conversation history.
         history = get_messages(
