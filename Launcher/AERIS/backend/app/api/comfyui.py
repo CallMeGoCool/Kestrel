@@ -853,6 +853,7 @@ async def delete_aeris_image(image_id: str):
     image_path = _find_aeris_image(image_id)
     safe_id = str(uuid.UUID(image_id))
     image_path.unlink()
+    manager.remove_archived_image_reference(safe_id)
     return {"deleted": safe_id}
 
 
