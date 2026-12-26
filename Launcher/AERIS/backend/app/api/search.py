@@ -6,8 +6,16 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.web_search import SearchServiceError, provider_status, search
+from app.services.web_reader import WebReaderError, read_webpage
 
 router = APIRouter(prefix="/search", tags=["Search"])
+
+
+class ReadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=8, max_length=2048)
+    char_limit: int = Field(default=12000, ge=500, le=30000)
 
 
 class SearchRequest(BaseModel):
@@ -31,6 +39,21 @@ async def _run_search(query: str, max_results: int, intent: str, provider: str |
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SearchServiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/read")
+async def read_page(payload: ReadRequest):
+    """Retrieve bounded readable text from a public webpage."""
+    try:
+        # The reader performs blocking network I/O off the event loop.
+        import asyncio
+        return await asyncio.to_thread(
+            read_webpage,
+            payload.url,
+            char_limit=payload.char_limit,
+        )
+    except WebReaderError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/providers")
