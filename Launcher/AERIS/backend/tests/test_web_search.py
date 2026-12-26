@@ -39,11 +39,7 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
         shared_path = web_search._environment_file_paths()[0]
         self.assertEqual(
             shared_path.parts[-3:],
-            ("ResearchAssistant", ".env")[-3:],
-        ) if False else self.assertTrue(
-            str(shared_path).endswith(
-                str(Path("Projects") / "ResearchAssistant" / ".env")
-            )
+            ("Projects", "ResearchAssistant", ".env"),
         )
 
     async def test_provider_status_never_exposes_credentials(self):
