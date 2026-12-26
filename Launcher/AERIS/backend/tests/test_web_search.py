@@ -149,7 +149,9 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
         paths = app.openapi()["paths"]
         self.assertIn("/api/search", paths)
         self.assertIn("get", paths["/api/search"])
-        self.assertIn("post", paths["/api/search"])\n        self.assertIn("/api/search/providers", paths)\n        self.assertIn("get", paths["/api/search/providers"])
+        self.assertIn("post", paths["/api/search"])
+        self.assertIn("/api/search/providers", paths)
+        self.assertIn("get", paths["/api/search/providers"])
 
     async def test_empty_query_is_rejected(self):
         with self.assertRaises(ValueError):
