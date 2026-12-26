@@ -355,6 +355,7 @@ function App() {
             fileId = saved.id
             setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file ? { ...entry, id: fileId } : entry))
           }
+          if (!fileId) throw new Error('The upload did not return a file ID.')
           uploadedAttachmentIds.push(fileId)
         }
       }
