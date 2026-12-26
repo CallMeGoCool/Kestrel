@@ -1,5 +1,5 @@
 """Idempotent starter assistant profiles for a fresh AERIS workspace."""
-from app.chat.profiles import create_profile, list_profiles
+from app.chat.profiles import (\n    create_profile, list_profiles, get_profile,\n    set_default_profile, update_profile,\n)
 from app.database import get_setting, set_setting
 STARTER_PROFILES = [
  {"name":"Code Master","description":"Software engineering, debugging, architecture and code review.","system_prompt":"You are Code Master, a careful software engineering assistant. Explain trade-offs, prefer maintainable solutions, inspect existing architecture before proposing changes, and never claim code was tested unless it was actually run.","settings":{"suggested_skills":[],"suggested_tools":[]}},
@@ -7,10 +7,40 @@ STARTER_PROFILES = [
  {"name":"Writer","description":"Clear writing, editing, documentation and communication.","system_prompt":"You are a thoughtful writing assistant. Match the requested audience and tone, preserve the author's intent, improve clarity and structure, and avoid adding unsupported facts.","settings":{"suggested_skills":[],"suggested_tools":[]}},
  {"name":"System Assistant","description":"Help understand, configure and troubleshoot the local AERIS workspace.","system_prompt":"You are the AERIS system assistant. Explain workspace components accurately, prefer safe reversible configuration changes, distinguish connected capabilities from planned ones, and request confirmation before consequential actions.","settings":{"suggested_skills":[],"suggested_tools":[]}},
 ]
+DEFAULT_ASSISTANT = {
+    "name": "Default",
+    "description": "Uses the selected Ollama model's native Modelfile personality and system instructions.",
+    "system_prompt": "",
+    "settings": {"preserve_model_system_prompt": True},
+}
+
+
 def seed_starter_assistants() -> None:
+    # Ensure Default exists even in workspaces that were seeded by an older
+    # AERIS version. It is a reserved profile whose job is to preserve the
+    # selected model's native Modelfile system prompt.
+    existing_profiles = list_profiles()
+    default_profile = next(
+        (item for item in existing_profiles if item["name"].casefold() == "default"),
+        None,
+    )
+    if default_profile is None:
+        default_profile = create_profile(**DEFAULT_ASSISTANT, is_default=True)
+    else:
+        settings = dict(default_profile.get("settings") or {})
+        settings["preserve_model_system_prompt"] = True
+        if default_profile.get("system_prompt") or settings != default_profile.get("settings"):
+            update_profile(
+                default_profile["id"],
+                {"system_prompt": "", "settings": settings},
+            )
+        default_profile = set_default_profile(default_profile["id"])
+
     if get_setting("aeris.starter_assistants_seeded", False):
         return
+
     existing = {item["name"].casefold() for item in list_profiles()}
     for item in STARTER_PROFILES:
-        if item["name"].casefold() not in existing: create_profile(**item)
+        if item["name"].casefold() not in existing:
+            create_profile(**item)
     set_setting("aeris.starter_assistants_seeded", True)
