@@ -253,9 +253,12 @@ def preprocess_image(path: str | Path) -> dict[str, Any]:
                 raise AttachmentProcessingError("Images larger than 50 megapixels cannot be processed safely.")
             image = ImageOps.exif_transpose(opened)
             image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
-            if image.mode not in {"RGB", "L"}:
-                image = image.convert("RGB")
-            elif image.mode == "L":
+            if image.mode in {"RGBA", "LA"} or "transparency" in image.info:
+                rgba = image.convert("RGBA")
+                background = Image.new("RGB", rgba.size, (255, 255, 255))
+                background.paste(rgba, mask=rgba.getchannel("A"))
+                image = background
+            elif image.mode != "RGB":
                 image = image.convert("RGB")
             quality = 88
             buffer = io.BytesIO()
