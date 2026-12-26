@@ -62,12 +62,12 @@ def _extract_office(path: Path, suffix: str) -> str:
                 raise AttachmentProcessingError("The Office document has an unsafe compression ratio.")
             names = archive.namelist()
             if suffix == ".docx":
-                parts = sorted(n for n in names if re.fullmatch(r"word/document.xml|word/header\\d+\\.xml|word/footer\\d+\\.xml", n))
+                parts = sorted(n for n in names if re.fullmatch(r"word/document.xml|word/header\d+\.xml|word/footer\d+\.xml", n))
                 return "\n".join(_xml_text(archive.read(n), {"t"}) for n in parts)
             if suffix == ".pptx":
                 slides = sorted(
-                    (n for n in names if re.fullmatch(r"ppt/slides/slide\\d+\\.xml", n)),
-                    key=lambda n: int(re.search(r"slide(\\d+)", n).group(1)),
+                    (n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                    key=lambda n: int(re.search(r"slide(\d+)", n).group(1)),
                 )
                 return "\n\n".join(
                     f"Slide {i + 1}\n" + _xml_text(archive.read(name), {"t"})
@@ -82,8 +82,8 @@ def _extract_office(path: Path, suffix: str) -> str:
                         for item in root
                     ]
                 sheets = sorted(
-                    (n for n in names if re.fullmatch(r"xl/worksheets/sheet\\d+\\.xml", n)),
-                    key=lambda n: int(re.search(r"sheet(\\d+)", n).group(1)),
+                    (n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
+                    key=lambda n: int(re.search(r"sheet(\d+)", n).group(1)),
                 )
                 output = []
                 for index, name in enumerate(sheets):
