@@ -24,6 +24,7 @@ type Architecture = {
 type ModelCatalog = { checkpoints: string[]; architectures: Record<string, Architecture>; nodes: Record<string, boolean> }
 type OllamaModel = { name: string; metadata?: { capabilities?: string[] } | null }
 type ManualEdit = { id: string; filename: string; url: string; created_at: number }
+type AerisImage = { aeris_image_id: string; filename: string; category: "generated" | "ai-edits"; aeris_url: string; created_at: number; job_id?: string; prompt?: string; original_prompt?: string }
 type Props = { ollamaModel: string; ollamaModels: OllamaModel[]; chatContext?: string; onClose: () => void }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + '/api/tools/comfyui' + path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
@@ -65,6 +66,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
   const [checkpointSteps, setCheckpointSteps] = useState(20)
   const [seed, setSeed] = useState(-1)
   const [jobs, setJobs] = useState<Job[]>([])
+  const [aerisImages, setAerisImages] = useState<AerisImage[]>([])
   const [manualEdits, setManualEdits] = useState<ManualEdit[]>([])
   const [editorTarget, setEditorTarget] = useState<{ src: string; title: string } | null>(null)
   const [aiEditTarget, setAiEditTarget] = useState<{ src: string; title: string; originalPrompt: string } | null>(null)
@@ -87,10 +89,11 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
 
   const refresh = useCallback(async () => {
     try {
-      const [nextStatus, nextJobs, nextManualEdits, nextGpuStatus] = await Promise.all([request<Status>('/status'), request<Job[]>('/jobs'), request<ManualEdit[]>('/manual-edits'), request<GPUStatus>('/gpu-status')])
+      const [nextStatus, nextJobs, nextAerisImages, nextManualEdits, nextGpuStatus] = await Promise.all([request<Status>('/status'), request<Job[]>('/jobs'), request<AerisImage[]>('/images'), request<ManualEdit[]>('/manual-edits'), request<GPUStatus>('/gpu-status')])
       setStatus(nextStatus)
       setGpuStatus(nextGpuStatus)
       setJobs(nextJobs)
+      setAerisImages(nextAerisImages)
       setManualEdits(nextManualEdits.map(item => ({ ...item, url: item.url.startsWith('http') ? item.url : API + item.url })))
       if (nextStatus.status === 'ready' || nextStatus.status === 'busy') {
         const data = await request<ModelCatalog>('/models')
@@ -146,14 +149,15 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
     return () => window.clearTimeout(timer)
   }, [sessionLoaded, architecture, checkpoint, unetName, clipName, vaeName, loraName, loraStrength, prompt, negative, width, height, fluxSteps, checkpointSteps, seed, refinementModel, refinementThinking])
   const activeJob = jobs.find((job) => ['queued', 'running', 'submitting'].includes(job.status))
-  const latestImages = useMemo(() => jobs.flatMap((job) => (job.outputs ?? []).map((output) => ({ ...output, jobId: job.id }))), [jobs])
+  const latestImages = aerisImages
 
   async function deleteAerisImage(imageId: string) {
-    if (!window.confirm('Permanently delete this AERIS image copy? The original ComfyUI output is not modified.')) return
+    if (!window.confirm('Delete this AERIS-managed copy from Launcher\\AERIS\\data\\images? Yes — the local copy will be permanently deleted. The original ComfyUI file is left untouched.')) return
     setDeletingAerisImageId(imageId)
     setError('')
     try {
       await request<{ deleted: string }>('/images/' + encodeURIComponent(imageId), { method: 'DELETE' })
+      setAerisImages(current => current.filter(image => image.aeris_image_id !== imageId))
       setJobs(current => current.map(job => ({ ...job, outputs: (job.outputs ?? []).filter(output => output.aeris_image_id !== imageId) })))
       setNotice('Image deleted from the local AERIS library.')
     } catch (reason) {
@@ -292,9 +296,9 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
       {notice && <p className="studio-notice">{notice}</p>}{error && <p className="studio-error">{error}</p>}
       <div className="studio-history"><h3>JOB HISTORY {activeJob ? '· GENERATING' : ''}</h3>{jobs.length === 0 ? <p>No image jobs yet.</p> : jobs.slice(0, 8).map(job => <div className="studio-job" key={job.id}><div><strong>{job.status}</strong><small>{job.phase ?? 'Image operation'} · {job.progress ?? 0}%</small><small>{new Date(job.created_at * 1000).toLocaleString()}</small>{job.error && <small className="studio-error">{job.error}</small>}{job.metadata?.kind === 'ai_edit' && <small>AI edit · {String(job.metadata.vision_model ?? 'Vision model')}</small>}</div><span>{job.outputs?.length ?? 0} image(s)</span></div>)}</div>
       {(latestImages.length > 0 || manualEdits.length > 0) && <div className="studio-gallery"><h3>IMAGE GALLERY · {latestImages.length + manualEdits.length}</h3>
-        {latestImages.slice(0, 8).map(item => <div className="studio-image-card" key={item.jobId + item.filename}>
-          <a href={imageUrl(item)} target="_blank" rel="noreferrer"><img src={imageUrl(item)} alt="Generated by AERIS" loading="lazy"/></a>
-          <div className="studio-image-actions"><button onClick={() => setEditorTarget({ src: imageUrl(item), title: item.filename })}>✎ Manual edit</button><button onClick={() => { const sourceJob = jobs.find(job => job.id === item.jobId); setAiEditTarget({ src: imageUrl(item), title: item.filename, originalPrompt: String(sourceJob?.metadata?.prompt ?? sourceJob?.metadata?.original_prompt ?? '') }) }}>✧ AI edit</button><a href={imageUrl(item, true)} title="Save image">↓ Save</a>{item.aeris_image_id && <button className="studio-image-delete" onClick={() => void deleteAerisImage(item.aeris_image_id!)} disabled={deletingAerisImageId === item.aeris_image_id}>{deletingAerisImageId === item.aeris_image_id ? 'Deleting…' : 'Delete'}</button>}</div>
+        {latestImages.slice(0, 8).map(item => <div className="studio-image-card" key={item.aeris_image_id}>
+          <a href={imageUrl(item)} target="_blank" rel="noreferrer"><img src={imageUrl(item)} alt={item.category === "ai-edits" ? "AI-edited by AERIS" : "Generated by AERIS"} loading="lazy"/></a>
+          <div className="studio-image-actions"><button onClick={() => setEditorTarget({ src: imageUrl(item), title: item.filename })}>✎ Manual edit</button><button onClick={() => { const sourceJob = jobs.find(job => job.id === item.job_id); setAiEditTarget({ src: imageUrl(item), title: item.filename, originalPrompt: String(item.original_prompt || item.prompt || sourceJob?.metadata?.prompt || sourceJob?.metadata?.original_prompt || '') }) }}>✧ AI edit</button><a href={imageUrl(item, true)} title="Save image">↓ Save</a><button className="studio-image-delete" onClick={() => void deleteAerisImage(item.aeris_image_id)} disabled={deletingAerisImageId === item.aeris_image_id}>{deletingAerisImageId === item.aeris_image_id ? 'Deleting…' : 'Delete'}</button></div>
         </div>)}
         {manualEdits.slice(0, 12).map(item => <div className="studio-image-card" key={item.id}>
           <a href={item.url} target="_blank" rel="noreferrer"><img src={item.url} alt="Manually edited copy" loading="lazy"/></a>
