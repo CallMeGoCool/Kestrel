@@ -33,6 +33,27 @@ with connect() as db:
 
 Store JSON-compatible settings with `set_setting` / `get_setting`; JSON columns are validated by SQLite. Keep original messages as the archive when creating summaries. Conversation deletion should be presented as a confirmed, permanent user action in the application layer.
 
+## Shared web-provider credentials
+
+AERIS reads web-search provider credentials from the shared ResearchAssistant
+environment file:
+
+`C:\\AI_Studio\\Projects\\ResearchAssistant\\.env`
+
+Supported variables include `TAVILY_API_KEY`, `EXA_API_KEY`,
+`LANGSEARCH_API_KEY`, `FIRECRAWL_API_KEY`, `SERPAPI_KEY`, and
+`GITHUB_PAT`. ArXiv search is public and does not require a key.
+
+Environment precedence is:
+1. Variables already present in the backend process environment.
+2. The shared ResearchAssistant `.env` file.
+3. Legacy AERIS-root `.env` and backend `.env` files as fallbacks.
+
+The shared file is read-only from AERIS: do not copy credentials into the
+repository, commit any `.env` file, or print secret values in logs. The
+`GET /api/search/providers` endpoint reports provider readiness without
+returning credentials.
+
 ## Existing services
 
 Frontend and backend scaffolds remain independently runnable. Backend command:
