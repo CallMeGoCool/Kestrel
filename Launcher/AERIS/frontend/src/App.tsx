@@ -11,6 +11,7 @@ type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; con
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type SearchProvider = { id: string; configured: boolean; requires_key: boolean }
+type WebSource = { title: string; url: string; snippet?: string }
 type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
 type WorkspacePreferences = { model: string | null; assistant_profile_id: string | null; thinking: boolean; context_by_model: Record<string, number> }
 type ChatImageJob = { id: string; status: string; phase?: string; progress?: number; error?: string | null; metadata?: Record<string, unknown>; outputs?: { filename: string; subfolder?: string; type?: string }[] }
@@ -421,11 +422,13 @@ function App() {
             {messages.map((item) => {
               const imageJobId = typeof item.metadata?.image_job_id === 'string' ? item.metadata.image_job_id : ''
               const imageJob = imageJobId ? chatImageJobs.find((job) => job.id === imageJobId) : undefined
+              const sources = Array.isArray(item.metadata?.sources) ? item.metadata.sources as WebSource[] : []
               return <article className={'message-row ' + item.role} key={item.id}>
                 <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
                 <div className="message-body">
                   <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
                   <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>
+                  {item.role === 'assistant' && sources.length > 0 && <div className="message-sources"><div className="message-sources-heading">SOURCES</div><ol>{sources.map((source, index) => <li key={source.url + index}><a href={source.url} target="_blank" rel="noreferrer noopener">[{index + 1}] {source.title}</a></li>)}</ol></div>}
                   {imageJobId && <div className="message-generated-media">
                     {!imageJob && <span className="message-generated-status">Image job queued…</span>}
                     {imageJob && !['completed', 'failed', 'interrupted'].includes(imageJob.status) && <span className="message-generated-status">{imageJob.phase ?? imageJob.status} · {imageJob.progress ?? 0}%</span>}
