@@ -87,6 +87,33 @@ class MessageActionTests(unittest.TestCase):
         self.assertEqual(messages[0]["content"], "Try again")
         self.assertEqual(messages[0]["role"], "user")
 
+    def test_delete_user_turn_cleans_memory_provenance_before_fk_nulling(self):
+        user, _ = self.add_turn("Remove this sourced fact", "Acknowledged")
+        memory_id = str(uuid4())
+        source_id = str(uuid4())
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO memories (id, content, scope) VALUES (?, ?, 'universal')",
+                (memory_id, "A fact that should become outdated"),
+            )
+            conn.execute(
+                "INSERT INTO memory_sources (id, memory_id, conversation_id, message_id, note) VALUES (?, ?, ?, ?, ?)",
+                (source_id, memory_id, self.conversation_id, user["id"], "user_statement"),
+            )
+
+        self.assertTrue(delete_user_turn(
+            self.conversation_id, user["id"], path=self.db_path
+        ))
+        with connect(self.db_path) as conn:
+            status = conn.execute(
+                "SELECT status FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()["status"]
+            source_count = conn.execute(
+                "SELECT COUNT(*) FROM memory_sources WHERE memory_id = ?", (memory_id,)
+            ).fetchone()[0]
+        self.assertEqual(status, "outdated")
+        self.assertEqual(source_count, 0)
+
     def test_removed_source_message_marks_orphaned_memory_outdated(self):
         user, _ = self.add_turn("Remember this obsolete fact", "Acknowledged")
         memory_id = str(uuid4())
