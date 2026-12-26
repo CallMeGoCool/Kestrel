@@ -31,6 +31,7 @@ from app.services.file_storage import get_upload
 from app.services.document_processing import prepare_chat_attachments
 from app.skills.manager import load_enabled_instructions
 from app.models.base import ChatChunk, ChatRequest, ModelProvider
+from app.models.ollama import show_model, OllamaError
 
 class _GenerationCoordinator:
     """Single model slot with active chat prioritized over background work."""
@@ -558,6 +559,19 @@ async def stream_chat(
             document_context, image_payloads = await asyncio.to_thread(
                 prepare_chat_attachments, attachment_items, user_content
             )
+            if image_payloads:
+                try:
+                    model_details = await asyncio.to_thread(show_model, selected_model)
+                except (OllamaError, ValueError) as exc:
+                    raise ValueError(
+                        "Could not verify image support for the selected model. "
+                        "Choose an Ollama vision model and try again."
+                    ) from exc
+                if "vision" not in (model_details.get("capabilities") or []):
+                    raise ValueError(
+                        f"The selected model ({selected_model}) does not advertise vision support. "
+                        "Choose a vision-capable Ollama model to attach images."
+                    )
 
         # 6. Save a new user message, or reuse the existing prompt for edit/retry.
         if persist_user_message:
