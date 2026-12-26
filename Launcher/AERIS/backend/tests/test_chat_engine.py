@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
-from app.chat.engine import stream_chat, _obvious_no_search_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web
+from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web
 from app.chat.conversations import (
     add_message,
     create_conversation,
@@ -111,6 +111,50 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
 
         return messages
 
+
+    async def test_current_time_is_answered_from_runtime_clock_without_model_generation(self):
+        provider = FakeProvider(context_length=2048)
+        chunks = []
+        async for chunk in stream_chat(
+            conversation_id=self.conversation_id,
+            user_content="Can u tell me the time currently?",
+            provider=provider,
+            path=self.db_path,
+        ):
+            chunks.append(chunk)
+        self.assertEqual(len(chunks), 1)
+        self.assertTrue(chunks[0].done)
+        self.assertRegex(chunks[0].content, r"\*\*\d{2}:\d{2} [AP]M\*\*")
+        self.assertIsNone(provider.request)
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        self.assertEqual(saved[-1]["content"], chunks[0].content)
+
+    async def test_weather_lookup_does_not_fall_through_to_uninitialised_search_response(self):
+        provider = FakeProvider(context_length=2048)
+        weather = {
+            "location": "Kirathoor, Tamil Nadu, India",
+            "timezone": "Asia/Kolkata",
+            "current_time": "27/12/2026, 12:20 AM",
+            "current": {"temperature_c": 25, "conditions": "Clear sky"},
+            "forecast": [],
+            "source_url": "https://api.open-meteo.com/v1/forecast?test=1",
+        }
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch("app.chat.engine.lookup_weather", return_value=weather):
+                with patch("app.chat.engine.perform_web_search", new=AsyncMock()) as search_mock:
+                    async for _ in stream_chat(
+                        conversation_id=self.conversation_id,
+                        user_content="What's the weather currently in Kirathoor, Kanyakumari district, Tamil Nadu?",
+                        provider=provider,
+                        web_search=True,
+                        path=self.db_path,
+                    ):
+                        pass
+        search_mock.assert_not_awaited()
+        self.assertIn("LIVE LOCATION-SPECIFIC WEATHER", provider.request.messages[-1]["content"])
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        assistant = next(item for item in reversed(saved) if item["role"] == "assistant")
+        self.assertEqual(assistant["metadata"]["sources"][0]["title"], "Open-Meteo weather for Kirathoor, Tamil Nadu, India")
 
     async def test_web_search_sources_are_added_to_model_context_and_message_metadata(self):
         provider = FakeProvider(context_length=2048)
@@ -683,6 +727,14 @@ class WebIntentRoutingTests(unittest.TestCase):
 
     def test_explicit_no_web_instruction_is_respected(self):
         self.assertTrue(_explicitly_disables_web("Don't use the web for this answer."))
+
+    def test_explicit_permission_to_look_online_triggers_search(self):
+        self.assertTrue(_obvious_search_request("You may look into the net: what are the current reviews and box office earnings for this movie?"))
+        self.assertTrue(_obvious_search_request("How much has the film earned so far?"))
+
+    def test_current_time_question_is_not_a_web_search(self):
+        self.assertTrue(_is_current_time_request("Can u tell me the time currently?"))
+        self.assertFalse(_obvious_search_request("Can u tell me the time currently?"))
 
     def test_runtime_clock_uses_indian_display_formats(self):
         value = _runtime_time_context()
