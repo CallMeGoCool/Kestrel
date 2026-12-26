@@ -6,7 +6,8 @@ from app.api import preferences
 
 class WorkspacePreferencesTests(unittest.TestCase):
     def test_defaults_are_returned_when_unconfigured(self):
-        with patch.object(preferences, "get_setting", return_value={}):
+        with patch.object(preferences, "get_setting", return_value={}), \
+             patch.object(preferences, "get_default_profile", return_value=None):
             result = preferences.read_preferences()
         self.assertIsNone(result["model"])
         self.assertFalse(result["thinking"])
@@ -20,6 +21,7 @@ class WorkspacePreferencesTests(unittest.TestCase):
             "context_by_model": {"qwen": 16384},
         }
         with patch.object(preferences, "get_setting", return_value=stored), \
+             patch.object(preferences, "get_default_profile", return_value=None), \
              patch.object(preferences, "set_setting") as save:
             result = preferences.update_preferences(
                 preferences.PreferencesUpdate(
@@ -39,7 +41,8 @@ class WorkspacePreferencesTests(unittest.TestCase):
         self.assertEqual(result["assistant_profile_id"], "default-profile")
 
     def test_invalid_context_window_is_rejected(self):
-        with patch.object(preferences, "get_setting", return_value={}):
+        with patch.object(preferences, "get_setting", return_value={}), \
+             patch.object(preferences, "get_default_profile", return_value=None):
             with self.assertRaises(Exception):
                 preferences.update_preferences(
                     preferences.PreferencesUpdate(context_by_model={"qwen": 1})
