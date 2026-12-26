@@ -94,6 +94,33 @@ _GENERATION_SLOT = _GenerationCoordinator()
 _URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
+def _latest_attachment_ids(conversation_id: str, path: str | Path | None = None) -> list[str]:
+    """Return the latest uploaded attachment batch in this conversation."""
+    with connect(path) as conn:
+        latest = conn.execute(
+            """
+            SELECT media.message_id
+            FROM media
+            JOIN messages ON messages.id = media.message_id
+            WHERE media.conversation_id = ? AND media.kind = 'upload'
+            ORDER BY messages.sequence_number DESC, media.created_at DESC
+            LIMIT 1
+            """,
+            (conversation_id,),
+        ).fetchone()
+        if latest is None or not latest["message_id"]:
+            return []
+        rows = conn.execute(
+            """
+            SELECT id FROM media
+            WHERE conversation_id = ? AND message_id = ? AND kind = 'upload'
+            ORDER BY created_at ASC
+            """,
+            (conversation_id, latest["message_id"]),
+        ).fetchall()
+    return [row["id"] for row in rows]
+
+
 def _runtime_time_context() -> str:
     now = datetime.now().astimezone()
     zone = getattr(now.tzinfo, "key", None) or now.tzname() or "local timezone"
@@ -497,7 +524,9 @@ async def stream_chat(
         attachment_items: list[dict[str, Any]] = []
         document_context = ""
         image_payloads: list[str] = []
-        requested_attachment_ids = attachment_ids or []
+        provided_attachment_ids = attachment_ids or []
+        if not persist_user_message and provided_attachment_ids:
+            raise ValueError("Attachments can only be added to a new user message.")
         if not persist_user_message:
             # Retry/edit reuses the uploads linked to the existing user turn.
             existing_history = get_messages(conversation_id, path=path)
@@ -509,6 +538,15 @@ async def stream_chat(
                         (conversation_id, latest_existing["id"]),
                     ).fetchall()
                 requested_attachment_ids = [row["id"] for row in linked]
+            else:
+                requested_attachment_ids = []
+        elif provided_attachment_ids:
+            requested_attachment_ids = provided_attachment_ids
+        else:
+            # Keep the most recently attached file batch available for natural
+            # follow-up questions in the same conversation.
+            requested_attachment_ids = _latest_attachment_ids(conversation_id, path)
+        reuse_existing_batch = bool(requested_attachment_ids) and not provided_attachment_ids
         if requested_attachment_ids:
             if len(requested_attachment_ids) > 8 or len(set(requested_attachment_ids)) != len(requested_attachment_ids):
                 raise ValueError("Attach up to 8 distinct files per message.")
@@ -531,7 +569,7 @@ async def stream_chat(
                     "size_bytes": item.get("size_bytes"),
                 }
                 for item in attachment_items
-            ]
+            ] if not reuse_existing_batch else []
             user_message = add_message(
                 conversation_id=conversation_id,
                 role="user",
@@ -539,7 +577,7 @@ async def stream_chat(
                 metadata={"attachments": attachment_metadata} if attachment_metadata else {},
                 path=path,
             )
-            if attachment_items:
+            if attachment_items and not reuse_existing_batch:
                 with connect(path) as conn:
                     conn.executemany(
                         "UPDATE media SET message_id = ? WHERE id = ? AND conversation_id = ?",
