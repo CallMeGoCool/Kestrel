@@ -130,21 +130,21 @@ def _obvious_search_request(text: str) -> bool:
 def _obvious_no_search_request(text: str) -> bool:
     """Keep stable educational questions in the model's own knowledge path."""
     value = (text or "").strip().lower()
-    if re.search(r"\\b(latest|recent|current|today|tonight|this week|this month|live|forecast|weather)\\b", value):
+    if re.search(r"\b(latest|recent|current|today|tonight|this week|this month|live|forecast|weather)\b", value):
         return False
     return bool(re.match(
-        r"^(?:what do you know about|tell me about|explain|what is|what are|describe|how does|how do)\\b",
+        r"^(?:what do you know about|tell me about|explain|what is|what are|describe|how does|how do)\b",
         value,
     ))
 
 
 def _is_weather_request(text: str) -> bool:
-    return bool(re.search(r"\\b(weather|forecast|temperature|rainfall)\\b", (text or "").lower()))
+    return bool(re.search(r"\b(weather|forecast|temperature|rainfall)\b", (text or "").lower()))
 
 
 def _extract_weather_location(text: str) -> str:
     match = re.search(
-        r"\\b(?:weather|forecast|temperature|rainfall)\\b.*?\\b(?:in|at|for)\\s+(.+)$",
+        r"\b(?:weather|forecast|temperature|rainfall)\b.*?\b(?:in|at|for)\\s+(.+)$",
         (text or "").strip(), re.IGNORECASE,
     )
     if not match:
@@ -397,19 +397,19 @@ async def stream_chat(
                     location = _extract_weather_location(user_content)
                     if not location:
                         web_evidence.append(
-                            "\\nWeather lookup: no location was supplied. Ask the user which town or city they mean; do not guess."
+                            "\nWeather lookup: no location was supplied. Ask the user which town or city they mean; do not guess."
                         )
                     else:
                         try:
                             weather = await asyncio.to_thread(lookup_weather, location)
                             web_evidence.append(
-                                "\\n[1] LIVE LOCATION-SPECIFIC WEATHER — Open-Meteo"
-                                + "\\nLocation: " + str(weather["location"])
-                                + "\\nLocation timezone: " + str(weather["timezone"])
-                                + "\\nLocal time at location: " + str(weather["current_time"])
-                                + "\\nCurrent conditions: " + json.dumps(weather["current"], ensure_ascii=False)
-                                + "\\nThree-day forecast: " + json.dumps(weather["forecast"], ensure_ascii=False)
-                                + "\\nUse these returned values only. If the place match is not exact enough, say so rather than substituting another town."
+                                "\n[1] LIVE LOCATION-SPECIFIC WEATHER — Open-Meteo"
+                                + "\nLocation: " + str(weather["location"])
+                                + "\nLocation timezone: " + str(weather["timezone"])
+                                + "\nLocal time at location: " + str(weather["current_time"])
+                                + "\nCurrent conditions: " + json.dumps(weather["current"], ensure_ascii=False)
+                                + "\nThree-day forecast: " + json.dumps(weather["forecast"], ensure_ascii=False)
+                                + "\nUse these returned values only. If the place match is not exact enough, say so rather than substituting another town."
                             )
                             search_sources.append({
                                 "title": "Open-Meteo weather for " + str(weather["location"]),
@@ -418,7 +418,7 @@ async def stream_chat(
                             })
                         except WeatherLookupError as exc:
                             web_evidence.append(
-                                "\\nWeather lookup unavailable for the requested place: " + str(exc)
+                                "\nWeather lookup unavailable for the requested place: " + str(exc)
                                 + " Do not invent temperatures or substitute unrelated search results; ask the user for a more precise location."
                             )
                 else:
@@ -436,7 +436,7 @@ async def stream_chat(
                     search_sources = search_sources[:8]
                     for index, item in enumerate(search_context, len(web_evidence) + 1):
                         web_evidence.append(
-                            f"\\n[{index}] {item.get('title', 'Untitled')}\\nURL: {item.get('url', '')}\\n"
+                            f"\n[{index}] {item.get('title', 'Untitled')}\nURL: {item.get('url', '')}\n"
                             f"Snippet: {item.get('snippet', '')}"
                         )
                 search_context = search_response.get("results", [])
@@ -457,7 +457,7 @@ async def stream_chat(
 
         if not web_evidence:
             assistant_profile["system_prompt"] = str(assistant_profile.get("system_prompt", "")).strip() + (
-                "\\n\\nNo external web retrieval was performed for this turn. Do not claim to have searched, "
+                "\n\nNo external web retrieval was performed for this turn. Do not claim to have searched, "
                 "do not cite or list sources, and do not treat old source lists in conversation history as evidence "
                 "for the current answer. Answer from stable knowledge or state uncertainty."
             )
