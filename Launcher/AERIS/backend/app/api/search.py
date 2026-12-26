@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.web_search import SearchServiceError, search
+from app.services.web_search import SearchServiceError, provider_status, search
 
 router = APIRouter(prefix="/search", tags=["Search"])
 
@@ -31,6 +31,12 @@ async def _run_search(query: str, max_results: int, intent: str, provider: str |
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SearchServiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/providers")
+async def search_provider_status():
+    """Return configured provider names and readiness, never credential values."""
+    return provider_status()
 
 
 @router.get("")
