@@ -1,0 +1,84 @@
+"""Chat attachment upload and retrieval endpoints."""
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+
+from app.chat.conversations import get_conversation
+from app.services.file_storage import (
+    FileUploadError,
+    MAX_UPLOAD_BYTES,
+    delete_upload,
+    get_upload,
+    list_uploads,
+    save_upload,
+)
+
+router = APIRouter(prefix="/files", tags=["Files"])
+
+
+@router.post("/{conversation_id}", status_code=201)
+async def upload_conversation_file(conversation_id: str, request: Request):
+    """Upload one raw file body; the original filename is supplied in X-File-Name."""
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    filename = request.headers.get("x-file-name", "")
+    if not filename:
+        raise HTTPException(status_code=422, detail="X-File-Name header is required.")
+
+    chunks = bytearray()
+    async for chunk in request.stream():
+        chunks.extend(chunk)
+        if len(chunks) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Files must be 25 MB or smaller.")
+
+    try:
+        return save_upload(
+            conversation_id,
+            filename,
+            bytes(chunks),
+            request.headers.get("content-type"),
+        )
+    except FileUploadError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{conversation_id}")
+def get_conversation_files(conversation_id: str):
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return list_uploads(conversation_id)
+
+
+@router.get("/{conversation_id}/{file_id}/download")
+def download_conversation_file(conversation_id: str, file_id: str):
+    item = get_upload(file_id)
+    if item is None or item["conversation_id"] != conversation_id:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    path = Path(item["storage_path"]).resolve()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Attachment file is missing from AERIS storage.")
+    return FileResponse(
+        path,
+        media_type=item.get("mime_type") or "application/octet-stream",
+        filename=item.get("original_name") or path.name,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.delete("/{conversation_id}/{file_id}", status_code=204)
+def remove_conversation_file(conversation_id: str, file_id: str):
+    item = get_upload(file_id)
+    if item is None or item["conversation_id"] != conversation_id:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    try:
+        if not delete_upload(file_id):
+            raise HTTPException(status_code=404, detail="Attachment not found.")
+    except FileUploadError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return None
