@@ -691,5 +691,37 @@ class WebIntentRoutingTests(unittest.TestCase):
         self.assertIn("hh:mm AM/PM", value)
 
 
+class ExistingUserMessageRetryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "retry.sqlite3"
+        initialize_database(self.db_path)
+        self.conversation = create_conversation(
+            title="Retry test", model="test-model", path=self.db_path
+        )
+        self.conversation_id = self.conversation["id"]
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_retry_reuses_existing_user_message_without_duplicate(self):
+        add_message(
+            self.conversation_id, "user", "Keep this exact prompt", path=self.db_path
+        )
+        provider = FakeProvider(context_length=4096)
+        async for _ in stream_chat(
+            conversation_id=self.conversation_id,
+            user_content="Keep this exact prompt",
+            provider=provider,
+            persist_user_message=False,
+            path=self.db_path,
+        ):
+            pass
+        messages = get_messages(self.conversation_id, path=self.db_path)
+        self.assertEqual([item["role"] for item in messages], ["user", "assistant"])
+        self.assertEqual(messages[0]["content"], "Keep this exact prompt")
+
+
+
 if __name__ == "__main__":
     unittest.main()
