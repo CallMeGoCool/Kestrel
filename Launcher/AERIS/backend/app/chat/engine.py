@@ -152,7 +152,7 @@ def _extract_weather_location(text: str) -> str:
     location = match.group(1).strip().strip(" .?!,;:")
     # Preserve district/state context mentioned earlier in the same request,
     # even when the final sentence repeats only the village name.
-    district = re.search(r"\\b(?:in|of)\\s+([A-Za-z][A-Za-z .'-]*?district)\\b", (text or ""), re.IGNORECASE)
+    district = re.search(r"\b(?:in|of)\s+([A-Za-z][A-Za-z .'-]*?district)\b", (text or ""), re.IGNORECASE)
     if district and "district" not in location.lower():
         location = location + ", " + district.group(1).strip()
     return location
