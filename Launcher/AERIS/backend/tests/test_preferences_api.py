@@ -31,6 +31,13 @@ class WorkspacePreferencesTests(unittest.TestCase):
         self.assertEqual(result["context_by_model"], {"qwen": 16384, "llama": 32768})
         save.assert_called_once()
 
+    def test_missing_remembered_assistant_falls_back_to_default_profile(self):
+        with patch.object(preferences, "get_setting", return_value={}), \
+             patch.object(preferences, "get_default_profile", return_value={"id": "default-profile"}):
+            result = preferences.read_preferences()
+
+        self.assertEqual(result["assistant_profile_id"], "default-profile")
+
     def test_invalid_context_window_is_rejected(self):
         with patch.object(preferences, "get_setting", return_value={}):
             with self.assertRaises(Exception):
