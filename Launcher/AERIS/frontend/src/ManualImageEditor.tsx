@@ -267,7 +267,7 @@ export default function ManualImageEditor({ src, title, onClose, onSaved }: Prop
           </div>
         </div>
         <aside className="manual-editor-tools">
-          <div className="manual-tool-section"><h3>CROP SELECTION</h3><p>{crop && crop.width >= 2 && crop.height >= 2 ? `Selected ${Math.round(crop.width)} × ${Math.round(crop.height)} px` : 'Drag on the image to select the area to keep.'}</p><div className="manual-transform-actions"><button onClick={applyCrop} disabled={!crop || crop.width < 2 || crop.height < 2}>Apply crop</button><button onClick={() => setCrop(null)} disabled={!crop}>Clear selection</button></div></div>}
+          <div className="manual-tool-section"><h3>CROP SELECTION</h3><p>{crop && crop.width >= 2 && crop.height >= 2 ? `Selected ${Math.round(crop.width)} × ${Math.round(crop.height)} px` : 'Drag on the image to select the area to keep.'}</p><div className="manual-transform-actions"><button onClick={applyCrop} disabled={!crop || crop.width < 2 || crop.height < 2}>Apply crop</button><button onClick={() => setCrop(null)} disabled={!crop}>Clear selection</button></div></div>
           <div className="manual-tool-section"><h3>TRANSFORM & SIZE</h3>
             <div className="manual-transform-actions">
               <button onClick={() => void transformImage('rotate-left')} disabled={transforming}>↶ Rotate</button>
