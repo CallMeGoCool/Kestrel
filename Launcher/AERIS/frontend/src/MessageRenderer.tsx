@@ -176,9 +176,15 @@ function renderInline(text: string, prefix: string): ReactNode[] {
       cursor = endIndex + closeParen.length
     }
   }
-  return segments.flatMap((segment, index) => segment.math
-    ? [<span className="aeris-inline-math" key={prefix + '-math-' + index}>{renderMath(segment.value)}</span>]
-    : renderInlinePlain(segment.value, prefix + '-text-' + index))
+  const output: ReactNode[] = []
+  segments.forEach((segment, index) => {
+    if (segment.math) {
+      output.push(<span className="aeris-inline-math" key={prefix + '-math-' + index}>{renderMath(segment.value)}</span>)
+    } else {
+      output.push(...renderInlinePlain(segment.value, prefix + '-text-' + index))
+    }
+  })
+  return output
 }
 
 function splitTableRow(line: string) {
