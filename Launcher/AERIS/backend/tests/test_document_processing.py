@@ -79,6 +79,18 @@ class DocumentProcessingTests(unittest.TestCase):
         selected = processing.select_relevant_text(text, "RTL synthesis gate-level netlist", limit=1200)
         self.assertIn("RTL synthesis", selected)
 
+    def test_prepares_document_context_without_mutating_source(self):
+        path = self.upload_dir / "notes.txt"
+        path.write_text("AERIS can inspect uploaded notes.", encoding="utf-8")
+        original = path.read_bytes()
+        context, images = processing.prepare_chat_attachments(
+            [{"storage_path": str(path), "original_name": "notes.txt"}],
+            "inspect uploaded notes",
+        )
+        self.assertIn("AERIS can inspect uploaded notes.", context)
+        self.assertEqual(images, [])
+        self.assertEqual(path.read_bytes(), original)
+
     def test_context_manager_preserves_model_facing_images(self):
         from app.chat.context_manager import build_context_messages
 
