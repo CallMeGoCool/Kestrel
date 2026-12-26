@@ -75,7 +75,7 @@ async def _read_node_catalog() -> dict:
         "EmptyFlux2LatentImage",
         "KSampler",
         "VAEDecode",
-        "SaveImage",
+        "PreviewImage",
         "LoadImage",
         "ImageScale",
         "VAEEncode",
@@ -128,7 +128,7 @@ def _model_catalog_response(catalog: dict) -> dict:
 
     required_nodes = (
         "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode",
-        "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "SaveImage",
+        "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "PreviewImage",
     )
     img2img_requirements = {
         "LoadImage": ("image",),
@@ -821,6 +821,46 @@ async def delete_manual_edit(image_id: str):
 
 _AERIS_IMAGE_ROOT = Path(__file__).resolve().parents[3] / "data" / "images"
 _AERIS_IMAGE_FOLDERS = ("generated", "ai-edits")
+
+
+@router.get("/images")
+async def list_aeris_images():
+    """List only AERIS-managed image files that still exist on disk."""
+    _AERIS_IMAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    jobs_by_image: dict[str, dict[str, Any]] = {}
+    for job in manager.list_jobs():
+        metadata = job.get("metadata") or {}
+        for output in job.get("outputs", []):
+            image_id = output.get("aeris_image_id")
+            if image_id:
+                jobs_by_image[str(image_id)] = {
+                    "job_id": job.get("id"),
+                    "prompt": metadata.get("prompt") or metadata.get("prepared_prompt") or "",
+                    "original_prompt": metadata.get("original_prompt") or metadata.get("requested_edit") or "",
+                }
+    records: list[dict[str, Any]] = []
+    for category in _AERIS_IMAGE_FOLDERS:
+        directory = _AERIS_IMAGE_ROOT / category
+        if not directory.is_dir():
+            continue
+        for image_path in directory.iterdir():
+            if not image_path.is_file() or image_path.suffix.lower() not in {".png", ".jpg", ".webp"}:
+                continue
+            try:
+                image_id = str(uuid.UUID(image_path.stem))
+                stat = image_path.stat()
+            except (ValueError, OSError):
+                continue
+            records.append({
+                "aeris_image_id": image_id,
+                "filename": image_path.name,
+                "category": category,
+                "aeris_url": f"/api/tools/comfyui/images/{image_id}",
+                "created_at": stat.st_mtime,
+                **jobs_by_image.get(image_id, {}),
+            })
+    records.sort(key=lambda item: item["created_at"], reverse=True)
+    return records
 
 
 def _find_aeris_image(image_id: str) -> Path:
