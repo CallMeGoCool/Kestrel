@@ -162,4 +162,3 @@ def lookup_weather(location: str) -> dict:
         "source_url": forecast_url,
         "provider": "Open-Meteo",
     }
-}
