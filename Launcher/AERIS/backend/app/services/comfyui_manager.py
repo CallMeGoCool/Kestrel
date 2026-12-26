@@ -189,6 +189,16 @@ class ComfyUIManager:
         self._save_job(job)
         return job
 
+    def remove_archived_image_reference(self, image_id: str) -> None:
+        """Remove a deleted local asset from persisted job output metadata."""
+        for job in self.list_jobs():
+            outputs = job.get("outputs", [])
+            if any(output.get("aeris_image_id") == image_id for output in outputs):
+                self.update_job(
+                    job["id"],
+                    outputs=[output for output in outputs if output.get("aeris_image_id") != image_id],
+                )
+
     async def enqueue_workflow(self, workflow: dict[str, Any], timeout: int, runner, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         """Persist a job immediately and execute it independently of the HTTP request."""
         job_id = str(uuid.uuid4())
