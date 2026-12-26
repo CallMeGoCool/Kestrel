@@ -47,12 +47,12 @@ Supported variables include `TAVILY_API_KEY`, `EXA_API_KEY`,
 Environment precedence is:
 1. Variables already present in the backend process environment.
 2. The shared ResearchAssistant `.env` file.
-3. Legacy AERIS-root `.env` and backend `.env` files as fallbacks.
 
-The shared file is read-only from AERIS: do not copy credentials into the
-repository, commit any `.env` file, or print secret values in logs. The
-`GET /api/search/providers` endpoint reports provider readiness without
-returning credentials.
+AERIS does not read provider credentials from an AERIS-local `.env`, keeping
+one shared source of truth. The shared file is read-only from AERIS: do not
+copy credentials into the repository, commit any `.env` file, or print
+secret values in logs. The `GET /api/search/providers` endpoint reports
+provider readiness without returning credentials.
 
 ## Existing services
 
