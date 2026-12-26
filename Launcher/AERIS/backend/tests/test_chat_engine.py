@@ -3,6 +3,7 @@
 
 import tempfile
 import unittest
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
@@ -110,6 +111,45 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
 
         return messages
 
+
+    async def test_web_search_sources_are_added_to_model_context_and_message_metadata(self):
+        provider = FakeProvider(context_length=2048)
+        search_result = {
+            "provider": "tavily",
+            "query": "latest battery research",
+            "intent": "web",
+            "count": 1,
+            "results": [{
+                "title": "Battery research update",
+                "url": "https://example.com/battery",
+                "snippet": "A new battery research result.",
+            }],
+        }
+
+        with patch("app.chat.engine.get_setting", return_value={"web_search": True}):
+            with patch(
+                "app.chat.engine.perform_web_search",
+                new=AsyncMock(return_value=search_result),
+            ):
+                async for _ in stream_chat(
+                    conversation_id=self.conversation_id,
+                    user_content="Find the latest battery research.",
+                    provider=provider,
+                    web_search=True,
+                    path=self.db_path,
+                ):
+                    pass
+
+        self.assertIn(
+            "cite factual claims inline with [1], [2]",
+            provider.request.messages[-1]["content"],
+        )
+        saved = get_messages(self.conversation_id, path=self.db_path)
+        assistant = next(item for item in reversed(saved) if item["role"] == "assistant")
+        self.assertEqual(
+            assistant["metadata"]["sources"][0]["url"],
+            "https://example.com/battery",
+        )
 
     async def test_chat_enqueues_background_maintenance_after_response(self):
         from app.chat.summaries import get_summary
