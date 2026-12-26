@@ -87,7 +87,7 @@ class DocumentProcessingTests(unittest.TestCase):
     def test_rejects_office_archive_with_unsafe_expansion(self):
         path = self.upload_dir / "large.docx"
         with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("word/document.xml", "x" * (101 * 1024 * 1024))
+            archive.writestr("word/document.xml", "x" * (2 * 1024 * 1024))
         with self.assertRaises(processing.AttachmentProcessingError):
             processing.extract_document_text(path)
 
