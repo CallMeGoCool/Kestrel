@@ -31,7 +31,7 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
         self.assertEqual(graph["7"]["inputs"]["steps"], 4)
         self.assertEqual(graph["7"]["inputs"]["sampler_name"], "euler")
         self.assertEqual(graph["7"]["inputs"]["scheduler"], "simple")
-        self.assertEqual(graph["9"]["class_type"], "SaveImage")
+        self.assertEqual(graph["9"]["class_type"], "PreviewImage")
 
     def test_adds_lora_only_when_explicitly_selected(self):
         graph = self.build(lora_name="party_time_v2.1_klein4b.safetensors", lora_strength=0.75)
@@ -39,7 +39,7 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
         self.assertEqual(graph["7"]["inputs"]["lora_name"], "party_time_v2.1_klein4b.safetensors")
         self.assertEqual(graph["7"]["inputs"]["strength_model"], 0.75)
         self.assertEqual(graph["8"]["inputs"]["model"], ["7", 0])
-        self.assertEqual(graph["10"]["class_type"], "SaveImage")
+        self.assertEqual(graph["10"]["class_type"], "PreviewImage")
 
 
     def test_builds_image_to_image_graph_with_reference_and_strength(self):
@@ -65,7 +65,7 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
         self.assertEqual(graph["9"]["class_type"], "KSampler")
         self.assertEqual(graph["9"]["inputs"]["latent_image"], ["8", 0])
         self.assertEqual(graph["9"]["inputs"]["denoise"], 0.35)
-        self.assertEqual(graph["11"]["class_type"], "SaveImage")
+        self.assertEqual(graph["11"]["class_type"], "PreviewImage")
 
     def test_image_to_image_lora_does_not_overwrite_latent_nodes(self):
         graph = build_flux2_klein_img2img_workflow(
@@ -85,7 +85,7 @@ class Flux2KleinWorkflowTests(unittest.TestCase):
         self.assertEqual(graph["9"]["class_type"], "LoraLoaderModelOnly")
         self.assertEqual(graph["10"]["inputs"]["model"], ["9", 0])
         self.assertEqual(graph["10"]["inputs"]["latent_image"], ["8", 0])
-        self.assertEqual(graph["12"]["class_type"], "SaveImage")
+        self.assertEqual(graph["12"]["class_type"], "PreviewImage")
 
 
 if __name__ == "__main__":
