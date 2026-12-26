@@ -41,6 +41,8 @@ class ChatRequestPayload(BaseModel):
 
     persist_user_message: bool = True
 
+    attachment_ids: list[str] = Field(default_factory=list, max_length=8)
+
 
 def _sse_event(event: str, data: dict) -> str:
     """Serialize a Server-Sent Event."""
@@ -101,6 +103,7 @@ async def send_message(
                 keep_alive=payload.keep_alive,
                 web_search=payload.web_search,
                 persist_user_message=payload.persist_user_message,
+                attachment_ids=payload.attachment_ids,
             ):
 
                 yield _sse_event(
