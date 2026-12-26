@@ -62,7 +62,7 @@ async def comfyui_jobs():
     # One-time lazy backfill makes recent pre-library jobs manageable in AERIS.
     # AERIS-facing image references are valid only while their managed files
     # exist. If a user removes a file outside the UI, it disappears here too.
-    jobs = await manager.archive_recent_jobs(limit=12)
+    jobs = await manager.archive_recent_jobs(limit=30)
     for job in jobs:
         job["outputs"] = [
             output for output in job.get("outputs", [])
