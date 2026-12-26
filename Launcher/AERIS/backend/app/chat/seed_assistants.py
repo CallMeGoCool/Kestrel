@@ -1,5 +1,8 @@
 """Idempotent starter assistant profiles for a fresh AERIS workspace."""
-from app.chat.profiles import (\n    create_profile, list_profiles, get_profile,\n    set_default_profile, update_profile,\n)
+from app.chat.profiles import (
+    create_profile, list_profiles,
+    set_default_profile, update_profile,
+)
 from app.database import get_setting, set_setting
 STARTER_PROFILES = [
  {"name":"Code Master","description":"Software engineering, debugging, architecture and code review.","system_prompt":"You are Code Master, a careful software engineering assistant. Explain trade-offs, prefer maintainable solutions, inspect existing architecture before proposing changes, and never claim code was tested unless it was actually run.","settings":{"suggested_skills":[],"suggested_tools":[]}},
