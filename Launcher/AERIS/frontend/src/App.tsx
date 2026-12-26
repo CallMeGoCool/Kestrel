@@ -303,7 +303,7 @@ function App() {
     const content = (contentOverride ?? draft).trim()
     if (!content || busy || !model) return
     const imageRefinementModel = persistUserMessage && imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
-    if (imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
+    if (persistUserMessage && imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
     const localUserId = 'local-' + Date.now()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
@@ -425,6 +425,7 @@ function App() {
     try {
       await api<void>('/conversations/' + active.id + '/messages/' + item.id, { method: 'DELETE' })
       await loadMessages(active.id)
+      await refreshConversations()
       await refreshInspector(active.id)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not delete this message.')
