@@ -379,7 +379,7 @@ async def stream_chat(
                 hostname = (urlsplit(target_url).hostname or "").lower()
                 if hostname == "youtube.com" or hostname.endswith(".youtube.com") or hostname == "youtu.be":
                     assistant_profile["system_prompt"] = str(assistant_profile.get("system_prompt", "")).strip() + (
-                        "\\n\\nVideo-link limitation: the current AERIS reader does not play videos or retrieve their transcripts. "
+                        "\n\nVideo-link limitation: the current AERIS reader does not play videos or retrieve their transcripts. "
                         "When a supplied URL is a video, clearly say you cannot inspect its actual audio or visuals. "
                         "Do not guess its topic from the URL, title, unrelated search results, or common video patterns. "
                         "Only discuss video content if a transcript or description was actually supplied."
