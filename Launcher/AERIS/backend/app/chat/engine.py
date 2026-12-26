@@ -148,7 +148,7 @@ def _is_current_time_request(text: str) -> bool:
 def _obvious_no_search_request(text: str) -> bool:
     """Keep stable educational questions in the model's own knowledge path."""
     value = (text or "").strip().lower()
-    if re.search(r"\b(?:current time|what time is it|time right now)\b", value):
+    if _is_current_time_request(value):
         return True
     if re.search(r"\b(latest|recent|current|today|tonight|this week|this month|live|forecast|weather)\b", value):
         return False
