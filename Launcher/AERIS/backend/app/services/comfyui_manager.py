@@ -229,6 +229,39 @@ class ComfyUIManager:
             set_setting("aeris.comfyui.jobs", jobs[:50])
         return changed
 
+    async def _archive_output(self, client: httpx.AsyncClient, output: dict[str, Any], category: str) -> dict[str, Any]:
+        """Copy a ComfyUI image into AERIS-managed storage without breaking the source reference."""
+        if output.get("aeris_image_id"):
+            return output
+        try:
+            response = await client.get(
+                f"{self.base_url}/view",
+                params={
+                    "filename": output.get("filename", ""),
+                    "subfolder": output.get("subfolder", ""),
+                    "type": output.get("type", "output"),
+                },
+            )
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "image/png").split(";", 1)[0].lower()
+            extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(content_type)
+            if not extension or not response.content or len(response.content) > 30 * 1024 * 1024:
+                return output
+            image_id = str(uuid.uuid4())
+            root = Path(__file__).resolve().parents[3] / "data" / "images" / category
+            root.mkdir(parents=True, exist_ok=True)
+            (root / f"{image_id}.{extension}").write_bytes(response.content)
+            return {
+                **output,
+                "aeris_image_id": image_id,
+                "aeris_filename": f"{image_id}.{extension}",
+                "aeris_category": category,
+                "aeris_url": f"/api/tools/comfyui/images/{image_id}",
+            }
+        except Exception:
+            # A ComfyUI result must remain usable even if local archiving fails.
+            return output
+
     async def run_workflow(
         self, workflow: dict[str, Any], timeout: int = 600, job_id: str | None = None
     ) -> dict[str, Any]:
@@ -281,7 +314,13 @@ class ComfyUIManager:
                                         "subfolder": image.get("subfolder", ""),
                                         "type": image.get("type", "output"),
                                     })
-                        job.update(status="completed", phase="completed", progress=100, outputs=outputs, finished_at=time.time(), duration_seconds=round(time.time() - job.get("started_at", job.get("created_at", time.time())), 2), updated_at=time.time())
+                        # Preserve an AERIS-owned copy independently of ComfyUI's
+                        # output/temp folders. PreviewImage outputs are supported too.
+                        category = "ai-edits" if (job.get("metadata") or {}).get("kind") == "ai_edit" else "generated"
+                        archived_outputs = []
+                        for output in outputs:
+                            archived_outputs.append(await self._archive_output(client, output, category))
+                        job.update(status="completed", phase="completed", progress=100, outputs=archived_outputs, finished_at=time.time(), duration_seconds=round(time.time() - job.get("started_at", job.get("created_at", time.time())), 2), updated_at=time.time())
                         self._save_job(job)
                         return job
                     queue_response = await client.get(f"{self.base_url}/queue")
