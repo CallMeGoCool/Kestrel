@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import base64
 import csv
-import html
 import io
 import json
 import re
@@ -56,6 +55,11 @@ def _xml_text(data: bytes, tags: set[str] | None = None) -> str:
 def _extract_office(path: Path, suffix: str) -> str:
     try:
         with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            if len(infos) > 5000 or sum(info.file_size for info in infos) > 100 * 1024 * 1024:
+                raise AttachmentProcessingError("The Office document expands beyond the safe extraction limit.")
+            if any(info.compress_size and info.file_size / info.compress_size > 200 for info in infos):
+                raise AttachmentProcessingError("The Office document has an unsafe compression ratio.")
             names = archive.namelist()
             if suffix == ".docx":
                 parts = sorted(n for n in names if re.fullmatch(r"word/document.xml|word/header\\d+\\.xml|word/footer\\d+\\.xml", n))
@@ -140,6 +144,8 @@ def extract_document_text(path: str | Path) -> str:
                     "PDF reading needs pypdf. Install backend/requirements-attachments.txt."
                 ) from exc
             reader = PdfReader(str(source), strict=False)
+            if len(reader.pages) > 500:
+                raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
             pages = []
             for number, page in enumerate(reader.pages, 1):
                 text = page.extract_text() or ""
@@ -230,12 +236,15 @@ def preprocess_image(path: str | Path) -> dict[str, Any]:
     source = _safe_upload_path(path)
     try:
         from PIL import Image, ImageOps
+        Image.MAX_IMAGE_PIXELS = 80_000_000
     except ImportError as exc:
         raise AttachmentProcessingError(
             "Image preprocessing needs Pillow. Install backend/requirements-attachments.txt."
         ) from exc
     try:
         with Image.open(source) as opened:
+            if opened.width * opened.height > 80_000_000:
+                raise AttachmentProcessingError("Images larger than 80 megapixels cannot be processed safely.")
             image = ImageOps.exif_transpose(opened)
             image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
             if image.mode not in {"RGB", "L"}:
