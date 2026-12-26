@@ -148,6 +148,8 @@ async def _choose_web_action(*, model: str, provider: ModelProvider, user_conten
     if _explicitly_disables_web(user_content):
         return {"action": "none", "query": "", "reason": "user_disabled_web"}
     if urls:
+        if re.search(r"\b(compare|cross-check|verify|latest|recent|current|developments)\b", (user_content or "").lower()):
+            return {"action": "read_url_search", "query": user_content.strip(), "reason": "url_plus_current_research"}
         return {"action": "read_url", "query": "", "reason": "explicit_url"}
     if _obvious_search_request(user_content):
         return {"action": "search", "query": user_content.strip(), "reason": "explicit_or_time_sensitive"}
