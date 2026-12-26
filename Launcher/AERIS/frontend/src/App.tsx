@@ -352,8 +352,9 @@ function App() {
               throw new Error(detail)
             }
             const saved = await uploadResponse.json() as { id: string }
-            fileId = saved.id
-            setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file ? { ...entry, id: fileId } : entry))
+            const uploadedId = saved.id
+            fileId = uploadedId
+            setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file ? { ...entry, id: uploadedId } : entry))
           }
           if (!fileId) throw new Error('The upload did not return a file ID.')
           uploadedAttachmentIds.push(fileId)
