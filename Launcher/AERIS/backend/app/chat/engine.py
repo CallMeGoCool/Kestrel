@@ -19,7 +19,7 @@ from app.chat.conversations import (
     get_messages,
 )
 from app.chat.context_manager import build_context_messages
-from app.chat.profiles import get_profile
+from app.chat.profiles import get_profile, get_default_profile
 from app.chat.summaries import get_summary
 from app.memory.jobs import enqueue_conversation_maintenance
 from app.memory.retrieval import retrieve_memories
@@ -331,26 +331,36 @@ async def stream_chat(
             )
 
         # 3. Load selected assistant.
-        assistant_profile = None
-
         profile_id = conversation.get("assistant_profile_id")
-
         if profile_id:
-            assistant_profile = get_profile(
-                profile_id,
-                path=path,
-            )
-
+            assistant_profile = get_profile(profile_id, path=path)
             if assistant_profile is None:
                 raise LookupError("Assistant profile not found.")
+        else:
+            # Older conversations without an explicit profile inherit Default.
+            assistant_profile = get_default_profile(path=path)
 
-        # Inject the host clock for relative-date and current-time reasoning.
         assistant_profile = dict(assistant_profile or {})
-        assistant_profile["system_prompt"] = (
-            str(assistant_profile.get("system_prompt", "")).strip()
-            + "\n\n" + _runtime_time_context()
-            + "\n\nUser response conventions: use dd/mm/yyyy dates, hh:mm AM/PM times, metric/SI units (m, cm, km, kg, °C), and Indian number/currency conventions where appropriate."
+        profile_settings = assistant_profile.get("settings") or {}
+        preserve_native_prompt = (
+            profile_settings.get("preserve_model_system_prompt") is True
         )
+
+        runtime_context = (
+            _runtime_time_context()
+            + "\\n\\nUser response conventions: use dd/mm/yyyy dates, hh:mm AM/PM, "
+              "metric/SI units (m, cm, km, kg, °C), and Indian number/currency "
+              "conventions where appropriate."
+        )
+        if preserve_native_prompt:
+            # The context manager moves this into the current user turn so
+            # Ollama can continue applying the selected model's Modelfile SYSTEM.
+            assistant_profile["system_prompt"] = runtime_context
+        else:
+            assistant_profile["system_prompt"] = (
+                str(assistant_profile.get("system_prompt", "")).strip()
+                + "\\n\\n" + runtime_context
+            )
 
         # 3b. Add only explicitly enabled local skill instructions to this
         # request. Skill text is guidance, not a permission grant.
@@ -605,6 +615,7 @@ async def stream_chat(
             deep_summary=deep_summary,
             lightweight_summary=lightweight_summary,
             legacy_summary=legacy_summary,
+            preserve_model_system_prompt=preserve_native_prompt,
         )
 
         request = ChatRequest(
