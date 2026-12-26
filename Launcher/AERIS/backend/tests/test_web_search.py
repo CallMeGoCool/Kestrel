@@ -1,12 +1,58 @@
 """Tests for the AERIS-local web search service."""
 
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from app.services import web_search
 
 
 class WebSearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_researchassistant_env_is_loaded_before_local_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared.env"
+            local = Path(directory) / "aeris.env"
+            shared.write_text(
+                "AERIS_TEST_SHARED_KEY = shared-value\\n"
+                "AERIS_TEST_PROCESS_KEY = from-file\\n",
+                encoding="utf-8",
+            )
+            local.write_text(
+                "AERIS_TEST_SHARED_KEY = local-value\\n"
+                "AERIS_TEST_LOCAL_KEY = local-only\\n",
+                encoding="utf-8",
+            )
+            with patch.object(
+                web_search,
+                "_environment_file_paths",
+                return_value=(shared, local),
+            ):
+                with patch.dict(os.environ, {"AERIS_TEST_PROCESS_KEY": "process-value"}):
+                    web_search._load_env_files()
+                    self.assertEqual(os.environ["AERIS_TEST_SHARED_KEY"], "shared-value")
+                    self.assertEqual(os.environ["AERIS_TEST_PROCESS_KEY"], "process-value")
+                    self.assertEqual(os.environ["AERIS_TEST_LOCAL_KEY"], "local-only")
+
+    async def test_shared_env_path_points_to_researchassistant_project(self):
+        shared_path = web_search._environment_file_paths()[0]
+        self.assertEqual(
+            shared_path.parts[-3:],
+            ("ResearchAssistant", ".env")[-3:],
+        ) if False else self.assertTrue(
+            str(shared_path).endswith(
+                str(Path("Projects") / "ResearchAssistant" / ".env")
+            )
+        )
+
+    async def test_provider_status_never_exposes_credentials(self):
+        with patch.dict(os.environ, {"TAVILY_API_KEY": "do-not-return-this"}):
+            status = web_search.provider_status()
+        self.assertTrue(next(p for p in status["providers"] if p["id"] == "tavily")["configured"])
+        self.assertNotIn("do-not-return-this", repr(status))
+        self.assertNotIn("TAVILY_API_KEY", repr(status))
+
     async def test_general_search_falls_back_to_next_configured_provider(self):
         def unavailable(query, limit):
             raise web_search.SearchServiceError("not configured")
@@ -113,7 +159,7 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
         paths = app.openapi()["paths"]
         self.assertIn("/api/search", paths)
         self.assertIn("get", paths["/api/search"])
-        self.assertIn("post", paths["/api/search"])
+        self.assertIn("post", paths["/api/search"])\n        self.assertIn("/api/search/providers", paths)\n        self.assertIn("get", paths["/api/search/providers"])
 
     async def test_empty_query_is_rejected(self):
         with self.assertRaises(ValueError):
