@@ -13,8 +13,9 @@ type ToolItem = { id: string; name: string; description: string; mode: string; i
 type WebSource = { title: string; url: string; snippet?: string }
 type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
 type WorkspacePreferences = { model: string | null; assistant_profile_id: string | null; thinking: boolean; context_by_model: Record<string, number> }
-type ChatImageJob = { id: string; status: string; phase?: string; progress?: number; error?: string | null; metadata?: Record<string, unknown>; outputs?: { filename: string; subfolder?: string; type?: string }[] }
-function chatImageUrl(image: { filename: string; subfolder?: string; type?: string }) {
+type ChatImageJob = { id: string; status: string; phase?: string; progress?: number; error?: string | null; metadata?: Record<string, unknown>; outputs?: { filename: string; subfolder?: string; type?: string; aeris_url?: string }[] }
+function chatImageUrl(image: { filename: string; subfolder?: string; type?: string; aeris_url?: string }) {
+  if (image.aeris_url) return API + image.aeris_url
   return API + '/api/tools/comfyui/image?filename=' + encodeURIComponent(image.filename) + '&subfolder=' + encodeURIComponent(image.subfolder ?? '') + '&type=' + encodeURIComponent(image.type ?? 'output')
 }
 
