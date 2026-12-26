@@ -79,6 +79,33 @@ class DocumentProcessingTests(unittest.TestCase):
         selected = processing.select_relevant_text(text, "RTL synthesis gate-level netlist", limit=1200)
         self.assertIn("RTL synthesis", selected)
 
+    def test_latest_attachment_batch_is_available_for_follow_up_turns(self):
+        from app.chat.conversations import add_message, create_conversation
+        from app.chat.engine import _latest_attachment_ids
+        from app.database import connect, initialize_database
+        from app.services.file_storage import save_upload
+
+        db = self.root / "conversation.sqlite3"
+        data_root = self.root / "aeris-data"
+        initialize_database(db)
+        conversation = create_conversation(path=db)
+        message = add_message(
+            conversation["id"], "user", "Summarize this file", path=db
+        )
+        upload = save_upload(
+            conversation["id"], "notes.txt", b"follow-up reference",
+            path=db, data_root=data_root,
+        )
+        with connect(db) as conn:
+            conn.execute(
+                "UPDATE media SET message_id = ? WHERE id = ?",
+                (message["id"], upload["id"]),
+            )
+        self.assertEqual(
+            _latest_attachment_ids(conversation["id"], db),
+            [upload["id"]],
+        )
+
     def test_prepares_document_context_without_mutating_source(self):
         path = self.upload_dir / "notes.txt"
         path.write_text("AERIS can inspect uploaded notes.", encoding="utf-8")
