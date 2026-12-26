@@ -440,6 +440,11 @@ def edit_user_message(
             """,
             (new_id, conversation_id, content, row["parts_json"], row["metadata_json"]),
         )
+        if sequence == 1:
+            conn.execute(
+                "UPDATE conversations SET title = CASE WHEN title_status = 'manual' THEN title ELSE 'New conversation' END, title_status = CASE WHEN title_status = 'manual' THEN title_status ELSE 'pending' END WHERE id = ?",
+                (conversation_id,),
+            )
         conn.execute(
             "UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
             (conversation_id,),
@@ -502,6 +507,11 @@ def delete_user_turn(
                 WHERE conversation_id = ? AND sequence_number >= ? AND sequence_number < ?
                 """,
                 (conversation_id, sequence, next_user),
+            )
+        if sequence == 1:
+            conn.execute(
+                "UPDATE conversations SET title = CASE WHEN title_status = 'manual' THEN title ELSE 'New conversation' END, title_status = CASE WHEN title_status = 'manual' THEN title_status ELSE 'pending' END WHERE id = ?",
+                (conversation_id,),
             )
         conn.execute(
             "UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
