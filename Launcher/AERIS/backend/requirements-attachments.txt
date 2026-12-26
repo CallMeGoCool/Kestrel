@@ -1,0 +1,5 @@
+# Optional dependencies for AERIS attachment understanding.
+# Install in the existing AERIS Python environment:
+#   pip install -r requirements-attachments.txt
+pypdf>=5.0,<7.0
+Pillow>=10.0,<13.0
