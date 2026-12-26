@@ -14,8 +14,8 @@ class WebSearchTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             shared = Path(directory) / ".env"
             shared.write_text(
-                "AERIS_TEST_SHARED_KEY = shared-value\\n"
-                "AERIS_TEST_PROCESS_KEY = from-file\\n",
+                "AERIS_TEST_SHARED_KEY = shared-value\n"
+                "AERIS_TEST_PROCESS_KEY = from-file\n",
                 encoding="utf-8",
             )
             with patch.object(
