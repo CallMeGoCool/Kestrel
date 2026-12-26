@@ -202,12 +202,22 @@ async def stream_chat(
 
         # 4. Resolve the optional quick Web Search capability.
         search_context = None
+        search_sources: list[dict[str, str]] = []
         if web_search:
             enabled_tools = get_setting("aeris.tools.enabled", {"web_search": False})
             if not enabled_tools.get("web_search", False):
                 raise PermissionError("Web Search is disabled in workspace tools.")
             search_response = await perform_web_search(user_content, max_results=6, intent="web")
             search_context = search_response.get("results", [])
+            search_sources = [
+                {
+                    "title": str(item.get("title", "Untitled"))[:500],
+                    "url": str(item.get("url", ""))[:2048],
+                    "snippet": str(item.get("snippet", ""))[:1000],
+                }
+                for item in search_context
+                if str(item.get("url", "")).startswith(("https://", "http://"))
+            ][:8]
 
         # 5. Save the original user message unchanged.
         add_message(
@@ -363,6 +373,7 @@ async def stream_chat(
                     content="".join(assistant_content),
                     usage=latest_usage,
                     finish_reason=finish_reason,
+                    sources=search_sources,
                     path=path,
                 )
                 response_saved = True
@@ -382,6 +393,7 @@ async def stream_chat(
                 content="".join(assistant_content),
                 usage=latest_usage,
                 finish_reason=finish_reason,
+                sources=search_sources,
                 path=path,
             )
             if assistant_content:
@@ -417,6 +429,7 @@ def _save_assistant_response(
     content: str,
     usage: dict[str, Any],
     finish_reason: str | None,
+    sources: list[dict[str, str]] | None = None,
     path: str | Path | None = None,
 ) -> None:
     """Persist a completed assistant response."""
@@ -431,6 +444,7 @@ def _save_assistant_response(
         metadata={
             "usage": usage,
             "finish_reason": finish_reason,
+            **({"sources": sources} if sources else {}),
         },
         path=path,
     )
