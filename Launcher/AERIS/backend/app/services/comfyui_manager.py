@@ -231,7 +231,7 @@ class ComfyUIManager:
 
     async def _archive_output(self, client: httpx.AsyncClient, output: dict[str, Any], category: str) -> dict[str, Any]:
         """Copy a ComfyUI image into AERIS-managed storage without breaking the source reference."""
-        if output.get("aeris_image_id"):
+        if output.get("aeris_image_id") or output.get("aeris_archive_attempted"):
             return output
         try:
             response = await client.get(
@@ -246,7 +246,7 @@ class ComfyUIManager:
             content_type = response.headers.get("content-type", "image/png").split(";", 1)[0].lower()
             extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(content_type)
             if not extension or not response.content or len(response.content) > 30 * 1024 * 1024:
-                return output
+                return {**output, "aeris_archive_attempted": True}
             image_id = str(uuid.uuid4())
             root = Path(__file__).resolve().parents[3] / "data" / "images" / category
             root.mkdir(parents=True, exist_ok=True)
@@ -260,7 +260,7 @@ class ComfyUIManager:
             }
         except Exception:
             # A ComfyUI result must remain usable even if local archiving fails.
-            return output
+            return {**output, "aeris_archive_attempted": True}
 
     async def archive_recent_jobs(self, limit: int = 12) -> list[dict[str, Any]]:
         """Backfill local copies for recent completed jobs created before archiving was enabled."""
@@ -268,11 +268,14 @@ class ComfyUIManager:
         candidates = [
             job for job in jobs[:max(1, min(limit, 30))]
             if job.get("status") == "completed" and job.get("outputs")
-            and any(not output.get("aeris_image_id") for output in job.get("outputs", []))
+            and any(not output.get("aeris_image_id") and not output.get("aeris_archive_attempted") for output in job.get("outputs", []))
         ]
         if not candidates:
             return jobs
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        current = await self.status()
+        if current.get("status") not in {"ready", "busy"}:
+            return jobs
+        async with httpx.AsyncClient(timeout=8.0) as client:
             for job in candidates:
                 category = "ai-edits" if (job.get("metadata") or {}).get("kind") == "ai_edit" else "generated"
                 outputs = [
