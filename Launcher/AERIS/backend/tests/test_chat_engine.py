@@ -464,9 +464,12 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             "system",
         )
 
-        self.assertEqual(
+        self.assertTrue(
+            provider.request.messages[0]["content"].startswith("You are a helpful test assistant.")
+        )
+        self.assertIn(
+            "CURRENT RUNTIME DATE AND TIME",
             provider.request.messages[0]["content"],
-            "You are a helpful test assistant.",
         )
 
     async def test_missing_conversation(self):
