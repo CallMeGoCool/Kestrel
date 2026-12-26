@@ -116,7 +116,13 @@ def _explicitly_disables_web(text: str) -> bool:
 
 
 def _obvious_search_request(text: str) -> bool:
-    return bool(re.search(r"\b(search (?:the )?web|look (?:it )?up|find (?:online|on the web)|research (?:the latest|recent|current)|latest (?:news|updates|developments|price)|current (?:weather|time|price|status)|weather (?:in|for)|forecast for|today's (?:news|weather)|recent news)\b", (text or "").lower()))
+    value = (text or "").lower()
+    if re.search(r"\\b(search (?:the )?web|look (?:it )?up|find (?:online|on the web)|research)\\b", value):
+        return True
+    return bool(re.search(
+        r"\\b(latest|recent|today|this week|this month|weather|forecast|live price|current price|current status)\\b",
+        value,
+    ))
 
 
 def _parse_router_json(raw: str) -> dict[str, Any] | None:
