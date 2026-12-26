@@ -210,7 +210,7 @@ def build_context_messages(
     lightweight_summary: dict[str, Any] | None = None,
     legacy_summary: dict[str, Any] | None = None,
     preserve_model_system_prompt: bool = False,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """
     Build model-ready context with an explicit information priority.
 
