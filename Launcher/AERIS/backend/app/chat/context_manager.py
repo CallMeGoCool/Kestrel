@@ -384,8 +384,8 @@ def build_context_messages(
         if system_notes:
             context_block = (
                 "AERIS WORKSPACE CONTEXT (reference information; "
-                "the current user message below is the actual request):\\n\\n"
-                + "\\n\\n".join(system_notes)
+                "the current user message below is the actual request):\n\n"
+                + "\n\n".join(system_notes)
             )
             for index in range(len(selected_messages) - 1, -1, -1):
                 if selected_messages[index].get("role") == "user":
@@ -394,7 +394,7 @@ def build_context_messages(
                         **selected_messages[index],
                         "content": (
                             context_block
-                            + "\\n\\nCURRENT USER MESSAGE:\\n"
+                            + "\n\nCURRENT USER MESSAGE:\n"
                             + original_content
                         ),
                     }
