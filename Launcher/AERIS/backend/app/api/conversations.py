@@ -12,6 +12,9 @@ from app.chat.conversations import (
     delete_conversation,
     get_conversation,
     get_messages,
+    edit_user_message,
+    delete_user_turn,
+    prepare_assistant_retry,
     list_conversations,
     rename_conversation,
     update_conversation,
@@ -40,6 +43,11 @@ class ConversationUpdate(BaseModel):
 
 class ConversationRename(BaseModel):
     title: str = Field(min_length=1, max_length=200)
+
+
+class MessageEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=30000)
 
 
 
@@ -196,6 +204,47 @@ def get_conversation_messages(conversation_id: str):
         )
 
     return get_messages(conversation_id)
+
+
+@router.patch("/{conversation_id}/messages/{message_id}", response_model=MessageResponse)
+def edit_conversation_message(conversation_id: str, message_id: str, payload: MessageEdit):
+    """Edit a user message and discard later turns as a new conversation branch."""
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    try:
+        return edit_user_message(conversation_id, message_id, payload.content)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/{conversation_id}/messages/{message_id}", status_code=204)
+def delete_conversation_message(conversation_id: str, message_id: str):
+    """Delete one user message and its assistant response."""
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    try:
+        deleted = delete_user_turn(conversation_id, message_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    return None
+
+
+@router.post("/{conversation_id}/messages/{message_id}/retry")
+def prepare_conversation_message_retry(conversation_id: str, message_id: str):
+    """Keep the original user prompt and remove its assistant response and later branch."""
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    try:
+        user_message = prepare_assistant_retry(conversation_id, message_id)
+        return {"user_message": user_message}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.delete("/{conversation_id}", status_code=204)
