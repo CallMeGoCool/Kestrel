@@ -43,7 +43,7 @@ function makeCheckpointWorkflow(checkpoint: string, prompt: string, negative: st
     '4': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: 1 } },
     '5': { class_type: 'KSampler', inputs: { seed, steps, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0] } },
     '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
-    '7': { class_type: 'SaveImage', inputs: { filename_prefix: 'AERIS', images: ['6', 0] } },
+    '7': { class_type: 'PreviewImage', inputs: { images: ['6', 0] } },
   }
 }
 
