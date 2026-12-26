@@ -262,6 +262,26 @@ class ComfyUIManager:
             # A ComfyUI result must remain usable even if local archiving fails.
             return output
 
+    async def archive_recent_jobs(self, limit: int = 12) -> list[dict[str, Any]]:
+        """Backfill local copies for recent completed jobs created before archiving was enabled."""
+        jobs = self.list_jobs()
+        candidates = [
+            job for job in jobs[:max(1, min(limit, 30))]
+            if job.get("status") == "completed" and job.get("outputs")
+            and any(not output.get("aeris_image_id") for output in job.get("outputs", []))
+        ]
+        if not candidates:
+            return jobs
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for job in candidates:
+                category = "ai-edits" if (job.get("metadata") or {}).get("kind") == "ai_edit" else "generated"
+                outputs = [
+                    await self._archive_output(client, output, category)
+                    for output in job.get("outputs", [])
+                ]
+                self.update_job(job["id"], outputs=outputs)
+        return self.list_jobs()
+
     async def run_workflow(
         self, workflow: dict[str, Any], timeout: int = 600, job_id: str | None = None
     ) -> dict[str, Any]:
