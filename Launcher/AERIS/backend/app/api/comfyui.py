@@ -60,7 +60,16 @@ async def gpu_status():
 @router.get("/jobs")
 async def comfyui_jobs():
     # One-time lazy backfill makes recent pre-library jobs manageable in AERIS.
-    return await manager.archive_recent_jobs(limit=12)
+    # AERIS-facing image references are valid only while their managed files
+    # exist. If a user removes a file outside the UI, it disappears here too.
+    jobs = await manager.archive_recent_jobs(limit=12)
+    for job in jobs:
+        job["outputs"] = [
+            output for output in job.get("outputs", [])
+            if output.get("aeris_image_id")
+            and _aeris_image_exists(str(output.get("aeris_image_id")))
+        ]
+    return jobs
 
 
 async def _read_node_catalog() -> dict:
@@ -861,6 +870,18 @@ async def list_aeris_images():
             })
     records.sort(key=lambda item: item["created_at"], reverse=True)
     return records
+
+
+def _aeris_image_exists(image_id: str) -> bool:
+    try:
+        safe_id = str(uuid.UUID(image_id))
+    except ValueError:
+        return False
+    return any(
+        (_AERIS_IMAGE_ROOT / folder / f"{safe_id}.{extension}").is_file()
+        for folder in _AERIS_IMAGE_FOLDERS
+        for extension in ("png", "jpg", "webp")
+    )
 
 
 def _find_aeris_image(image_id: str) -> Path:
