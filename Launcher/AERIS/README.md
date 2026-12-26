@@ -54,6 +54,20 @@ copy credentials into the repository, commit any `.env` file, or print
 secret values in logs. The `GET /api/search/providers` endpoint reports
 provider readiness without returning credentials.
 
+## Web search and webpage reading
+
+The local web capability is exposed through:
+- `GET /api/search?q=...` and `POST /api/search` for web, academic, and code searches.
+- `GET /api/search/providers` for credential-safe provider readiness.
+- `POST /api/search/read` for bounded text extraction from a public webpage.
+
+The webpage reader accepts only HTTP(S) URLs resolving to public IP addresses,
+validates redirect destinations, rejects private/local network targets and
+unsupported content types, and limits responses to 2 MB and extracted text
+to 30,000 characters. Search results used by chat are treated as untrusted
+evidence; source links are persisted with the assistant response for display
+in the conversation.
+
 ## Existing services
 
 Frontend and backend scaffolds remain independently runnable. Backend command:
