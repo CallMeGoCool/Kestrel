@@ -99,7 +99,7 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(result["mime_type"], "image/jpeg")
         self.assertLessEqual(result["width"], processing.MAX_IMAGE_EDGE)
         self.assertLessEqual(result["height"], processing.MAX_IMAGE_EDGE)
-        self.assertTrue(base64.b64decode(result["base64"]).startswith(b"\\xff\\xd8"))
+        self.assertTrue(base64.b64decode(result["base64"]).startswith(b"\xff\xd8"))
 
     def test_rejects_paths_outside_upload_directory(self):
         outside = self.root / "private.txt"
