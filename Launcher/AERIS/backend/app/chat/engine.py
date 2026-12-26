@@ -498,9 +498,18 @@ async def stream_chat(
         document_context = ""
         image_payloads: list[str] = []
         requested_attachment_ids = attachment_ids or []
+        if not persist_user_message:
+            # Retry/edit reuses the uploads linked to the existing user turn.
+            existing_history = get_messages(conversation_id, path=path)
+            latest_existing = existing_history[-1] if existing_history else None
+            if latest_existing and latest_existing.get("role") == "user":
+                with connect(path) as conn:
+                    linked = conn.execute(
+                        "SELECT id FROM media WHERE conversation_id = ? AND message_id = ? AND kind = 'upload' ORDER BY created_at ASC",
+                        (conversation_id, latest_existing["id"]),
+                    ).fetchall()
+                requested_attachment_ids = [row["id"] for row in linked]
         if requested_attachment_ids:
-            if not persist_user_message:
-                raise ValueError("Attachments can only be added to a new user message.")
             if len(requested_attachment_ids) > 8 or len(set(requested_attachment_ids)) != len(requested_attachment_ids):
                 raise ValueError("Attach up to 8 distinct files per message.")
             for attachment_id in requested_attachment_ids:
