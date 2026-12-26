@@ -348,7 +348,7 @@ async def stream_chat(
 
         runtime_context = (
             _runtime_time_context()
-            + "\\n\\nUser response conventions: use dd/mm/yyyy dates, hh:mm AM/PM, "
+            + "\n\nUser response conventions: use dd/mm/yyyy dates, hh:mm AM/PM, "
               "metric/SI units (m, cm, km, kg, °C), and Indian number/currency "
               "conventions where appropriate."
         )
@@ -359,7 +359,7 @@ async def stream_chat(
         else:
             assistant_profile["system_prompt"] = (
                 str(assistant_profile.get("system_prompt", "")).strip()
-                + "\\n\\n" + runtime_context
+                + "\n\n" + runtime_context
             )
 
         # 3b. Add only explicitly enabled local skill instructions to this
