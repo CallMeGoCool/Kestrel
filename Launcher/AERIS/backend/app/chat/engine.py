@@ -28,7 +28,7 @@ from app.services.web_search import search as perform_web_search
 from app.services.web_reader import WebReaderError, read_webpage
 from app.services.weather import WeatherLookupError, lookup_weather
 from app.services.file_storage import get_upload
-from app.services.document_processing import prepare_chat_attachments, AttachmentProcessingError
+from app.services.document_processing import prepare_chat_attachments
 from app.skills.manager import load_enabled_instructions
 from app.models.base import ChatChunk, ChatRequest, ModelProvider
 
