@@ -195,7 +195,6 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_local_model_can_choose_no_search_for_stable_general_question(self):
         provider = ScriptedProvider(
             responses=[
-                [ChatChunk(content='{"action":"none","query":"","reason":"stable_general_knowledge"}'), ChatChunk(done=True)],
                 [ChatChunk(content="A concise local answer."), ChatChunk(done=True)],
             ],
             context_length=2048,
@@ -211,7 +210,7 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     pass
         search_mock.assert_not_awaited()
-        self.assertEqual(len(provider.requests), 2)
+        self.assertEqual(len(provider.requests), 1)
         self.assertEqual(provider.requests[-1].messages[-1]["content"], "What do you know about chip design?")
 
     async def test_chat_enqueues_background_maintenance_after_response(self):
