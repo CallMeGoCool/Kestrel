@@ -80,6 +80,22 @@ The gallery serves and deletes AERIS-managed copies from these folders. The
 original ComfyUI output or temporary file is left untouched. Recent completed
 jobs are lazily backfilled when they are still available from ComfyUI.
 
+## Chat file attachments
+
+The first attachment-storage layer is available through:
+- `POST /api/files/{conversation_id}` with the raw file body and an `X-File-Name` header.
+- `GET /api/files/{conversation_id}` to list files attached to a conversation.
+- `GET /api/files/{conversation_id}/{file_id}/download` to retrieve an attachment.
+- `DELETE /api/files/{conversation_id}/{file_id}` to remove an AERIS-managed attachment.
+
+Uploads are limited to 25 MB each and stored under `data/files/uploads/`, with
+metadata recorded in the existing SQLite media table. Supported formats are
+PDF, DOCX, PPTX, XLSX, TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG and WEBP.
+The API checks filename extensions and basic file signatures, uses generated
+storage names, and never accepts a client-supplied storage path. This is the
+storage foundation only: document text extraction, image preprocessing and
+chat-context integration are subsequent steps in the attachment milestone.
+
 ## Chat web-tool routing
 
 When Web Search is enabled, the selected local chat model first decides whether
