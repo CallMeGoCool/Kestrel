@@ -478,10 +478,6 @@ def delete_user_turn(
                 "SELECT id FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
                 (conversation_id, sequence),
             ).fetchall()
-            conn.execute(
-                "DELETE FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
-                (conversation_id, sequence),
-            )
         else:
             removed = conn.execute(
                 """
@@ -490,6 +486,16 @@ def delete_user_turn(
                 """,
                 (conversation_id, sequence, next_user),
             ).fetchall()
+        removed_ids = [item["id"] for item in removed]
+        # Clean provenance before deleting messages because their foreign keys
+        # intentionally use SET NULL to preserve unrelated historical records.
+        _invalidate_derived_state(conn, conversation_id, sequence, removed_ids)
+        if next_user is None:
+            conn.execute(
+                "DELETE FROM messages WHERE conversation_id = ? AND sequence_number >= ?",
+                (conversation_id, sequence),
+            )
+        else:
             conn.execute(
                 """
                 DELETE FROM messages
@@ -497,8 +503,6 @@ def delete_user_turn(
                 """,
                 (conversation_id, sequence, next_user),
             )
-        removed_ids = [item["id"] for item in removed]
-        _invalidate_derived_state(conn, conversation_id, sequence, removed_ids)
         conn.execute(
             "UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
             (conversation_id,),
