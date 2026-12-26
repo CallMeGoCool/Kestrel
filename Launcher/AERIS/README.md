@@ -68,6 +68,28 @@ to 30,000 characters. Search results used by chat are treated as untrusted
 evidence; source links are persisted with the assistant response for display
 in the conversation.
 
+
+## Local image library
+
+AERIS archives completed ComfyUI results into its own data directory:
+- `data/images/generated/` for generated images.
+- `data/images/ai-edits/` for Qwen/FLUX image edits.
+- `data/images/manual-edits/` for manually edited copies.
+
+The gallery serves and deletes AERIS-managed copies from these folders. The
+original ComfyUI output or temporary file is left untouched. Recent completed
+jobs are lazily backfilled when they are still available from ComfyUI.
+
+## Chat web-tool routing
+
+When Web Search is enabled, the selected local chat model first decides whether
+a message needs a web search or a supplied URL should be read. Greetings,
+personal/opinion questions, stable general knowledge and explicit no-web
+requests stay local. Explicit public URLs are read directly; YouTube URLs are
+identified as video pages but are not treated as watched or transcribed videos.
+The backend host's local date, time, timezone and UTC offset are included in
+the assistant context for relative-date and time questions.
+
 ## Existing services
 
 Frontend and backend scaffolds remain independently runnable. Backend command:
