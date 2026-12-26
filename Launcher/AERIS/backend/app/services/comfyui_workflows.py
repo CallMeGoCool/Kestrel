@@ -87,7 +87,7 @@ def build_flux2_klein_workflow(
         "inputs": {"samples": [sampler_id, 0], "vae": ["3", 0]},
     }
     workflow[save_id] = {
-        "class_type": "SaveImage",
+        "class_type": "PreviewImage",
         "inputs": {"filename_prefix": "AERIS/Flux2Klein", "images": [decode_id, 0]},
     }
     return workflow
@@ -143,7 +143,7 @@ def build_flux2_klein_img2img_workflow(
     }
     workflow[decode_id] = {"class_type": "VAEDecode", "inputs": {"samples": [sampler_id, 0], "vae": ["3", 0]}}
     workflow[save_id] = {
-        "class_type": "SaveImage",
+        "class_type": "PreviewImage",
         "inputs": {"filename_prefix": "AERIS/AIEdit", "images": [decode_id, 0]},
     }
     return workflow
