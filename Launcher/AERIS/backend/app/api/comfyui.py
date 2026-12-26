@@ -818,6 +818,43 @@ async def delete_manual_edit(image_id: str):
     return {"deleted": safe_id}
 
 
+_AERIS_IMAGE_ROOT = Path(__file__).resolve().parents[3] / "data" / "images"
+_AERIS_IMAGE_FOLDERS = ("generated", "ai-edits")
+
+
+def _find_aeris_image(image_id: str) -> Path:
+    try:
+        safe_id = str(uuid.UUID(image_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="AERIS image not found.") from exc
+    for folder in _AERIS_IMAGE_FOLDERS:
+        directory = _AERIS_IMAGE_ROOT / folder
+        for extension in ("png", "jpg", "webp"):
+            candidate = directory / f"{safe_id}.{extension}"
+            if candidate.is_file():
+                return candidate
+    raise HTTPException(status_code=404, detail="AERIS image not found.")
+
+
+@router.get("/images/{image_id}")
+async def get_aeris_image(image_id: str, download: bool = Query(default=False)):
+    image_path = _find_aeris_image(image_id)
+    mime = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}.get(image_path.suffix.lower(), "application/octet-stream")
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(image_path.name)}"
+    return Response(content=image_path.read_bytes(), media_type=mime, headers=headers)
+
+
+@router.delete("/images/{image_id}")
+async def delete_aeris_image(image_id: str):
+    """Delete only an image UUID stored inside AERIS-managed generated/AI-edit folders."""
+    image_path = _find_aeris_image(image_id)
+    safe_id = str(uuid.UUID(image_id))
+    image_path.unlink()
+    return {"deleted": safe_id}
+
+
 @router.get("/image")
 async def get_comfyui_image(
     filename: str = Query(min_length=1, max_length=255),
