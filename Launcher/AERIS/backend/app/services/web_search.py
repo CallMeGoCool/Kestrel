@@ -35,14 +35,9 @@ def _environment_file_paths() -> tuple[Path, ...]:
     for existing installations. Existing process environment always wins.
     """
     backend_root = Path(__file__).resolve().parents[2]
-    aeris_root = backend_root.parent
     workspace_root = backend_root.parents[2]
     shared_env = workspace_root / "Projects" / "ResearchAssistant" / ".env"
-    return (
-        shared_env,
-        aeris_root / ".env",
-        backend_root / ".env",
-    )
+    return (shared_env,)
 
 
 def _load_env_files() -> None:
@@ -77,7 +72,6 @@ def provider_status() -> dict[str, Any]:
         ("arxiv", None, False),
     )
     return {
-        "shared_env_path": str(_environment_file_paths()[0]),
         "providers": [
             {
                 "id": name,
