@@ -78,7 +78,7 @@ function App() {
   }, [architecture])
   const effectiveContext = modelMax ? Math.min(contextLimit, modelMax) : contextLimit
   const percent = usage?.prompt_eval_count ? Math.min(100, usage.prompt_eval_count / effectiveContext * 100) : 0
-  const activeProfileName = profiles.find((item) => item.id === profile)?.name ?? 'Universal Chat'
+  const activeProfileName = profiles.find((item) => item.id === profile)?.name ?? 'Default'
   const filtered = conversations.filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
 
   const refreshConversations = useCallback(async () => {
@@ -172,7 +172,7 @@ function App() {
           const first = results[3][0]
           setActive(first)
           setModel(first.model ?? firstModel)
-          setProfile(first.assistant_profile_id ?? '')
+          setProfile(first.assistant_profile_id ?? preferredProfile)
           setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
           await loadMessages(first.id)
           await refreshInspector(first.id)
@@ -247,6 +247,7 @@ function App() {
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
     setActive(null); setMessages([]); setUsage(null); setDraft(''); setError(''); setBusy(false)
+    setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
     setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
   }
@@ -254,10 +255,14 @@ function App() {
     if (busy) return
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setError(''); setActive(item); setModel(item.model ?? models[0]?.name ?? ''); setProfile(item.assistant_profile_id ?? ''); setUsage(null)
+    setError(''); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
+    setProfile(item.assistant_profile_id ?? profiles.find((entry) => entry.is_default)?.id ?? '')
+    setUsage(null)
     const selectedModel = item.model ?? models[0]?.name ?? ''
     setContextLimit(workspacePreferences.context_by_model[selectedModel] ?? 4096)
-    void saveWorkspacePreferences({ model: selectedModel, assistant_profile_id: item.assistant_profile_id })
+    // Opening an older conversation must not overwrite the remembered
+    // assistant preference used when starting the next new chat.
+    void saveWorkspacePreferences({ model: selectedModel })
     try { await loadMessages(item.id); await refreshInspector(item.id) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load conversation.') }
   }
@@ -465,7 +470,7 @@ function App() {
         <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
         <section className="config-strip">
           <div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
-          <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}><option value="">Universal Chat</option>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
+          <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div>
           <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button>
           <div className="config-spacer" /><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button ref={toolsTriggerRef} className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button>
