@@ -130,6 +130,8 @@ def _obvious_search_request(text: str) -> bool:
 def _obvious_no_search_request(text: str) -> bool:
     """Keep stable educational questions in the model's own knowledge path."""
     value = (text or "").strip().lower()
+    if re.search(r"\\b(?:current time|what time is it|time right now)\\b", value):
+        return True
     if re.search(r"\b(latest|recent|current|today|tonight|this week|this month|live|forecast|weather)\b", value):
         return False
     return bool(re.match(
@@ -376,6 +378,12 @@ async def stream_chat(
                 target_url = urls[0]
                 hostname = (urlsplit(target_url).hostname or "").lower()
                 if hostname == "youtube.com" or hostname.endswith(".youtube.com") or hostname == "youtu.be":
+                    assistant_profile["system_prompt"] = str(assistant_profile.get("system_prompt", "")).strip() + (
+                        "\\n\\nVideo-link limitation: the current AERIS reader does not play videos or retrieve their transcripts. "
+                        "When a supplied URL is a video, clearly say you cannot inspect its actual audio or visuals. "
+                        "Do not guess its topic from the URL, title, unrelated search results, or common video patterns. "
+                        "Only discuss video content if a transcript or description was actually supplied."
+                    )
                     page = {
                         "url": target_url, "title": "YouTube video page",
                         "description": "Video content and transcript are not extracted by the current webpage reader.",
