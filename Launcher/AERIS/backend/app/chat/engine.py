@@ -118,10 +118,28 @@ def _explicitly_disables_web(text: str) -> bool:
 
 def _obvious_search_request(text: str) -> bool:
     value = (text or "").lower()
-    if re.search(r"\b(search (?:the )?web|look (?:it )?up|find (?:online|on the web)|research)\b", value):
+    # A request for the host clock is answered directly and must never be
+    # mistaken for a request to search the web.
+    if _is_current_time_request(value):
+        return False
+    if re.search(
+        r"\b(search (?:the )?web|look (?:it )?up|look into (?:the )?(?:net|internet|web)|"
+        r"check (?:the )?(?:net|internet|web)|find (?:online|on the web)|research)\b",
+        value,
+    ):
         return True
     return bool(re.search(
-        r"\b(latest|recent|today|this week|this month|weather|forecast|live price|current price|current status)\b",
+        r"\b(latest|recent|today|this week|this month|weather|forecast|live price|"
+        r"current|currently|so far|box office|earnings|reviews?|ratings?)\b",
+        value,
+    ))
+
+
+def _is_current_time_request(text: str) -> bool:
+    value = (text or "").strip().lower()
+    return bool(re.search(
+        r"\b(?:current time|what time is it|time right now|time currently|"
+        r"tell me the time|what(?:'s| is) the time)\b",
         value,
     ))
 
@@ -455,22 +473,6 @@ async def stream_chat(
                             f"\n[{index}] {item.get('title', 'Untitled')}\nURL: {item.get('url', '')}\n"
                             f"Snippet: {item.get('snippet', '')}"
                         )
-                search_context = search_response.get("results", [])
-                for item in search_context:
-                    url = str(item.get("url", ""))
-                    if not url.startswith(("https://", "http://")):
-                        continue
-                    search_sources.append({
-                        "title": str(item.get("title", "Untitled"))[:500],
-                        "url": url[:2048], "snippet": str(item.get("snippet", ""))[:1000],
-                    })
-                search_sources = search_sources[:8]
-                for index, item in enumerate(search_context, len(web_evidence) + 1):
-                    web_evidence.append(
-                        f"\n[{index}] {item.get('title', 'Untitled')}\nURL: {item.get('url', '')}\n"
-                        f"Snippet: {item.get('snippet', '')}"
-                    )
-
         if not web_evidence:
             assistant_profile["system_prompt"] = str(assistant_profile.get("system_prompt", "")).strip() + (
                 "\n\nNo external web retrieval was performed for this turn. Do not claim to have searched, "
@@ -614,6 +616,26 @@ async def stream_chat(
             keep_alive=keep_alive,
             context_length=context_length,
         )
+
+        # Current-time questions are answered from the host clock directly.
+        # A language model must not be allowed to estimate or hallucinate a time.
+        if _is_current_time_request(user_content):
+            now = datetime.now().astimezone()
+            zone = now.tzname() or "local time"
+            exact_time = (
+                f"It's currently **{now:%I:%M %p}** on "
+                f"{now:%A}, {now:%d/%m/%Y} ({zone})."
+            )
+            _save_assistant_response(
+                conversation_id=conversation_id,
+                content=exact_time,
+                usage={},
+                finish_reason="stop",
+                sources=[],
+                path=path,
+            )
+            yield ChatChunk(content=exact_time, done=True, finish_reason="stop")
+            return
 
         # 12. Generate and stream the response.
         assistant_content = []
