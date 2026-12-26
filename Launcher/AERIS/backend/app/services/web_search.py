@@ -27,12 +27,27 @@ DEFAULT_MAX_RESULTS = 8
 MAX_RESULTS_LIMIT = 20
 
 
-def _load_env_files() -> None:
-    """Load simple KEY=VALUE entries without requiring python-dotenv."""
+def _environment_file_paths() -> tuple[Path, ...]:
+    """Return shared and AERIS-local environment files in precedence order.
+
+    The shared ResearchAssistant file is the single preferred home for
+    provider credentials. AERIS-local files remain supported as fallbacks
+    for existing installations. Existing process environment always wins.
+    """
     backend_root = Path(__file__).resolve().parents[2]
     aeris_root = backend_root.parent
+    workspace_root = backend_root.parents[2]
+    shared_env = workspace_root / "Projects" / "ResearchAssistant" / ".env"
+    return (
+        shared_env,
+        aeris_root / ".env",
+        backend_root / ".env",
+    )
 
-    for env_path in (aeris_root / ".env", backend_root / ".env"):
+
+def _load_env_files() -> None:
+    """Load simple KEY=VALUE entries without requiring python-dotenv."""
+    for env_path in _environment_file_paths():
         if not env_path.is_file():
             continue
         try:
@@ -46,7 +61,33 @@ def _load_env_files() -> None:
                 if key and key not in os.environ:
                     os.environ[key] = value
         except OSError:
-            logger.warning("Unable to read AERIS environment file: %s", env_path)
+            # Never log environment values; the path alone is safe to report.
+            logger.warning("Unable to read environment file: %s", env_path)
+
+
+def provider_status() -> dict[str, Any]:
+    """Expose provider readiness without ever returning credential values."""
+    providers = (
+        ("tavily", "TAVILY_API_KEY", True),
+        ("exa", "EXA_API_KEY", True),
+        ("langsearch", "LANGSEARCH_API_KEY", True),
+        ("firecrawl", "FIRECRAWL_API_KEY", True),
+        ("serpapi", "SERPAPI_KEY", True),
+        ("github", "GITHUB_PAT", False),
+        ("arxiv", None, False),
+    )
+    return {
+        "shared_env_path": str(_environment_file_paths()[0]),
+        "providers": [
+            {
+                "id": name,
+                "configured": bool(os.getenv(key)) if key else True,
+                "requires_key": requires_key,
+            }
+            for name, key, requires_key in providers
+        ],
+        "default_order": list(GENERAL_FALLBACK_ORDER),
+    }
 
 
 _load_env_files()
