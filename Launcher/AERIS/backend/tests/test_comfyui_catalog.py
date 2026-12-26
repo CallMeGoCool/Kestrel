@@ -28,7 +28,7 @@ class ComfyUIModelCatalogTests(unittest.TestCase):
             "EmptyFlux2LatentImage": {},
             "KSampler": {},
             "VAEDecode": {},
-            "SaveImage": {},
+            "PreviewImage": {},
             "LoadImage": {"input": {"required": {"image": [["reference.png"]]}}},
             "ImageScale": {"input": {"required": {
                 "image": ["IMAGE", {}],
