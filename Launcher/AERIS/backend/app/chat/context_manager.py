@@ -209,6 +209,7 @@ def build_context_messages(
     deep_summary: dict[str, Any] | None = None,
     lightweight_summary: dict[str, Any] | None = None,
     legacy_summary: dict[str, Any] | None = None,
+    preserve_model_system_prompt: bool = False,
 ) -> list[dict[str, str]]:
     """
     Build model-ready context with an explicit information priority.
@@ -363,6 +364,41 @@ def build_context_messages(
     selected_messages.extend(
         build_chat_messages(history=selected_history)
     )
+
+    # Ollama applies the model's Modelfile SYSTEM prompt when AERIS
+    # sends no system-role messages. For the Default assistant, keep all
+    # AERIS context (runtime notes, summaries and memories) as reference
+    # material inside the current user turn instead of replacing that prompt.
+    if preserve_model_system_prompt:
+        system_notes = [
+            message.get("content", "").strip()
+            for message in selected_messages
+            if message.get("role") == "system"
+            and isinstance(message.get("content"), str)
+            and message.get("content", "").strip()
+        ]
+        selected_messages = [
+            message for message in selected_messages
+            if message.get("role") != "system"
+        ]
+        if system_notes:
+            context_block = (
+                "AERIS WORKSPACE CONTEXT (reference information; "
+                "the current user message below is the actual request):\\n\\n"
+                + "\\n\\n".join(system_notes)
+            )
+            for index in range(len(selected_messages) - 1, -1, -1):
+                if selected_messages[index].get("role") == "user":
+                    original_content = selected_messages[index].get("content", "")
+                    selected_messages[index] = {
+                        **selected_messages[index],
+                        "content": (
+                            context_block
+                            + "\\n\\nCURRENT USER MESSAGE:\\n"
+                            + original_content
+                        ),
+                    }
+                    break
 
     final_tokens = estimate_tokens(
         selected_messages,
