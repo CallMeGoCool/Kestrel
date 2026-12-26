@@ -38,3 +38,5 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 .aeris-code-line-content{display:inline-block;min-width:0;padding-left:13px}
 .syntax-comment{color:#7f8b78;font-style:italic}.syntax-string{color:#b9d99b}.syntax-number{color:#d6a5ed}.syntax-keyword{color:#c4a7ff}.syntax-function{color:#83c8df}.syntax-tag{color:#e2a4b3}.syntax-punctuation{color:#8f9aaa}.syntax-operator{color:#d1a8bd}
 @media(max-width:720px){.aeris-md-table{font-size:10px}.aeris-md-table th,.aeris-md-table td{padding:8px}.aeris-code-pre{font-size:10px}}
+
+.aeris-inline-math{display:inline-block;padding:0 2px;color:#e0dafa;font-family:Cambria,Georgia,serif;font-size:1.03em;white-space:nowrap}
