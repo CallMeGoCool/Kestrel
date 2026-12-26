@@ -476,6 +476,39 @@ class ChatEngineTests(unittest.IsolatedAsyncioTestCase):
             "Hello from AERIS!",
         )
 
+    async def test_default_assistant_preserves_native_model_system_prompt(self):
+        profile = create_profile(
+            name="Default",
+            system_prompt="",
+            settings={"preserve_model_system_prompt": True},
+            is_default=True,
+            path=self.db_path,
+        )
+        provider = FakeProvider(context_length=4096)
+
+        async for _ in stream_chat(
+            conversation_id=self.conversation_id,
+            user_content="Tell me about yourself.",
+            provider=provider,
+            path=self.db_path,
+        ):
+            pass
+
+        self.assertEqual(profile["name"], "Default")
+        self.assertTrue(provider.request.messages)
+        self.assertFalse(
+            any(message["role"] == "system" for message in provider.request.messages),
+            "Default must not send a system-role message that overrides Ollama's Modelfile SYSTEM.",
+        )
+        self.assertIn(
+            "CURRENT RUNTIME DATE AND TIME",
+            provider.request.messages[-1]["content"],
+        )
+        self.assertIn(
+            "CURRENT USER MESSAGE:",
+            provider.request.messages[-1]["content"],
+        )
+
     async def test_assistant_profile_is_loaded(self):
         profile = create_profile(
             name="Test assistant",
