@@ -4,8 +4,8 @@ AERIS-local web search service.
 This is an isolated AERIS implementation. It does not modify or import the
 existing ResearchAssistant search service.
 
-Environment variables are read from the process environment and, when
-present, from backend/.env and AERIS/.env. Existing process variables win.
+Provider credentials are read from the process environment and the shared
+ResearchAssistant .env file. Existing process variables win.
 """
 
 from __future__ import annotations
