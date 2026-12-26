@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.database import get_setting, set_setting
+from app.database import get_setting, set_setting\nfrom app.chat.profiles import get_default_profile, get_profile
 
 router = APIRouter(prefix="/preferences", tags=["Workspace preferences"])
 
@@ -28,6 +28,17 @@ class PreferencesUpdate(BaseModel):
 def read_preferences():
     stored = get_setting("aeris.workspace.preferences", {})
     result = {**DEFAULTS, **(stored if isinstance(stored, dict) else {})}
+
+    # The workspace remembers the last assistant explicitly selected. If
+    # that preference is absent or its profile was deleted, fall back to
+    # the profile marked as the default assistant.
+    preferred_profile_id = result.get("assistant_profile_id")
+    if not preferred_profile_id or get_profile(preferred_profile_id) is None:
+        default_profile = get_default_profile()
+        result["assistant_profile_id"] = (
+            default_profile["id"] if default_profile else None
+        )
+
     contexts = result.get("context_by_model")
     if not isinstance(contexts, dict):
         result["context_by_model"] = {}
