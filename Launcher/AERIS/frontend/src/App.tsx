@@ -8,6 +8,7 @@ type Model = { name: string; size?: number; details?: { family?: string; paramet
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
+type PendingAttachment = { file: File; id?: string }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type WebSource = { title: string; url: string; snippet?: string }
@@ -43,6 +44,8 @@ function App() {
   const [thinking, setThinking] = useState(false)
   const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
   const [draft, setDraft] = useState('')
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [search, setSearch] = useState('')
@@ -246,7 +249,7 @@ function App() {
     abortRef.current?.abort()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setActive(null); setMessages([]); setUsage(null); setDraft(''); setError(''); setBusy(false)
+    setActive(null); setMessages([]); setUsage(null); setDraft(''); setPendingAttachments([]); setError(''); setBusy(false)
     setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
     setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
@@ -255,7 +258,7 @@ function App() {
     if (busy) return
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setError(''); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
+    setError(''); setPendingAttachments([]); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
     setProfile(item.assistant_profile_id ?? profiles.find((entry) => entry.is_default)?.id ?? '')
     setUsage(null)
     const selectedModel = item.model ?? models[0]?.name ?? ''
@@ -305,15 +308,18 @@ function App() {
 
 
   async function send(contentOverride?: string, persistUserMessage = true) {
-    const content = (contentOverride ?? draft).trim()
-    if (!content || busy || !model) return
+    const queuedAttachments = persistUserMessage ? pendingAttachments : []
+    const typedContent = (contentOverride ?? draft).trim()
+    const content = typedContent || (queuedAttachments.length ? 'Please review the attached file(s).' : '')
+    if ((!content && !queuedAttachments.length) || busy || !model) return
+    if (persistUserMessage && imageMode && queuedAttachments.length) { setError('Please turn Image mode off before attaching files.'); return }
     const imageRefinementModel = persistUserMessage && imageMode ? models.find((item) => /qwen3\.5/i.test(item.name))?.name : undefined
     if (persistUserMessage && imageMode && !imageRefinementModel) { setError('Image mode needs an installed Qwen3.5 model. Install or select one in Ollama, then try again.'); return }
     const localUserId = 'local-' + Date.now()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
     setDraft(''); setError(''); setBusy(true); setUsage(null)
-    if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: {} }])
+    if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: { attachments: queuedAttachments.map((item) => ({ name: item.file.name })) } }])
     const controller = new AbortController()
     abortRef.current = controller
     let conversation: Conversation | null = active
@@ -325,6 +331,32 @@ function App() {
         })
         setActive(conversation)
         setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
+      }
+      const uploadedAttachmentIds: string[] = []
+      if (persistUserMessage && queuedAttachments.length) {
+        for (const attachment of queuedAttachments) {
+          let fileId = attachment.id
+          if (!fileId) {
+            const uploadResponse = await fetch(API + '/api/files/' + conversation.id, {
+              method: 'POST',
+              headers: {
+                'Content-Type': attachment.file.type || 'application/octet-stream',
+                'X-File-Name': encodeURIComponent(attachment.file.name),
+              },
+              body: attachment.file,
+              signal: controller.signal,
+            })
+            if (!uploadResponse.ok) {
+              let detail = 'Could not upload ' + attachment.file.name
+              try { const body = await uploadResponse.json(); detail = body.detail ?? detail } catch { /* non-JSON error */ }
+              throw new Error(detail)
+            }
+            const saved = await uploadResponse.json() as { id: string }
+            fileId = saved.id
+            setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file ? { ...entry, id: fileId } : entry))
+          }
+          uploadedAttachmentIds.push(fileId)
+        }
       }
       if (imageMode && imageRefinementModel) {
         const imageResult = await api<{ intent: 'image' | 'chat'; messages?: Message[] }>('/tools/comfyui/chat-generate', {
@@ -350,7 +382,7 @@ function App() {
       }
       const response = await fetch(API + '/api/chat/' + conversation.id, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, think: thinking, web_search: webSearch, persist_user_message: persistUserMessage, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
+        body: JSON.stringify({ content, think: thinking, web_search: webSearch, persist_user_message: persistUserMessage, attachment_ids: uploadedAttachmentIds, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
         signal: controller.signal,
       })
       if (!response.ok || !response.body) {
@@ -392,6 +424,7 @@ function App() {
       setActive(latest)
       await loadMessages(latest.id)
       await refreshInspector(latest.id)
+      if (persistUserMessage && queuedAttachments.length) setPendingAttachments([])
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(reason instanceof Error ? reason.message : 'Generation failed.')
       setDraft(content)
@@ -519,7 +552,7 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} /><div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button className="attach-button" title="Attachments are planned for a later milestone" disabled>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={!draft.trim() || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.xml,.html,.png,.jpg,.jpeg,.webp" onChange={(event) => { const selected = Array.from(event.target.files ?? []); setPendingAttachments((items) => [...items, ...selected.filter((file) => !items.some((item) => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified))].slice(0, 8)); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((item, index) => <span className="pending-attachment" key={item.file.name + item.file.lastModified + index} title={item.file.name}>{item.file.name}<button type="button" aria-label={'Remove ' + item.file.name} onClick={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} disabled={busy}>×</button></span>)}</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button className="attach-button" title="Attachments are planned for a later milestone" disabled>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={!draft.trim() || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       <aside className="inspector-panel">
