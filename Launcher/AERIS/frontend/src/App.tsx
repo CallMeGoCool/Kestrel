@@ -55,21 +55,22 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
   disabled: boolean
   onRemove: () => void
 }) {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const previewRef = useRef<HTMLImageElement | null>(null)
+  const isImage = IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
   useEffect(() => {
-    if (!IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))) {
-      setPreviewUrl(null)
-      return
-    }
+    if (!isImage) return
     const url = URL.createObjectURL(item.file)
-    setPreviewUrl(url)
-    return () => URL.revokeObjectURL(url)
-  }, [item.file])
+    if (previewRef.current) previewRef.current.src = url
+    return () => {
+      if (previewRef.current) previewRef.current.removeAttribute('src')
+      URL.revokeObjectURL(url)
+    }
+  }, [item.file, isImage])
 
   return (
     <div className="pending-attachment" title={item.file.name}>
-      {previewUrl
-        ? <img className="pending-attachment-preview" src={previewUrl} alt={item.file.name} />
+      {isImage
+        ? <img ref={previewRef} className="pending-attachment-preview" alt={item.file.name} />
         : <span className="pending-attachment-type">{fileExtension(item.file.name).slice(1).toUpperCase()}</span>}
       <span className="pending-attachment-name">{item.file.name}<small>{formatFileSize(item.file.size)}</small></span>
       <button type="button" aria-label={'Remove ' + item.file.name} onClick={onRemove} disabled={disabled}>×</button>
