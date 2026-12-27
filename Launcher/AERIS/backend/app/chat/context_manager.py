@@ -135,10 +135,20 @@ def _active_summary_segments(
         used_tokens += cost
 
     selected.sort(key=lambda item: item[0])
-    latest_checkpoint = max(
-        indexed,
-        key=lambda item: item[0],
-    )[1]
+    latest_checkpoint = (
+        max(
+            (
+                item for item in indexed
+                if any(
+                    selected_message is item[1]
+                    for _, selected_message in selected
+                )
+            ),
+            key=lambda item: item[0],
+        )[1]
+        if selected
+        else None
+    )
     return [message for _, message in selected], latest_checkpoint
 
 
@@ -457,7 +467,7 @@ def build_context_messages(
     # Archived summary segments supersede the legacy rolling summary layers.
     # The old single-summary path remains active for existing databases until
     # segment storage has been populated by the maintenance worker.
-    if segment_messages:
+    if summary_segments:
         selected_messages.extend(segment_messages)
     else:
         summary_layers = [
