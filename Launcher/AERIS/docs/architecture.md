@@ -27,7 +27,7 @@ FastAPI application
   +-- Conversation and message APIs
   +-- Chat orchestration engine
   |     +-- Assistant profile
-  |     +-- Context manager (history, summaries, memories)
+  |     +-- Context manager (history, summary segments, memories)
   |     +-- Attachment preparation
   |     +-- Tool-intent routing / web evidence
   |     +-- Skill instruction loading
@@ -56,7 +56,7 @@ Location: `frontend/src/`
 | File | Responsibility |
 |---|---|
 | `main.tsx` | React application entry point |
-| `App.tsx` | Main workspace, conversation lifecycle, composer, streaming, model/profile selection, tools/skills controls and attachment picker |
+| `App.tsx` | Main workspace, conversation lifecycle, composer, streaming, model/profile selection, tools/skills controls, file picker, drag-and-drop and pending attachments |
 | `App.css`, `index.css` | Workspace and global styling |
 | `MessageRenderer.tsx` | Custom Markdown-like message renderer, including headings, lists, quotes, tables, inline formatting, math-like notation and syntax-highlighted code blocks |
 | `MessageRenderer.css` | Message renderer styling |
@@ -67,7 +67,7 @@ Location: `frontend/src/`
 
 The message renderer is custom code, not a full standards-compliant Markdown implementation. It currently handles common formatting and Markdown tables. A general chart renderer is not established by the presence of the database's `chart` media kind.
 
-The composer currently exposes a file picker and pending-attachment chips. The inspected `App.tsx` does not implement drag-and-drop event handling.
+The chat composer supports both its file picker and drag-and-drop onto the chat workspace. Pending attachments are shown before sending and can be removed. The frontend enforces the eight-file and 25 MB-per-file limits, allows up to four image files, rejects unsupported extensions and duplicate selections, and warns when image/video input requires a vision-capable model. These UI checks improve usability; backend validation remains authoritative.
 
 ## 4. Backend
 
@@ -84,7 +84,7 @@ Location: `backend/app/`
 - `api/tools.py`: tool catalogue and persisted enable/disable state.
 - `api/skills.py`: local skill discovery and activation.
 - `api/search.py`: search provider status, search and webpage reading.
-- `api/memory.py`, `api/inspection.py`: memory and context inspection.
+- `api/memory.py`, `api/inspection.py`: memory candidate review, maintenance status, and context/memory inspection.
 - `api/comfyui.py`: ComfyUI status, model catalogue, workflow, prompt preparation, image editing, jobs and image-library operations.
 - `api/preferences.py`: workspace preferences.
 
@@ -93,7 +93,7 @@ Location: `backend/app/`
 - `chat/engine.py`: the central orchestration path. It loads the conversation and profile, handles enabled tool routing, prepares attachments, retrieves context and memories, calls the provider, streams chunks and persists completed responses.
 - `chat/context.py`: creates the base system/user/assistant context representation and preserves Ollama image payloads on user messages.
 - `chat/context_manager.py`: budgets context and selects recent/relevant summary segments, memories and recent raw messages.
-- `chat/summaries.py`, `chat/summarization.py`, `chat/summary_segments.py`: compatibility summaries, hierarchical quick/deep generation and immutable range-based summary storage.
+- `chat/summaries.py`, `chat/summarization.py`, `chat/summary_segments.py`: compatibility summary storage, quick/deep generation and immutable range-based summary records.
 - `chat/history_retrieval.py`: bounded lexical retrieval of older original messages when they match the current request.
 - `chat/profiles.py`: assistant profile persistence.
 - `chat/seed_assistants.py`: reserved starter profiles, including Default and Universal Chat.
@@ -107,7 +107,7 @@ Location: `backend/app/`
 
 ### Services
 
-- `services/document_processing.py`: document extraction, image preprocessing and bounded attachment context preparation.
+- `services/document_processing.py`: document extraction, image preprocessing, video-frame sampling, optional audio transcription and bounded attachment context preparation.
 - `services/file_storage.py`: safe upload validation, storage and metadata lookup.
 - `services/gpu_resource_manager.py`: exclusive GPU handoff between Ollama and ComfyUI.
 - `services/comfyui_manager.py`: ComfyUI lifecycle/status/job management and AERIS image archival.
@@ -118,7 +118,7 @@ Location: `backend/app/`
 
 ### Memory and skills
 
-- `memory/`: memory candidate extraction, validation, retrieval, maintenance and background jobs.
+- `memory/`: evidence-linked memory candidate extraction, validation, scoped storage, retrieval, maintenance and persistent background jobs.
 - `skills/manager.py`: discovers local skill manifests and instructions, persists activation state and loads enabled instructions.
 
 ## 5. Main request paths
@@ -129,20 +129,23 @@ Location: `backend/app/`
 2. FastAPI validates the payload and opens an SSE response.
 3. `chat/engine.py` loads the conversation, active model and assistant profile.
 4. Enabled tools are considered; web evidence is retrieved only when appropriate and permitted.
-5. The context manager combines the latest raw exchange with recent/relevant summary segments and validated memories within a conservative token budget. Older summary segments remain in the archive and are retrieved only when the current request matches them.
+5. The context manager combines recent raw messages, recent/relevant summary segments and validated memories within a conservative token budget. Older summary segments and original messages can be retrieved when relevant to the current request.
 6. The provider adapter sends a request to Ollama.
 7. Chunks are streamed to the browser and the completed assistant response is persisted.
 
 ### Attachment chat
 
-1. The frontend uploads each selected file to `POST /api/files/{conversation_id}`.
-2. The upload is validated and stored under the AERIS data root; a media row records its metadata.
-3. The frontend sends the returned attachment IDs with the chat request.
-4. The chat engine verifies that every file belongs to the same conversation.
-5. The document processor extracts text or prepares image bytes.
-6. The prepared content is added to a model-facing copy of the latest user message.
-7. Ollama receives text and, for vision-capable models, image payloads.
-8. Original messages and attachment files remain stored separately from temporary extracted context.
+1. The frontend accepts files through the picker or drag-and-drop and applies early type/count/size checks.
+2. Each selected file is uploaded to `POST /api/files/{conversation_id}`.
+3. The backend validates and stores the upload under the AERIS data root; a media row records its metadata.
+4. The frontend sends the returned attachment IDs with the chat request.
+5. The chat engine verifies that every file belongs to the same conversation.
+6. The document processor extracts text or prepares bounded image/video/audio derivatives.
+7. Prepared text and visual payloads are added to a model-facing copy of the latest user message.
+8. Ollama receives text and, where required, image payloads for a vision-capable model.
+9. Original messages and attachment files remain stored separately from temporary extracted context.
+
+Video processing samples up to four representative frames and can attempt audio transcription when the optional local Whisper model is configured. Audio-only attachments are transcribed locally. Scanned PDF pages are rendered for vision analysis when the optional PDFium dependency is installed; this is not a standalone OCR pipeline. See [Multimodal attachments](multimodal.md) for limits and dependency details.
 
 ### Image Studio
 
