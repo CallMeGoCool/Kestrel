@@ -191,7 +191,11 @@ def render_pdf_pages(path: str | Path, page_indexes: list[int], limit: int) -> l
             image = None
             try:
                 bitmap = page.render(scale=1.25)
-                image = bitmap.to_pil().convert("RGB")
+                source_image = bitmap.to_pil()
+                try:
+                    image = source_image.convert("RGB")
+                finally:
+                    source_image.close()
                 if image.width * image.height > 50_000_000:
                     raise AttachmentProcessingError("A rendered PDF page exceeds the safe image-size limit.")
                 image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
