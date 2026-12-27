@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from app.chat.conversations import get_conversation, get_messages
-from app.chat.summaries import get_summary
 from app.chat.summarization import summarize_conversation_hierarchical
 from app.chat.summary_segments import get_latest_summary_segment
 from app.chat.context_manager import estimate_tokens
