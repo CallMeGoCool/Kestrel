@@ -9,7 +9,8 @@ from typing import Any
 
 from app.chat.conversations import get_conversation, get_messages
 from app.chat.summaries import get_summary
-from app.chat.summarization import summarize_conversation
+from app.chat.summarization import summarize_conversation_hierarchical
+from app.chat.summary_segments import get_latest_summary_segment
 from app.chat.context_manager import estimate_tokens
 from app.memory.extraction import (
     MEMORY_EXTRACTION_SYSTEM_PROMPT,
@@ -185,7 +186,7 @@ async def process_conversation_maintenance_job(
     if history:
         # Release the model slot after summarisation so waiting chats run.
         async with _maintenance_generation_slot(generation_coordinator):
-            await summarize_conversation(
+            await summarize_conversation_hierarchical(
                 conversation_id=conversation_id,
                 history=history,
                 provider=provider,
@@ -196,23 +197,18 @@ async def process_conversation_maintenance_job(
                 raise_on_error=True,
             )
 
-    # Memory extraction follows the latest successfully persisted summary
-    # checkpoint, regardless of whether it is lightweight or deep. Waiting
-    # for a deep consolidation delayed first-time memories by several cycles.
-    summary_layers = (
-        get_summary(conversation_id, path=path, layer="lightweight"),
-        get_summary(conversation_id, path=path, layer="deep"),
-        get_summary(conversation_id, path=path, layer="legacy"),
+    # Memory extraction follows the newest active segment checkpoint.
+    # Segment consolidation never deletes the source messages or their
+    # historical provenance.
+    latest_segment = get_latest_summary_segment(
+        conversation_id,
+        path=path,
     )
-    checkpoints = [
-        summary.get("through_sequence")
-        for summary in summary_layers
-        if summary is not None
-        and isinstance(summary.get("through_sequence"), int)
-        and not isinstance(summary.get("through_sequence"), bool)
-        and summary.get("through_sequence") > 0
-    ]
-    target_sequence = max(checkpoints, default=0)
+    target_sequence = (
+        int(latest_segment.get("through_sequence") or 0)
+        if latest_segment is not None
+        else 0
+    )
 
     stats = {
         "conversation_id": conversation_id,
