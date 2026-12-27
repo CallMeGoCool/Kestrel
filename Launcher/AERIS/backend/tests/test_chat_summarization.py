@@ -1031,5 +1031,32 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_token_pressure_compacts_older_turns_but_keeps_latest_exchange(self):
+        history = self.create_history(6)
+        for index, message in enumerate(history, start=1):
+            message["sequence_number"] = index
+            message["content"] = f"Turn {index}. " + ("important detail " * 50)
+
+        provider = FakeProvider(chunks=["Compressed first four turns."])
+        segment = await summarize_conversation_hierarchical(
+            conversation_id="c1",
+            history=history,
+            provider=provider,
+            model="test-model",
+            context_length=4096,
+            path=self.db,
+        )
+
+        self.assertEqual(segment["tier"], "quick")
+        self.assertEqual(segment["first_sequence"], 1)
+        self.assertEqual(segment["through_sequence"], 4)
+        prompt = provider.request.messages[-1]["content"]
+        self.assertIn("Turn 1.", prompt)
+        self.assertIn("Turn 4.", prompt)
+        self.assertNotIn("Turn 5.", prompt)
+        self.assertNotIn("Turn 6.", prompt)
+
+
+
 if __name__ == "__main__":
     unittest.main()
