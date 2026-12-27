@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
-from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web
+from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web, _attachment_evidence_instructions
 from app.chat.conversations import (
     add_message,
     create_conversation,
@@ -773,6 +773,13 @@ class WebIntentRoutingTests(unittest.TestCase):
         value = _runtime_time_context()
         self.assertIn("dd/mm/yyyy", value)
         self.assertIn("hh:mm AM/PM", value)
+
+    def test_attached_file_analysis_requires_evidence_and_critical_review(self):
+        value = _attachment_evidence_instructions()
+        self.assertIn("Do not invent, assume", value)
+        self.assertIn("filename and [Page N]", value)
+        self.assertIn("genuinely critical review", value)
+        self.assertIn("Do not use conversation memories", value)
 
 
 class ExistingUserMessageRetryTests(unittest.IsolatedAsyncioTestCase):
