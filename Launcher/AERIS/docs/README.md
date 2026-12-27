@@ -19,6 +19,7 @@ These documents describe the **implemented system as it exists in the source tre
 - [README.md](../README.md) is the quick-start and operational overview.
 - [README_MAIN.md](../README_MAIN.md) is the product constitution and intended product specification. It includes both current direction and future goals; a statement there is not automatically proof that the feature is implemented.
 - [MEMORY_V1.md](../MEMORY_V1.md) documents the memory subsystem.
+- [context-lifecycle.md](context-lifecycle.md) explains rolling summaries, deep consolidation, token budgets and historical retrieval.
 
 These technical documents complement rather than replace those files.
 
