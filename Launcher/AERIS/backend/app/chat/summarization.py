@@ -1209,16 +1209,27 @@ def _sync_legacy_summary_segment(
     if tier == "deep":
         delete_summary(conversation_id, path=path, layer=LIGHTWEIGHT_MODE)
         delete_summary(conversation_id, path=path, layer="legacy")
-    delete_summary(conversation_id, path=path, layer=layer)
-    create_summary(
-        conversation_id=conversation_id,
-        content=segment["content"],
-        through_message_id=segment["through_message_id"],
-        metadata=metadata,
-        path=path,
-        layer=layer,
-        first_sequence=segment["first_sequence"],
-    )
+
+    existing = get_summary(conversation_id, path=path, layer=layer)
+    if existing is not None:
+        update_summary(
+            conversation_id=conversation_id,
+            content=segment["content"],
+            through_message_id=segment["through_message_id"],
+            metadata=metadata,
+            path=path,
+            layer=layer,
+        )
+    else:
+        create_summary(
+            conversation_id=conversation_id,
+            content=segment["content"],
+            through_message_id=segment["through_message_id"],
+            metadata=metadata,
+            path=path,
+            layer=layer,
+            first_sequence=segment["first_sequence"],
+        )
 
 
 async def summarize_conversation_hierarchical(
