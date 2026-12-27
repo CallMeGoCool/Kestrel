@@ -530,6 +530,9 @@ function App() {
         try { detail = (await response.json()).detail ?? detail } catch { /* ignore */ }
         throw new Error(detail)
       }
+      // The request has been accepted. Clear the composer now rather than
+      // keeping the sent files visible throughout the model's generation.
+      if (persistUserMessage && queuedAttachments.length) setPendingAttachments([])
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -564,7 +567,6 @@ function App() {
       setActive(latest)
       await loadMessages(latest.id)
       await refreshInspector(latest.id)
-      if (persistUserMessage && queuedAttachments.length) setPendingAttachments([])
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(reason instanceof Error ? reason.message : 'Generation failed.')
       setDraft(content)
@@ -675,7 +677,7 @@ function App() {
                 <div className="message-body">
                   <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
                   {attachments.length > 0 && <div className="message-attachment-list">{attachments.map((attachment, index) => <span className="message-attachment-chip" key={(attachment.name ?? 'file') + index}>⌁ {attachment.name ?? 'Attachment'}</span>)}</div>}
-                  {editingMessageId === item.id ? <div className="message-edit"><textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={Math.min(8, Math.max(3, editDraft.split('\n').length))} autoFocus /><div><button onClick={() => void saveEditedMessage(item)} disabled={!editDraft.trim() || busy}>Save & regenerate</button><button onClick={() => { setEditingMessageId(null); setEditDraft('') }}>Cancel</button></div></div> : <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>}
+                  {editingMessageId === item.id ? <div className="message-edit">{attachments.length > 0 && <div className="message-attachment-list"><span className="message-attachment-chip">Attachments retained for regeneration: {attachments.map((attachment) => attachment.name ?? 'Attachment').join(', ')}</span></div>}<textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={Math.min(8, Math.max(3, editDraft.split('\n').length))} autoFocus /><div><button onClick={() => void saveEditedMessage(item)} disabled={!editDraft.trim() || busy}>Save & regenerate</button><button onClick={() => { setEditingMessageId(null); setEditDraft('') }}>Cancel</button></div></div> : <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>}
                   {item.role === 'assistant' && sources.length > 0 && <details className="message-sources"><summary>Sources</summary><ol>{sources.map((source, index) => <li key={source.url + index}><a href={source.url} target="_blank" rel="noreferrer noopener">[{index + 1}] {source.title}</a></li>)}</ol></details>}
                   {!item.id.startsWith('local-') && !item.id.startsWith('assistant-') && <div className="message-actions">
                     {item.role === 'user' ? <>
