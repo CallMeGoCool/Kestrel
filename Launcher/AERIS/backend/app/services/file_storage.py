@@ -19,9 +19,14 @@ ALLOWED_EXTENSIONS = {
     ".pdf", ".docx", ".pptx", ".xlsx",
     ".txt", ".md", ".csv", ".json", ".xml", ".html",
     ".png", ".jpg", ".jpeg", ".webp",
+    ".mp4", ".mov", ".mkv", ".webm",
+    ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac",
 }
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-DOCUMENT_EXTENSIONS = ALLOWED_EXTENSIONS - IMAGE_EXTENSIONS
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac"}
+MEDIA_EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
+DOCUMENT_EXTENSIONS = ALLOWED_EXTENSIONS - IMAGE_EXTENSIONS - MEDIA_EXTENSIONS
 
 
 class FileUploadError(ValueError):
@@ -38,7 +43,7 @@ def _safe_name(filename: str) -> tuple[str, str]:
     if suffix not in ALLOWED_EXTENSIONS:
         raise FileUploadError(
             "Unsupported file type. Supported: PDF, DOCX, PPTX, XLSX, "
-            "TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG and WEBP."
+            "TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG, WEBP, MP4, MOV, MKV, WEBM, WAV, MP3, M4A, FLAC, OGG, OPUS and AAC."
         )
     stem = Path(leaf).stem.strip() or "attachment"
     return (stem[:120] + suffix, suffix)
@@ -62,6 +67,24 @@ def _validate_signature(data: bytes, suffix: str) -> None:
             data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise FileUploadError("Text files must use UTF-8 encoding.") from exc
+    if suffix == ".wav" and not (data.startswith(b"RIFF") and data[8:12] == b"WAVE"):
+        raise FileUploadError("The file does not have a valid WAV signature.")
+    if suffix == ".flac" and not data.startswith(b"fLaC"):
+        raise FileUploadError("The file does not have a valid FLAC signature.")
+    if suffix in {".ogg", ".opus"} and not data.startswith(b"OggS"):
+        raise FileUploadError("The file does not have a valid OGG/Opus signature.")
+    if suffix == ".mp3" and not (
+        data.startswith(b"ID3") or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0)
+    ):
+        raise FileUploadError("The file does not have a valid MP3 signature.")
+    if suffix == ".aac" and not (
+        len(data) > 1 and data[0] == 0xFF and data[1] & 0xF6 == 0xF0
+    ):
+        raise FileUploadError("The file does not have a valid AAC signature.")
+    if suffix in {".m4a", ".mp4", ".mov"} and b"ftyp" not in data[:32]:
+        raise FileUploadError("The file does not have a valid ISO Base Media (M4A/MP4/MOV) signature.")
+    if suffix in {".mkv", ".webm"} and not data.startswith(b"\\x1a\\x45\\xdf\\xa3"):
+        raise FileUploadError("The file does not have a valid Matroska/WebM signature.")
 
 
 def _serialize(row) -> dict[str, Any]:
