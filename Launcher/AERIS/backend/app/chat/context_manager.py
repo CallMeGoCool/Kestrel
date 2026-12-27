@@ -158,7 +158,7 @@ class ContextBudgetError(ValueError):
 
 def estimate_tokens(
     messages: list[dict[str, Any]],
-    characters_per_token: int = 4,
+    characters_per_token: int = 3,
 ) -> int:
     """Estimate message tokens with a lightweight character heuristic."""
 
