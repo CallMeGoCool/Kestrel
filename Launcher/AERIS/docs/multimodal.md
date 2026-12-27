@@ -99,7 +99,7 @@ Implementation: `backend/app/services/document_processing.py`.
 - Rejects PDFs above 500 pages.
 - Stops extraction at the configured maximum of 2,000,000 extracted characters.
 
-**Scanned-page support:** when a page has no extractable text layer, AERIS can use optional PyMuPDF to render that page to a bounded JPEG and pass it through the same Ollama vision input path as an uploaded image. At most 4 visual attachments are sent per message across uploaded images and rendered PDF pages. The model must advertise the `vision` capability.
+**Scanned-page support:** when a page has no extractable text layer, AERIS can use optional pypdfium2 / PDFium to render that page to a bounded JPEG and pass it through the same Ollama vision input path as an uploaded image. At most 4 visual attachments are sent per message across uploaded images and rendered PDF pages. The model must advertise the `vision` capability.
 
 This is vision-based page interpretation, not a standalone OCR engine. It can interpret visible text, diagrams and layout to the extent supported by the selected vision model. It does not yet perform OCR with deterministic text boxes, preserve document layout as structured data, or render every page of a long scanned PDF. Pages beyond the visual limit are explicitly reported as omitted.
 
@@ -153,7 +153,7 @@ For uploaded chat images:
 6. It limits the encoded image payload to 3 MB.
 7. It returns base64 image data for Ollama.
 
-For scanned PDF pages, PyMuPDF renders only pages with no extractable text layer, at a bounded scale and JPEG size. The request context includes a visual-attachment manifest in the same order as the Ollama image array, with filenames and PDF page numbers.
+For scanned PDF pages, pypdfium2 / PDFium renders only pages with no extractable text layer, at a bounded scale and JPEG size. The request context includes a visual-attachment manifest in the same order as the Ollama image array, with filenames and PDF page numbers.
 
 A maximum of 4 images can be prepared per message. The chat engine checks the selected Ollama model's advertised capabilities and requires `vision`. The model-facing user message receives an `images` array, which the context formatter preserves for Ollama.
 
@@ -165,7 +165,7 @@ Attachment-specific libraries are listed separately in `backend/requirements-att
 
 - `pypdf` for PDF text extraction.
 - `Pillow` for image preprocessing.
-- `PyMuPDF` for rendering scanned PDF pages as vision inputs.
+- `pypdfium2 / PDFium` for rendering scanned PDF pages as vision inputs.
 
 These are optional dependencies, so a local installation that has not installed this requirements file may support upload storage but fail when it attempts PDF or image processing. The backend returns a targeted error explaining the missing dependency.
 
@@ -222,7 +222,7 @@ Do not mark 4A fully verified until the user has exercised these flows on the lo
 
 Milestone 4A's first frontend increment adds drag-and-drop, shared file validation, file-count/image-count limits and a more informative pending queue. It does not change the backend attachment contract.
 
-The first Milestone 4B increment adds scanned-PDF page detection and optional PyMuPDF rendering. Rendered pages join uploaded images in the existing Ollama vision payload, with source/page provenance and the same four-image cap.
+The first Milestone 4B increment adds scanned-PDF page detection and optional pypdfium2 / PDFium rendering. Rendered pages join uploaded images in the existing Ollama vision payload, with source/page provenance and the same four-image cap.
 
 The first Milestone 4C increment adds a frontend capability check: newly attached images are only sendable when the selected Ollama model advertises `vision`. The backend's existing capability check remains authoritative.
 
