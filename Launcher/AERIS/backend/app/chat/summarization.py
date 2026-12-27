@@ -11,7 +11,7 @@ from app.chat.context_manager import (
     calculate_input_budget,
     estimate_tokens,
 )
-from app.chat.summaries import (
+from app.chat.summary_segments import (\n    create_summary_segment,\n    list_summary_segments,\n)\n\nfrom app.chat.summaries import (
     create_summary,
     delete_summary,
     get_summary,
@@ -606,9 +606,9 @@ def build_summarization_prompt(
     incorporates the current lightweight summary.
     """
 
-    if not messages:
+    if not messages and not previous_summary and not historical_summary:
         raise ValueError(
-            "No messages supplied for summarization."
+            "No messages or existing summaries supplied for summarization."
         )
 
     if mode == LIGHTWEIGHT_MODE:
@@ -652,10 +652,11 @@ def build_summarization_prompt(
             f"{heading}:\n{historical_summary.strip()}"
         )
 
-    sections.append(
-        "NEW CONVERSATION MESSAGES:\n\n"
-        + "\n\n".join(transcript)
-    )
+    if transcript:
+        sections.append(
+            "NEW CONVERSATION MESSAGES:\n\n"
+            + "\n\n".join(transcript)
+        )
 
     if mode == LIGHTWEIGHT_MODE:
         instruction = (
@@ -1089,3 +1090,225 @@ async def summarize_conversation(
             current_lightweight
             or deep_base
         )
+
+# ============================================================
+# HIERARCHICAL SUMMARY SEGMENTS
+# ============================================================
+
+QUICK_SEGMENTS_BEFORE_DEEP = 4
+DEEP_SUMMARY_TOKEN_TRIGGER = 900
+DEEP_SUMMARY_THINK = False
+
+
+def _seed_legacy_summary_segments(
+    conversation_id: str,
+    path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Copy existing rolling summary layers into immutable segment records."""
+    existing = list_summary_segments(conversation_id, path=path)
+    if existing:
+        return existing
+
+    legacy_layers = [
+        get_summary(conversation_id, path=path, layer=layer)
+        for layer in ("deep", "lightweight", "legacy")
+    ]
+    legacy_layers = [
+        item for item in legacy_layers
+        if item and item.get("through_message_id")
+    ]
+    legacy_layers.sort(
+        key=lambda item: int(item.get("through_sequence") or 0)
+    )
+
+    seeded = []
+    previous_through = 0
+    for item in legacy_layers:
+        through = item.get("through_sequence")
+        if not isinstance(through, int) or isinstance(through, bool) or through < 1:
+            continue
+        first = item.get("first_sequence")
+        if not isinstance(first, int) or isinstance(first, bool) or first < 1:
+            first = max(1, previous_through + 1)
+        first = min(first, through)
+        layer = item.get("layer")
+        tier = "quick" if layer == LIGHTWEIGHT_MODE else "deep"
+        seeded.append(
+            create_summary_segment(
+                conversation_id,
+                item["content"],
+                first,
+                item["through_message_id"],
+                tier=tier,
+                metadata={
+                    **(item.get("metadata") or {}),
+                    "migrated_from_layer": layer or "legacy",
+                    "migration_source_summary_id": item.get("id"),
+                },
+                path=path,
+            )
+        )
+        previous_through = max(previous_through, through)
+    return seeded
+
+
+def _segment_checkpoint(segment: dict[str, Any] | None) -> dict[str, Any] | None:
+    if segment is None:
+        return None
+    return {
+        "through_message_id": segment.get("through_message_id"),
+        "through_sequence": segment.get("through_sequence"),
+        "layer": segment.get("tier"),
+    }
+
+
+async def summarize_conversation_hierarchical(
+    conversation_id: str,
+    history: list[dict[str, Any]],
+    provider: ModelProvider,
+    model: str,
+    context_length: int,
+    *,
+    recent_messages: int = RECENT_MESSAGES_TO_KEEP,
+    minimum_messages: int = MIN_MESSAGES_TO_SUMMARIZE,
+    keep_alive: str | int | None = None,
+    path: str | Path | None = None,
+) -> dict[str, Any] | None:
+    """Create immutable quick segments and consolidate them in bounded batches."""
+    _seed_legacy_summary_segments(conversation_id, path)
+    active = list_summary_segments(conversation_id, path=path)
+    latest_checkpoint = max(
+        active,
+        key=lambda item: int(item.get("through_sequence") or 0),
+    ) if active else None
+
+    latest_deep_sequence = max(
+        (
+            int(item.get("through_sequence") or 0)
+            for item in active
+            if item.get("tier") == "deep"
+        ),
+        default=0,
+    )
+    quick_batch = [
+        item for item in active
+        if item.get("tier") == "quick"
+        and int(item.get("first_sequence") or 0) > latest_deep_sequence
+    ]
+    quick_tokens = estimate_tokens([
+        {"role": "system", "content": item.get("content", "")}
+        for item in quick_batch
+    ])
+    deep_due = (
+        len(quick_batch) >= QUICK_SEGMENTS_BEFORE_DEEP
+        or (
+            len(quick_batch) >= 2
+            and quick_tokens >= min(
+                DEEP_SUMMARY_TOKEN_TRIGGER,
+                max(256, int(context_length * 0.18)),
+            )
+        )
+    )
+
+    mode = DEEP_MODE if deep_due else LIGHTWEIGHT_MODE
+    selected_messages, checkpoint_id = select_messages_for_summary(
+        history=history,
+        summary=_segment_checkpoint(latest_checkpoint),
+        recent_messages=recent_messages,
+        minimum_messages=minimum_messages,
+        context_length=context_length,
+        previous_summary=None,
+        mode=mode,
+        historical_summary=None,
+    )
+
+    if mode == LIGHTWEIGHT_MODE or not quick_batch:
+        if not selected_messages or checkpoint_id is None:
+            return latest_checkpoint
+        first_sequence = selected_messages[0].get("sequence_number")
+        if (
+            not isinstance(first_sequence, int)
+            or isinstance(first_sequence, bool)
+            or first_sequence < 1
+        ):
+            raise ValueError("Selected messages are missing stable sequence numbers.")
+        prompt = build_summarization_prompt(
+            messages=selected_messages,
+            mode=LIGHTWEIGHT_MODE,
+        )
+        content = await generate_summary(
+            provider=provider,
+            model=model,
+            messages=prompt,
+            context_length=context_length,
+            keep_alive=keep_alive,
+            think=False,
+        )
+        return create_summary_segment(
+            conversation_id,
+            content,
+            first_sequence,
+            checkpoint_id,
+            tier="quick",
+            metadata={
+                "model": model,
+                "mode": LIGHTWEIGHT_MODE,
+                "think": False,
+                "summarization_version": SUMMARIZATION_VERSION,
+            },
+            path=path,
+        )
+
+    first_sequence = min(int(item["first_sequence"]) for item in quick_batch)
+    latest_quick = max(
+        quick_batch,
+        key=lambda item: int(item.get("through_sequence") or 0),
+    )
+    through_message_id = (
+        checkpoint_id
+        if selected_messages and checkpoint_id
+        else latest_quick["through_message_id"]
+    )
+    through_sequence = (
+        int(selected_messages[-1]["sequence_number"])
+        if selected_messages
+        else int(latest_quick["through_sequence"])
+    )
+    quick_context = "\n\n".join(
+        (
+            f"QUICK SUMMARY covering messages "
+            f"{item['first_sequence']}–{item['through_sequence']}:\n"
+            f"{item['content']}"
+        )
+        for item in quick_batch
+    )
+    prompt = build_summarization_prompt(
+        messages=selected_messages,
+        mode=DEEP_MODE,
+        historical_summary=quick_context,
+    )
+    content = await generate_summary(
+        provider=provider,
+        model=model,
+        messages=prompt,
+        context_length=context_length,
+        keep_alive=keep_alive,
+        think=DEEP_SUMMARY_THINK,
+    )
+    return create_summary_segment(
+        conversation_id,
+        content,
+        first_sequence,
+        through_message_id,
+        tier="deep",
+        metadata={
+            "model": model,
+            "mode": DEEP_MODE,
+            "think": DEEP_SUMMARY_THINK,
+            "source_segment_ids": [item["id"] for item in quick_batch],
+            "summarization_version": SUMMARIZATION_VERSION,
+            "consolidated_quick_segments": len(quick_batch),
+        },
+        supersedes=[item["id"] for item in quick_batch],
+        path=path,
+    )
