@@ -138,28 +138,84 @@ class _VisibleHTML(HTMLParser):
             self.parts.append(data.strip())
 
 
+def _extract_pdf_text_and_scanned_pages(path: str | Path) -> tuple[str, list[int], int]:
+    """Extract PDF text and return zero-based page indexes with no text layer."""
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise AttachmentProcessingError(
+            "PDF reading needs pypdf. Install backend/requirements-attachments.txt."
+        ) from exc
+    reader = PdfReader(str(path), strict=False)
+    if len(reader.pages) > 500:
+        raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
+    pages: list[str] = []
+    scanned_pages: list[int] = []
+    extracted_chars = 0
+    for index, page in enumerate(reader.pages):
+        text = page.extract_text() or ""
+        if text.strip():
+            part = f"[Page {index + 1}]\n{text}"
+            pages.append(part)
+            extracted_chars += len(part)
+        else:
+            scanned_pages.append(index)
+        if extracted_chars >= MAX_EXTRACTED_CHARS:
+            break
+    return "\n\n".join(pages)[:MAX_EXTRACTED_CHARS], scanned_pages, len(reader.pages)
+
+
+def render_pdf_pages(path: str | Path, page_indexes: list[int], limit: int) -> list[dict[str, Any]]:
+    """Render selected scanned PDF pages as bounded JPEGs for vision-capable Ollama models."""
+    if limit <= 0 or not page_indexes:
+        return []
+    try:
+        import fitz
+    except ImportError as exc:
+        raise AttachmentProcessingError(
+            "This PDF contains scanned pages. Visual PDF reading needs PyMuPDF; "
+            "install backend/requirements-attachments.txt."
+        ) from exc
+    rendered: list[dict[str, Any]] = []
+    try:
+        document = fitz.open(str(path))
+        try:
+            if document.page_count > 500:
+                raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
+            for page_index in page_indexes[:limit]:
+                if page_index < 0 or page_index >= document.page_count:
+                    continue
+                page = document.load_page(page_index)
+                pixmap = page.get_pixmap(matrix=fitz.Matrix(1.25, 1.25), alpha=False)
+                if pixmap.width * pixmap.height > 50_000_000:
+                    raise AttachmentProcessingError("A rendered PDF page exceeds the safe image-size limit.")
+                image_bytes = pixmap.tobytes("jpeg", jpg_quality=82)
+                if len(image_bytes) > MAX_IMAGE_BYTES:
+                    pixmap = page.get_pixmap(matrix=fitz.Matrix(0.9, 0.9), alpha=False)
+                    image_bytes = pixmap.tobytes("jpeg", jpg_quality=72)
+                if len(image_bytes) > MAX_IMAGE_BYTES:
+                    raise AttachmentProcessingError(
+                        f"PDF page {page_index + 1} is too detailed to prepare within the image limit."
+                    )
+                rendered.append({
+                    "page": page_index + 1,
+                    "base64": base64.b64encode(image_bytes).decode("ascii"),
+                })
+        finally:
+            document.close()
+    except AttachmentProcessingError:
+        raise
+    except Exception as exc:
+        raise AttachmentProcessingError(f"Could not render scanned PDF pages: {exc}") from exc
+    return rendered
+
+
 def extract_document_text(path: str | Path) -> str:
     source = _safe_upload_path(path)
     suffix = source.suffix.lower()
     try:
         if suffix == ".pdf":
-            try:
-                from pypdf import PdfReader
-            except ImportError as exc:
-                raise AttachmentProcessingError(
-                    "PDF reading needs pypdf. Install backend/requirements-attachments.txt."
-                ) from exc
-            reader = PdfReader(str(source), strict=False)
-            if len(reader.pages) > 500:
-                raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
-            pages = []
-            for number, page in enumerate(reader.pages, 1):
-                text = page.extract_text() or ""
-                if text.strip():
-                    pages.append(f"[Page {number}]\n{text}")
-                if sum(map(len, pages)) >= MAX_EXTRACTED_CHARS:
-                    break
-            result = "\n\n".join(pages)
+            result, _, _ = _extract_pdf_text_and_scanned_pages(source)
         elif suffix in {".docx", ".pptx", ".xlsx"}:
             result = _extract_office(source, suffix)
         elif suffix in {".txt", ".md", ".csv", ".json", ".xml"}:
@@ -287,6 +343,7 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
     """Return bounded document context and base64 image payloads for Ollama."""
     documents: list[str] = []
     images: list[str] = []
+    visual_sources: list[str] = []
     for item in items:
         path = item.get("storage_path")
         name = item.get("original_name") or "attachment"
@@ -295,13 +352,45 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
             if len(images) >= MAX_IMAGES_PER_MESSAGE:
                 raise AttachmentProcessingError(f"A maximum of {MAX_IMAGES_PER_MESSAGE} images can be attached to one message.")
             images.append(preprocess_image(path)["base64"])
+            visual_sources.append(name)
+        elif suffix == ".pdf":
+            text, scanned_pages, total_pages = _extract_pdf_text_and_scanned_pages(_safe_upload_path(path))
+            parts = []
+            if text.strip():
+                parts.append(select_relevant_text(text, query))
+            if scanned_pages:
+                remaining = MAX_IMAGES_PER_MESSAGE - len(images)
+                rendered = render_pdf_pages(path, scanned_pages, remaining) if remaining else []
+                for page in rendered:
+                    images.append(page["base64"])
+                    visual_sources.append(f"{name}, page {page['page']}")
+                if rendered:
+                    parts.append(
+                        "[Scanned PDF pages rendered for visual analysis: "
+                        + ", ".join(str(page["page"]) for page in rendered)
+                        + ".]"
+                    )
+                omitted = len(scanned_pages) - len(rendered)
+                if omitted > 0:
+                    parts.append(
+                        f"[{omitted} additional scanned page(s) were not attached because the per-message visual limit is {MAX_IMAGES_PER_MESSAGE} images.]"
+                    )
+            if not parts:
+                parts.append("[No extractable text or scanned page images were available.]")
+            documents.append(f"[Document: {name} · {total_pages} page(s)]\n" + "\n".join(parts))
         else:
             text = extract_document_text(path)
             if not text.strip():
-                documents.append(f"[{name}: no extractable text was found; this may be a scanned/image-only document.]")
+                documents.append(f"[{name}: no extractable text was found.]")
             else:
                 relevant = select_relevant_text(text, query)
                 documents.append(f"[Document: {name}]\n{relevant}")
+    if visual_sources:
+        documents.append(
+            "[Visual attachments are supplied to the model in this order: "
+            + "; ".join(visual_sources)
+            + ".]"
+        )
     context = "\n\n".join(documents)
     if len(context) > MAX_CONTEXT_CHARS:
         context = context[:MAX_CONTEXT_CHARS] + "\n[… document context truncated to fit the chat budget …]"
