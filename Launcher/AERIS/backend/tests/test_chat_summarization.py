@@ -128,7 +128,7 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
             {
                 "id": "m1",
                 "role": "user",
-                "content": "A" * 6000,
+                "content": "A" * 4000,
             },
         ]
 
@@ -1016,13 +1016,16 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
 
         active = list_summary_segments("c1", path=self.db)
         self.assertEqual([item["id"] for item in active], [deep["id"]])
-        archived = list_summary_segments(
-            "c1",
-            include_superseded=True,
-            path=self.db,
-        )
+        archived = {
+            item["id"]: item
+            for item in list_summary_segments(
+                "c1",
+                include_superseded=True,
+                path=self.db,
+            )
+        }
         self.assertEqual(len(archived), 5)
-        self.assertTrue(all(item["superseded"] for item in archived[:4]))
+        self.assertTrue(all(archived[item["id"]]["superseded"] for item in quick_segments))
 
         with connect(self.db) as conn:
             source_count = conn.execute(
