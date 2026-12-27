@@ -1109,6 +1109,7 @@ DEEP_SUMMARY_THINK = False
 
 def _seed_legacy_summary_segments(
     conversation_id: str,
+    history: list[dict[str, Any]],
     path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Copy existing rolling summary layers into immutable segment records."""
@@ -1124,6 +1125,16 @@ def _seed_legacy_summary_segments(
         item for item in legacy_layers
         if item and item.get("through_message_id")
     ]
+    sequence_by_id = {
+        message.get("id"): message.get("sequence_number")
+        for message in history
+        if isinstance(message, dict)
+    }
+    for item in legacy_layers:
+        if not isinstance(item.get("through_sequence"), int):
+            item["through_sequence"] = sequence_by_id.get(
+                item.get("through_message_id")
+            )
     legacy_layers.sort(
         key=lambda item: int(item.get("through_sequence") or 0)
     )
@@ -1215,7 +1226,7 @@ async def summarize_conversation_hierarchical(
     path: str | Path | None = None,
 ) -> dict[str, Any] | None:
     """Create immutable quick segments and consolidate them in bounded batches."""
-    _seed_legacy_summary_segments(conversation_id, path)
+    _seed_legacy_summary_segments(conversation_id, history, path)
     active = list_summary_segments(conversation_id, path=path)
     latest_checkpoint = max(
         active,
