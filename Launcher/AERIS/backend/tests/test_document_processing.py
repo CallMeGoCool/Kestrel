@@ -142,8 +142,8 @@ class DocumentProcessingTests(unittest.TestCase):
 
     def test_extracts_bounded_video_frames_with_timestamps(self):
         path = self.upload_dir / "clip.mp4"
-        path.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42")
-        fake_frame = b"\\xff\\xd8sample-jpeg\\xff\\xd9"
+        path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        fake_frame = b"\xff\xd8sample-jpeg\xff\xd9"
         completed = subprocess.CompletedProcess([], 0, stdout=fake_frame, stderr=b"")
         with patch.object(processing, "_probe_media", return_value={
             "duration": 20.0, "has_video": True, "has_audio": False, "details": "",
@@ -159,8 +159,8 @@ class DocumentProcessingTests(unittest.TestCase):
 
     def test_video_processing_includes_sampled_frame_manifest(self):
         path = self.upload_dir / "clip.mp4"
-        path.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42")
-        fake_frame = b"\\xff\\xd8sample-jpeg\\xff\\xd9"
+        path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        fake_frame = b"\xff\xd8sample-jpeg\xff\xd9"
         completed = subprocess.CompletedProcess([], 0, stdout=fake_frame, stderr=b"")
         with patch.object(processing, "_probe_media", return_value={
             "duration": 20.0, "has_video": True, "has_audio": False, "details": "",
@@ -177,7 +177,7 @@ class DocumentProcessingTests(unittest.TestCase):
 
     def test_video_duration_limit_is_enforced(self):
         path = self.upload_dir / "long.mp4"
-        path.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42")
+        path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
         with patch.object(processing, "_probe_media", return_value={
             "duration": processing.MAX_VIDEO_DURATION_SECONDS + 1,
             "has_video": True, "has_audio": False, "details": "",
@@ -218,7 +218,7 @@ class DocumentProcessingTests(unittest.TestCase):
 
     def test_audio_attachment_adds_timestamped_transcript_to_context(self):
         path = self.upload_dir / "voice.wav"
-        path.write_bytes(b"RIFF" + b"\\x00" * 4 + b"WAVE")
+        path.write_bytes(b"RIFF" + b"\x00" * 4 + b"WAVE")
         with patch.object(processing, "transcribe_audio", return_value="[00:00:01–00:00:02] Hello there"):
             context, images = processing.prepare_chat_attachments(
                 [{"storage_path": str(path), "original_name": "voice.wav"}],
