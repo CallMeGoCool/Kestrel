@@ -94,6 +94,7 @@ Location: `backend/app/`
 - `chat/context.py`: creates the base system/user/assistant context representation and preserves Ollama image payloads on user messages.
 - `chat/context_manager.py`: budgets context and selects recent/relevant summary segments, memories and recent raw messages.
 - `chat/summaries.py`, `chat/summarization.py`, `chat/summary_segments.py`: compatibility summaries, hierarchical quick/deep generation and immutable range-based summary storage.
+- `chat/history_retrieval.py`: bounded lexical retrieval of older original messages when they match the current request.
 - `chat/profiles.py`: assistant profile persistence.
 - `chat/seed_assistants.py`: reserved starter profiles, including Default and Universal Chat.
 - `chat/title_generator.py`: conversation title generation.
