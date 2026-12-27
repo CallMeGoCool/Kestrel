@@ -1239,14 +1239,16 @@ async def summarize_conversation_hierarchical(
         {"role": "system", "content": item.get("content", "")}
         for item in quick_batch
     ])
-    legacy_update_count = max(
-        (
-            int((item.get("metadata") or {}).get("lightweight_updates_since_deep", 0))
-            for item in quick_batch
-            if isinstance(item.get("metadata"), dict)
-        ),
-        default=0,
-    )
+    legacy_update_count = 0
+    for item in quick_batch:
+        metadata = item.get("metadata")
+        value = (
+            metadata.get("lightweight_updates_since_deep", 0)
+            if isinstance(metadata, dict)
+            else 0
+        )
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            legacy_update_count = max(legacy_update_count, value)
     deep_due = (
         len(quick_batch) >= QUICK_SEGMENTS_BEFORE_DEEP
         or legacy_update_count >= LIGHTWEIGHT_UPDATES_BEFORE_DEEP
