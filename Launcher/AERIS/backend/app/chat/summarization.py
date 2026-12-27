@@ -50,6 +50,7 @@ SUMMARIZATION_VERSION = 2
 # ============================================================
 
 SUMMARY_OUTPUT_TOKENS = 512
+DEEP_SUMMARY_OUTPUT_TOKENS = 1024
 SUMMARY_MAX_CHARS = 20_000
 SUMMARY_TEMPERATURE = 0.2
 SUMMARY_SAFETY_MARGIN = 256
@@ -727,20 +728,27 @@ async def generate_summary(
     context_length: int,
     keep_alive: str | int | None = None,
     think: bool = False,
+    output_tokens: int = SUMMARY_OUTPUT_TOKENS,
 ) -> str:
     """
-    Generate a summary using the configured model provider.
+    Generate a bounded summary using the configured model provider.
 
-    Lightweight summarization disables thinking.
-    Deep consolidation enables thinking.
+    Quick summaries use a smaller output allowance. Deep batch summaries
+    receive more room for structured decisions and unresolved details.
     """
+    if (
+        isinstance(output_tokens, bool)
+        or not isinstance(output_tokens, int)
+        or output_tokens < 1
+    ):
+        raise ValueError("output_tokens must be a positive integer.")
 
     request = ChatRequest(
         model=model,
         messages=messages,
         options={
             "temperature": SUMMARY_TEMPERATURE,
-            "num_predict": SUMMARY_OUTPUT_TOKENS,
+            "num_predict": output_tokens,
         },
         stream=True,
         think=think,
@@ -1314,6 +1322,11 @@ async def summarize_conversation_hierarchical(
         minimum_messages=minimum_messages,
         context_length=context_length,
         previous_summary=None,
+        output_reserve=(
+            DEEP_SUMMARY_OUTPUT_TOKENS
+            if mode == DEEP_MODE
+            else SUMMARY_OUTPUT_TOKENS
+        ),
         mode=mode,
         historical_summary=None,
     )
@@ -1360,7 +1373,7 @@ async def summarize_conversation_hierarchical(
 
     deep_input_budget = calculate_input_budget(
         context_length,
-        output_reserve=SUMMARY_OUTPUT_TOKENS,
+        output_reserve=DEEP_SUMMARY_OUTPUT_TOKENS,
         safety_margin=SUMMARY_SAFETY_MARGIN,
     )
     deep_batch = []
@@ -1424,6 +1437,7 @@ async def summarize_conversation_hierarchical(
         context_length=context_length,
         keep_alive=keep_alive,
         think=DEEP_SUMMARY_THINK,
+        output_tokens=DEEP_SUMMARY_OUTPUT_TOKENS,
     )
     segment = create_summary_segment(
         conversation_id,
