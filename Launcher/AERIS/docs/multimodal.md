@@ -40,7 +40,8 @@ The frontend validates before upload:
 - The accepted extensions: PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, XML, HTML, PNG, JPG/JPEG and WEBP.
 - Duplicate selections are ignored.
 - Unsupported extensions and limit violations are shown in the chat error banner.
-- Each pending item displays its extension, filename and size and can be removed before sending.
+- Each pending item displays its file type, filename and size and can be removed before sending.
+- Image attachments show local thumbnail previews using temporary browser object URLs, which are revoked when the preview component is removed.
 - Attachments cannot be combined with the separate Image mode action in the same send operation.
 
 These browser checks improve feedback but are not a security boundary. The backend remains authoritative for file type, signature, size, ownership and storage validation. Drag-and-drop and picker behaviour still require a manual browser test on the target laptop.
@@ -193,7 +194,7 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 
 **Still pending:**
 - Manual browser verification of picker, drag/drop, rejection states and send behaviour.
-- Image/document thumbnail previews and clearer per-file upload/processing progress.
+- Document/PDF previews and clearer per-file upload/processing progress.
 - Explicit selection of previously uploaded files rather than relying only on the latest attachment batch.
 - Decide whether and how to support source-code files.
 
