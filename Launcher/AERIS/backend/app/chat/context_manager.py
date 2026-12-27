@@ -28,7 +28,7 @@ def _context_terms(value: str) -> set[str]:
     if not isinstance(value, str):
         return set()
     return {
-        term for term in re.findall(r"\\w+", value.casefold())
+        term for term in re.findall(r"\w+", value.casefold())
         if len(term) > 1 and term not in _CONTEXT_STOP_WORDS
     }
 
