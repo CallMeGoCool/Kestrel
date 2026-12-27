@@ -131,25 +131,16 @@ def _active_summary_segments(
         cost = estimate_tokens([message], characters_per_token)
         if used_tokens + cost > token_budget:
             continue
-        selected.append((position, message))
+        selected.append((position, segment, message))
         used_tokens += cost
 
     selected.sort(key=lambda item: item[0])
     latest_checkpoint = (
-        max(
-            (
-                item for item in indexed
-                if any(
-                    selected_message is item[1]
-                    for _, selected_message in selected
-                )
-            ),
-            key=lambda item: item[0],
-        )[1]
+        max(selected, key=lambda item: item[0])[1]
         if selected
         else None
     )
-    return [message for _, message in selected], latest_checkpoint
+    return [message for _, _, message in selected], latest_checkpoint
 
 
 class ContextBudgetError(ValueError):
