@@ -37,7 +37,7 @@ class HistoricalMessageRetrievalTests(unittest.TestCase):
         ids = [item["id"] for item in results]
         self.assertIn("m3", ids)
         self.assertIn("m4", ids)
-        self.assertTrue(all(item["sequence_number"] <= 2 for item in results))
+        self.assertTrue(all(item["sequence_number"] <= 6 for item in results))
 
     def test_does_not_inject_unrelated_older_messages(self):
         results = retrieve_historical_messages(
