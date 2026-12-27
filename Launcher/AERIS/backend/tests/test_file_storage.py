@@ -68,9 +68,20 @@ class FileStorageTests(unittest.TestCase):
             self.conversation["id"], "voice.wav", b"RIFF" + b"\x00" * 4 + b"WAVE" + b"0" * 16,
             path=self.db, data_root=self.data_root,
         )
+        ebml = b"\x1a\x45\xdf\xa3" + b"0" * 32
+        mkv = save_upload(
+            self.conversation["id"], "clip.mkv", ebml,
+            path=self.db, data_root=self.data_root,
+        )
+        webm = save_upload(
+            self.conversation["id"], "clip.webm", ebml,
+            path=self.db, data_root=self.data_root,
+        )
         self.assertEqual(mp4["mime_type"], "video/mp4")
         self.assertEqual(wav["mime_type"], "audio/x-wav")
-        self.assertEqual(len(list_uploads(self.conversation["id"], path=self.db)), 2)
+        self.assertEqual(mkv["original_name"], "clip.mkv")
+        self.assertEqual(webm["original_name"], "clip.webm")
+        self.assertEqual(len(list_uploads(self.conversation["id"], path=self.db)), 4)
 
     def test_rejects_media_with_invalid_container_signatures(self):
         with self.assertRaises(FileUploadError):
@@ -81,6 +92,16 @@ class FileStorageTests(unittest.TestCase):
         with self.assertRaises(FileUploadError):
             save_upload(
                 self.conversation["id"], "voice.wav", b"not a wav",
+                path=self.db, data_root=self.data_root,
+            )
+        with self.assertRaises(FileUploadError):
+            save_upload(
+                self.conversation["id"], "clip.mkv", b"not an EBML file",
+                path=self.db, data_root=self.data_root,
+            )
+        with self.assertRaises(FileUploadError):
+            save_upload(
+                self.conversation["id"], "clip.webm", b"not an EBML file",
                 path=self.db, data_root=self.data_root,
             )
 
