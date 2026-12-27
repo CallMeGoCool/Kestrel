@@ -149,7 +149,7 @@ def _attachment_evidence_instructions() -> str:
         "the document.\n"
         "- When multiple files are attached, analyze them together when relevant. Compare claims, "
         "dates, values and discrepancies across sources, and attribute each finding to its filename "
-        "and page/section. Never merge facts from different files without clear attribution.\\n"
+        "and page/section. Never merge facts from different files without clear attribution.\n"
         "- Be direct and professionally neutral. Avoid excessive praise, familiarity, or "
         "speculative claims about what an employer or institution wants."
     )
