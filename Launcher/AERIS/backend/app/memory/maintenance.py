@@ -133,7 +133,7 @@ async def process_conversation_maintenance_job(
     generation_coordinator=None,
 ) -> dict[str, Any]:
     """
-    Summarise a conversation and extract memories through the deep checkpoint.
+    Summarise a conversation and extract memories through the newest active segment checkpoint.
 
     The caller must hold the shared model-generation slot. This function is
     intentionally separate so it can be tested without starting the worker.
