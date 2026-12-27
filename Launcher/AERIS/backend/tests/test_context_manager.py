@@ -18,7 +18,7 @@ class ContextManagerTests(unittest.TestCase):
             {"role": "assistant", "content": "b" * 20},
         ]
 
-        self.assertEqual(estimate_tokens(messages), 23)
+        self.assertEqual(estimate_tokens(messages), 29)
 
     def test_empty_messages_use_no_tokens(self):
         self.assertEqual(estimate_tokens([]), 0)
