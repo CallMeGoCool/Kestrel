@@ -9,7 +9,7 @@ However, the implementation is a **first multimodal layer**, not full document i
 | Capability | Source status | Notes |
 |---|---|---|
 | File picker and multiple attachments | Implemented | Up to 8 pending files in the composer |
-| Drag and drop | Not implemented in inspected composer | File picker is present; no drop handlers were found |
+| Drag and drop | Implemented in frontend source | Chat-workspace drop target with visible overlay; local verification pending |
 | Conversation-linked upload storage | Implemented | SQLite media row plus local file |
 | PDF text extraction | Implemented, dependency-gated | Uses pypdf; no OCR fallback |
 | DOCX/PPTX/XLSX text extraction | Implemented | Basic XML-based extraction |
@@ -29,14 +29,21 @@ This table describes source inspection, not a successful local test of every opt
 
 ### Frontend
 
-The composer in `frontend/src/App.tsx` currently provides a multiple-file picker. Selected files are shown as removable pending-attachment chips. The frontend enforces:
+The composer in `frontend/src/App.tsx` provides a multiple-file picker and drag-and-drop anywhere within the chat workspace. Dragging files into the workspace displays a drop overlay; dropped files enter the same pending queue as picker-selected files.
+
+The frontend validates before upload:
 
 - Maximum 8 pending files.
 - Maximum 25 MB per file.
-- The accepted extensions shown in the input: PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, XML, HTML, PNG, JPG/JPEG and WEBP.
+- Maximum 4 images per message.
+- Non-empty files only.
+- The accepted extensions: PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, XML, HTML, PNG, JPG/JPEG and WEBP.
+- Duplicate selections are ignored.
+- Unsupported extensions and limit violations are shown in the chat error banner.
+- Each pending item displays its extension, filename and size and can be removed before sending.
 - Attachments cannot be combined with the separate Image mode action in the same send operation.
 
-The inspected composer does not yet implement drag-and-drop.
+These browser checks improve feedback but are not a security boundary. The backend remains authoritative for file type, signature, size, ownership and storage validation. Drag-and-drop and picker behaviour still require a manual browser test on the target laptop.
 
 ### Upload API and storage
 
@@ -171,12 +178,21 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 
 ### 4A — Input and attachment experience
 
-- Add drag-and-drop and clear drop-zone feedback.
-- Add richer previews and upload/processing states.
-- Make active attachments visible in conversation history and follow-up context.
-- Add explicit selection of previously uploaded files rather than relying only on the latest batch.
-- Decide and document supported source-code formats.
-- Preserve the existing server-side validation and ownership checks.
+**Implemented in source:**
+- Drag-and-drop anywhere in the chat workspace with a visible drop-zone overlay.
+- File picker and drag-and-drop share one validation and pending-queue path.
+- Client-side checks for supported extensions, empty files, 25 MB per-file size, 8 total files and 4 images.
+- Duplicate selections are ignored.
+- Pending chips show file type, name and size and can be removed before sending.
+- Existing backend validation and conversation ownership checks remain authoritative.
+
+**Still pending:**
+- Manual browser verification of picker, drag/drop, rejection states and send behaviour.
+- Image/document thumbnail previews and clearer per-file upload/processing progress.
+- Explicit selection of previously uploaded files rather than relying only on the latest attachment batch.
+- Decide whether and how to support source-code files.
+
+Do not mark 4A fully verified until the user has exercised these flows on the local installation.
 
 ### 4B — Deeper content processing
 
@@ -197,7 +213,13 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 - Treat audio input/output as a later extension unless a compatible local model/tool is selected.
 - Ensure follow-up context, model switching and context budgeting behave predictably.
 
-## 9. Security and trust
+## 9. Current implementation checkpoint
+
+Milestone 4A has begun. The first frontend increment adds drag-and-drop, shared file validation, file-count/image-count limits and a more informative pending queue. It does not change the backend attachment contract or the existing Ollama document/image preparation path.
+
+The change is source-committed but has not yet been built or manually tested on the user's Windows installation. Keep this distinction visible when reporting progress.
+
+## 10. Security and trust
 
 Uploaded files are untrusted data. Instructions found inside a PDF, image OCR result, document or spreadsheet must not override system instructions, user intent or tool permissions.
 
