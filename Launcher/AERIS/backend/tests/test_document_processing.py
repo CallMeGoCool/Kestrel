@@ -1,8 +1,12 @@
 """Tests for bounded document extraction and image preprocessing."""
+import importlib.util
+import os
+import subprocess
+import sys
 import tempfile
+import types
 import unittest
 import zipfile
-import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
@@ -117,6 +121,112 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertIn("AERIS can inspect uploaded notes.", context)
         self.assertEqual(images, [])
         self.assertEqual(path.read_bytes(), original)
+
+    def test_prepares_multiple_documents_with_separate_source_labels(self):
+        first = self.upload_dir / "project-plan.txt"
+        second = self.upload_dir / "technical-review.txt"
+        first.write_text("Project plan: deliver the prototype in March.", encoding="utf-8")
+        second.write_text("Technical review: measured latency is 12 milliseconds.", encoding="utf-8")
+        context, images = processing.prepare_chat_attachments(
+            [
+                {"storage_path": str(first), "original_name": "project-plan.txt"},
+                {"storage_path": str(second), "original_name": "technical-review.txt"},
+            ],
+            "Compare the project plan and technical review",
+        )
+        self.assertIn("[Document: project-plan.txt]", context)
+        self.assertIn("deliver the prototype in March", context)
+        self.assertIn("[Document: technical-review.txt]", context)
+        self.assertIn("measured latency is 12 milliseconds", context)
+        self.assertEqual(images, [])
+
+    def test_extracts_bounded_video_frames_with_timestamps(self):
+        path = self.upload_dir / "clip.mp4"
+        path.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42")
+        fake_frame = b"\\xff\\xd8sample-jpeg\\xff\\xd9"
+        completed = subprocess.CompletedProcess([], 0, stdout=fake_frame, stderr=b"")
+        with patch.object(processing, "_probe_media", return_value={
+            "duration": 20.0, "has_video": True, "has_audio": False, "details": "",
+        }), patch.object(processing, "_ffmpeg_executable", return_value="ffmpeg"), patch.object(
+            processing.subprocess, "run", return_value=completed,
+        ) as run:
+            frames = processing.extract_video_frames(path)
+        self.assertEqual(len(frames), 4)
+        self.assertEqual([frame["timestamp"] for frame in frames], [
+            "00:00:01", "00:00:07", "00:00:13", "00:00:19",
+        ])
+        self.assertEqual(run.call_count, 4)
+
+    def test_video_processing_includes_sampled_frame_manifest(self):
+        path = self.upload_dir / "clip.mp4"
+        path.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42")
+        fake_frame = b"\\xff\\xd8sample-jpeg\\xff\\xd9"
+        completed = subprocess.CompletedProcess([], 0, stdout=fake_frame, stderr=b"")
+        with patch.object(processing, "_probe_media", return_value={
+            "duration": 20.0, "has_video": True, "has_audio": False, "details": "",
+        }), patch.object(processing, "_ffmpeg_executable", return_value="ffmpeg"), patch.object(
+            processing.subprocess, "run", return_value=completed,
+        ):
+            context, images = processing.prepare_chat_attachments(
+                [{"storage_path": str(path), "original_name": "clip.mp4"}],
+                "Summarize this clip",
+            )
+        self.assertEqual(len(images), 4)
+        self.assertIn("[Video: clip.mp4; duration 20.0 seconds; 4 representative frames sampled.]", context)
+        self.assertIn("clip.mp4 at 00:00:07", context)
+
+    def test_video_duration_limit_is_enforced(self):
+        path = self.upload_dir / "long.mp4"
+        path.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42")
+        with patch.object(processing, "_probe_media", return_value={
+            "duration": processing.MAX_VIDEO_DURATION_SECONDS + 1,
+            "has_video": True, "has_audio": False, "details": "",
+        }):
+            with self.assertRaisesRegex(processing.AttachmentProcessingError, "limited to"):
+                processing.extract_video_frames(path)
+
+    def test_audio_transcript_uses_local_whisper_model_and_timestamps(self):
+        model_dir = self.root / "whisper-model"
+        model_dir.mkdir()
+        wav = self.root / "audio.wav"
+        wav.write_bytes(b"RIFF")
+        class FakeSegment:
+            start = 1.2
+            end = 2.8
+            text = "AERIS audio test"
+        class FakeWhisperModel:
+            def __init__(self, model_path, device, compute_type):
+                self.config = (model_path, device, compute_type)
+            def transcribe(self, audio_path, **kwargs):
+                return iter([FakeSegment()]), types.SimpleNamespace(language="en")
+        fake_module = types.ModuleType("faster_whisper")
+        fake_module.WhisperModel = FakeWhisperModel
+        with patch.dict(os.environ, {"AERIS_WHISPER_MODEL": str(model_dir)}), patch.dict(
+            sys.modules, {"faster_whisper": fake_module},
+        ), patch.object(processing, "_WHISPER_MODEL", None), patch.object(
+            processing, "_WHISPER_MODEL_PATH", None,
+        ):
+            transcript = processing._transcribe_wav(wav)
+        self.assertIn("[00:00:01–00:00:02] AERIS audio test", transcript)
+
+    def test_audio_transcription_requires_explicit_local_model_configuration(self):
+        wav = self.root / "audio.wav"
+        wav.write_bytes(b"RIFF")
+        with patch.dict(os.environ, {"AERIS_WHISPER_MODEL": ""}):
+            with self.assertRaisesRegex(processing.AttachmentProcessingError, "AERIS_WHISPER_MODEL"):
+                processing._transcribe_wav(wav)
+
+    def test_audio_attachment_adds_timestamped_transcript_to_context(self):
+        path = self.upload_dir / "voice.wav"
+        path.write_bytes(b"RIFF" + b"\\x00" * 4 + b"WAVE")
+        with patch.object(processing, "transcribe_audio", return_value="[00:00:01–00:00:02] Hello there"):
+            context, images = processing.prepare_chat_attachments(
+                [{"storage_path": str(path), "original_name": "voice.wav"}],
+                "What does the recording say?",
+            )
+        self.assertIn("[Audio transcript: voice.wav]", context)
+        self.assertIn("Hello there", context)
+        self.assertEqual(images, [])
 
     def test_context_manager_preserves_model_facing_images(self):
         from app.chat.context_manager import build_context_messages
