@@ -6,7 +6,7 @@ AERIS is a local AI workspace with a Vite frontend and FastAPI backend. This pro
 
 The database initializes lazily at `data/database/aeris.sqlite3` the first time the initializer runs. Set `AERIS_DB_PATH` to use another location. Schema creation is repeatable and enables SQLite foreign keys on every connection.
 
-The schema separates original messages, rolling conversation summaries, and persistent memories. Conversation-scoped rows cascade when their conversation is deleted; independent memories and shared media (rows without a conversation owner) remain. `delete_conversation` permanently deletes the conversation and its dependent rows, then removes in-root files when no remaining media row references them. File paths outside the configured AERIS data root are never unlinked.
+The schema separates original messages, hierarchical quick/deep conversation summary segments, a compatibility summary view, and persistent memories. Conversation-scoped rows cascade when their conversation is deleted; independent memories and shared media (rows without a conversation owner) remain. `delete_conversation` permanently deletes the conversation and its dependent rows, then removes in-root files when no remaining media row references them. File paths outside the configured AERIS data root are never unlinked.
 
 ### Initialize and verify
 
@@ -31,7 +31,7 @@ with connect() as db:
     ).fetchall()
 ```
 
-Store JSON-compatible settings with `set_setting` / `get_setting`; JSON columns are validated by SQLite. Keep original messages as the archive when creating summaries. Conversation deletion should be presented as a confirmed, permanent user action in the application layer.
+Store JSON-compatible settings with `set_setting` / `get_setting`; JSON columns are validated by SQLite. Keep original messages as the archive when creating summaries. Summary segments may be superseded for active-context selection, but neither the segments nor original messages are deleted by compaction. Conversation deletion should be presented as a confirmed, permanent user action in the application layer.
 
 ## Shared web-provider credentials
 
