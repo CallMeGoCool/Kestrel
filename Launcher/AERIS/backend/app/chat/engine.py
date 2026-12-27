@@ -21,6 +21,7 @@ from app.chat.conversations import (
 from app.chat.context_manager import build_context_messages
 from app.chat.profiles import get_profile, get_default_profile
 from app.chat.summaries import get_summary
+from app.chat.summary_segments import list_summary_segments
 from app.memory.jobs import enqueue_conversation_maintenance
 from app.memory.retrieval import retrieve_memories
 from app.database import connect, get_setting
@@ -661,6 +662,13 @@ async def stream_chat(
             or deep_summary
         )
 
+        # New range-based segments take precedence when present. Legacy summary
+        # rows remain available as a compatibility fallback for old databases.
+        summary_segments = list_summary_segments(
+            conversation_id,
+            path=path,
+        )
+
         # 7. Retrieve relevant accessible memories.
         memories = retrieve_memories(
             query=user_content,
@@ -730,6 +738,7 @@ async def stream_chat(
             deep_summary=deep_summary,
             lightweight_summary=lightweight_summary,
             legacy_summary=legacy_summary,
+            summary_segments=summary_segments,
             preserve_model_system_prompt=preserve_native_prompt,
         )
 
