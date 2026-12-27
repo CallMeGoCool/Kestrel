@@ -147,3 +147,26 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 
 .message-attachment-list{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .message-attachment-chip{display:inline-flex;align-items:center;max-width:min(280px,100%);padding:5px 8px;border:1px solid #343b4b;border-radius:6px;background:#171d28;color:#aeb8ca;font-size:9px;overflow-wrap:anywhere}
+
+
+/* Milestone 4A — chat attachment drop zone and readable pending-file queue */
+.chat-workspace{position:relative}
+.file-drop-overlay{position:absolute;z-index:20;inset:12px;display:grid;place-items:center;border:2px dashed #8f82ee;border-radius:16px;background:#111321eF;backdrop-filter:blur(4px);pointer-events:none}
+.file-drop-overlay>div{display:flex;max-width:min(560px,90%);flex-direction:column;align-items:center;gap:9px;padding:26px;text-align:center}
+.file-drop-overlay strong{color:#e5e0ff;font-size:17px;font-weight:650}
+.file-drop-overlay span{color:#a9b0c1;font-size:11px;line-height:1.6}
+.pending-attachments{display:block;padding:10px 2px 2px}
+.pending-attachments-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px;color:#bfc6d4;font-size:9px}
+.pending-attachments-heading span{color:#788395;font-size:8px}
+.pending-attachments-list{display:flex;flex-wrap:wrap;gap:7px}
+.pending-attachment{display:flex;align-items:center;gap:8px;max-width:min(280px,100%);min-width:0;padding:6px 8px}
+.pending-attachment-type{display:grid;flex:0 0 31px;place-items:center;width:31px;height:27px;border-radius:5px;background:#302b4a;color:#c5bbff;font-size:7px;font-weight:700;letter-spacing:.3px}
+.pending-attachment-name{display:flex;min-width:0;flex:1;flex-direction:column;gap:3px;overflow:hidden;color:#d0d5df;font-size:9px;text-overflow:ellipsis}
+.pending-attachment-name small{color:#858fa0;font-size:8px}
+.pending-attachment button{width:19px;height:19px}
+@media(max-width:720px){
+  .file-drop-overlay{inset:6px;border-radius:11px}
+  .file-drop-overlay strong{font-size:14px}
+  .pending-attachments-heading{align-items:flex-start;flex-direction:column;gap:3px}
+  .pending-attachment{max-width:100%}
+}
