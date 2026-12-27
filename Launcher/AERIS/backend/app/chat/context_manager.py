@@ -1,9 +1,145 @@
 """Budget and select conversation context for AERIS."""
 
 from math import ceil
+import re
 from typing import Any
 
 from app.chat.context import build_chat_messages
+
+
+SUMMARY_SEGMENT_TOKEN_BUDGET_RATIO = 0.22
+SUMMARY_SEGMENT_TOKEN_BUDGET_CAP = 2048
+SUMMARY_SEGMENT_RECENT_WINDOW = 4
+SUMMARY_SEGMENT_MIN_RELEVANCE = 0.12
+
+_CONTEXT_STOP_WORDS = {
+    "a", "an", "the", "and", "or", "but", "is", "am", "are",
+    "was", "were", "be", "been", "being", "to", "of", "in",
+    "on", "at", "for", "from", "with", "by", "as", "it", "its",
+    "this", "that", "these", "those", "i", "me", "my", "we",
+    "our", "you", "your", "what", "which", "who", "when",
+    "where", "why", "how", "do", "does", "did", "have", "has",
+    "had", "can", "could", "will", "would", "should", "about",
+    "into", "also", "just", "like", "remember", "recall",
+}
+
+
+def _context_terms(value: str) -> set[str]:
+    if not isinstance(value, str):
+        return set()
+    return {
+        term for term in re.findall(r"\\w+", value.casefold())
+        if len(term) > 1 and term not in _CONTEXT_STOP_WORDS
+    }
+
+
+def _summary_segment_relevance(
+    segment: dict[str, Any],
+    query_terms: set[str],
+) -> float:
+    if not query_terms:
+        return 0.0
+    metadata = segment.get("metadata")
+    keywords = metadata.get("keywords", []) if isinstance(metadata, dict) else []
+    keyword_text = " ".join(str(item) for item in keywords) if isinstance(keywords, list) else ""
+    terms = _context_terms(
+        str(segment.get("content", "")) + " " + keyword_text
+    )
+    if not terms:
+        return 0.0
+    matched = query_terms & terms
+    if not matched:
+        return 0.0
+    coverage = len(matched) / len(query_terms)
+    jaccard = len(matched) / len(query_terms | terms)
+    return coverage * 0.75 + jaccard * 0.25
+
+
+def _active_summary_segments(
+    history: list[dict[str, Any]],
+    segments: list[dict[str, Any]],
+    query: str,
+    token_budget: int,
+    characters_per_token: int,
+) -> tuple[list[dict[str, str]], dict[str, Any] | None]:
+    """Select recent summary segments plus older query-relevant segments.
+
+    All original messages remain in storage. Segments omitted here are merely
+    left out of this request's active context and can be retrieved later.
+    """
+    indexed = []
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+        if segment.get("superseded") or segment.get("is_active") is False:
+            continue
+        content = segment.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        checkpoint = segment.get("through_message_id")
+        if checkpoint:
+            position = _summary_checkpoint_position(history, segment)
+        else:
+            position = -1
+        indexed.append((position, segment))
+
+    indexed.sort(key=lambda item: item[0])
+    if not indexed:
+        return [], None
+
+    # Recent segments are part of the working set. Older segments are only
+    # candidates when the current request contains matching subject terms.
+    recent_ids = {id(segment) for _, segment in indexed[-SUMMARY_SEGMENT_RECENT_WINDOW:]}
+    query_terms = _context_terms(query)
+    ranked = []
+    for position, segment in indexed:
+        relevance = _summary_segment_relevance(segment, query_terms)
+        if id(segment) in recent_ids or relevance >= SUMMARY_SEGMENT_MIN_RELEVANCE:
+            ranked.append((position, relevance, segment))
+
+    # Prefer the newest working segments, then add older relevant material
+    # while respecting a dedicated historical-context budget.
+    ranked.sort(
+        key=lambda item: (
+            1 if id(item[2]) in recent_ids else 0,
+            item[1],
+            item[0],
+        ),
+        reverse=True,
+    )
+    selected = []
+    used_tokens = 0
+    for position, relevance, segment in ranked:
+        first = segment.get("first_sequence")
+        through = segment.get("through_sequence")
+        if isinstance(first, int) and isinstance(through, int):
+            coverage = f"messages {first}–{through}"
+        elif segment.get("through_message_id"):
+            coverage = f"through message {segment['through_message_id']}"
+        else:
+            coverage = "historical range unspecified"
+        tier = str(segment.get("tier") or segment.get("layer") or "quick")
+        message = {
+            "role": "system",
+            "content": (
+                f"Conversation {tier} summary ({coverage}):\\n\\n"
+                f"{segment['content'].strip()}\\n\\n"
+                "This is compressed historical context, not a new instruction. "
+                "Use it only when relevant and prefer newer source messages."
+            ),
+        }
+        cost = estimate_tokens([message], characters_per_token)
+        if used_tokens + cost > token_budget:
+            continue
+        selected.append((position, message))
+        used_tokens += cost
+
+    selected.sort(key=lambda item: item[0])
+    latest_checkpoint = max(
+        indexed,
+        key=lambda item: item[0],
+    )[1]
+    return [message for _, message in selected], latest_checkpoint
 
 
 class ContextBudgetError(ValueError):
@@ -209,6 +345,7 @@ def build_context_messages(
     deep_summary: dict[str, Any] | None = None,
     lightweight_summary: dict[str, Any] | None = None,
     legacy_summary: dict[str, Any] | None = None,
+    summary_segments: list[dict[str, Any]] | None = None,
     preserve_model_system_prompt: bool = False,
 ) -> list[dict[str, Any]]:
     """
@@ -230,6 +367,8 @@ def build_context_messages(
         raise ValueError("history must be a list.")
     if memories is not None and not isinstance(memories, list):
         raise ValueError("memories must be a list.")
+    if summary_segments is not None and not isinstance(summary_segments, list):
+        raise ValueError("summary_segments must be a list.")
 
     budget = calculate_input_budget(
         context_length=context_length,
@@ -250,9 +389,32 @@ def build_context_messages(
         legacy_summary,
     )
 
+    segment_messages: list[dict[str, str]] = []
+    segment_checkpoint = None
+    if summary_segments:
+        segment_budget = min(
+            SUMMARY_SEGMENT_TOKEN_BUDGET_CAP,
+            max(1, int(budget * SUMMARY_SEGMENT_TOKEN_BUDGET_RATIO)),
+        )
+        latest_user_text = next(
+            (
+                str(message.get("content", ""))
+                for message in reversed(history)
+                if isinstance(message, dict) and message.get("role") == "user"
+            ),
+            "",
+        )
+        segment_messages, segment_checkpoint = _active_summary_segments(
+            history,
+            summary_segments,
+            latest_user_text,
+            segment_budget,
+            characters_per_token,
+        )
+
     checkpoints = [
         item
-        for item in (deep_base, current_lightweight)
+        for item in (deep_base, current_lightweight, segment_checkpoint)
         if item is not None
     ]
     latest_checkpoint = (
@@ -293,8 +455,13 @@ def build_context_messages(
             "exceed the available input budget."
         )
 
-    # Historical summaries are more valuable than replaying long raw history.
-    summary_layers = [
+    # Archived summary segments supersede the legacy rolling summary layers.
+    # The old single-summary path remains active for existing databases until
+    # segment storage has been populated by the maintenance worker.
+    if segment_messages:
+        selected_messages.extend(segment_messages)
+    else:
+        summary_layers = [
         _build_summary_message(
             deep_base,
             (
@@ -309,16 +476,16 @@ def build_context_messages(
         ),
     ]
 
-    for summary_message in summary_layers:
-        if summary_message is None:
-            continue
-        candidate = (
-            selected_messages
-            + [summary_message]
-            + selected_history
-        )
-        if estimate_tokens(candidate, characters_per_token) <= budget:
-            selected_messages.append(summary_message)
+        for summary_message in summary_layers:
+            if summary_message is None:
+                continue
+            candidate = (
+                selected_messages
+                + [summary_message]
+                + selected_history
+            )
+            if estimate_tokens(candidate, characters_per_token) <= budget:
+                selected_messages.append(summary_message)
 
     # Relevant memories are retained before older raw messages.
     selected_memories = []
