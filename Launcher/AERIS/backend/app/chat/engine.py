@@ -26,6 +26,7 @@ from app.chat.context_manager import (
 from app.chat.profiles import get_profile, get_default_profile
 from app.chat.summaries import get_summary
 from app.chat.summary_segments import list_summary_segments
+from app.chat.history_retrieval import retrieve_historical_messages
 from app.memory.jobs import enqueue_conversation_maintenance
 from app.memory.retrieval import retrieve_memories
 from app.database import connect, get_setting
@@ -677,6 +678,11 @@ async def stream_chat(
             path=path,
         )
 
+        historical_messages = retrieve_historical_messages(
+            history,
+            user_content,
+        )
+
         # 7. Retrieve relevant accessible memories.
         memories = retrieve_memories(
             query=user_content,
@@ -747,6 +753,7 @@ async def stream_chat(
             lightweight_summary=lightweight_summary,
             legacy_summary=legacy_summary,
             summary_segments=summary_segments,
+            historical_messages=historical_messages,
             characters_per_token=context_characters_per_token,
             preserve_model_system_prompt=preserve_native_prompt,
         )
