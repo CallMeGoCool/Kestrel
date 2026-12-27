@@ -170,3 +170,7 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
   .pending-attachments-heading{align-items:flex-start;flex-direction:column;gap:3px}
   .pending-attachment{max-width:100%}
 }
+
+.attachment-capability-notice{margin:7px 2px 0;padding:7px 9px;border:1px solid #564c83;border-radius:6px;background:#211e34;color:#c6bdf7;font-size:9px;line-height:1.5}
+.attachment-capability-notice.supported{border-color:#315b49;background:#17271f;color:#9bd3b4}
+.attachment-capability-notice.unsupported{border-color:#765044;background:#2c211d;color:#e7b69c}
