@@ -9,7 +9,12 @@ import base64
 import csv
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import threading
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
@@ -23,6 +28,12 @@ MAX_CONTEXT_CHARS = 8_000
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 MAX_IMAGE_EDGE = 1600
 MAX_IMAGES_PER_MESSAGE = 4
+MAX_VIDEO_DURATION_SECONDS = 600
+MAX_AUDIO_DURATION_SECONDS = 1800
+MAX_TRANSCRIPT_CHARS = 30_000
+_WHISPER_MODEL = None
+_WHISPER_MODEL_PATH = None
+_WHISPER_LOCK = threading.Lock()
 
 
 class AttachmentProcessingError(ValueError):
@@ -360,25 +371,293 @@ def preprocess_image(path: str | Path) -> dict[str, Any]:
         raise AttachmentProcessingError(f"Could not preprocess image {source.name}: {exc}") from exc
 
 
+def _ffmpeg_executable() -> str:
+    """Resolve a bundled imageio-ffmpeg binary or a system ffmpeg executable."""
+    configured = os.getenv("AERIS_FFMPEG_PATH", "").strip()
+    if configured:
+        candidate = Path(configured).expanduser()
+        if candidate.is_file():
+            return str(candidate)
+        resolved = shutil.which(configured)
+        if resolved:
+            return resolved
+        raise AttachmentProcessingError("AERIS_FFMPEG_PATH does not point to an executable ffmpeg binary.")
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        executable = shutil.which("ffmpeg")
+        if executable:
+            return executable
+    raise AttachmentProcessingError(
+        "Audio/video processing needs FFmpeg. Install backend/requirements-attachments.txt "
+        "or install FFmpeg and add it to PATH."
+    )
+
+
+def _probe_media(path: str | Path) -> dict[str, Any]:
+    """Read duration and stream presence from FFmpeg's input metadata."""
+    source = _safe_upload_path(path)
+    executable = _ffmpeg_executable()
+    try:
+        result = subprocess.run(
+            [executable, "-hide_banner", "-i", str(source)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AttachmentProcessingError("Timed out while inspecting the media file.") from exc
+    except OSError as exc:
+        raise AttachmentProcessingError(f"Could not start FFmpeg: {exc}") from exc
+    details = (result.stderr or "") + "\n" + (result.stdout or "")
+    duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", details)
+    duration = None
+    if duration_match:
+        hours, minutes, seconds = duration_match.groups()
+        duration = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    return {
+        "duration": duration,
+        "has_video": bool(re.search(r"Stream #\S+.*Video:", details, re.IGNORECASE)),
+        "has_audio": bool(re.search(r"Stream #\S+.*Audio:", details, re.IGNORECASE)),
+        "details": details[-3000:],
+    }
+
+
+def _format_media_timestamp(seconds: float) -> str:
+    value = max(0, int(seconds))
+    hours, remainder = divmod(value, 3600)
+    minutes, whole_seconds = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d}"
+
+
+def extract_video_frames(path: str | Path, limit: int = MAX_IMAGES_PER_MESSAGE) -> list[dict[str, Any]]:
+    """Sample up to four evenly distributed, bounded JPEG frames from a video."""
+    source = _safe_upload_path(path)
+    if limit <= 0:
+        return []
+    metadata = _probe_media(source)
+    if not metadata["has_video"]:
+        raise AttachmentProcessingError("The uploaded video does not contain a readable video stream.")
+    duration = metadata.get("duration")
+    if not isinstance(duration, (int, float)) or duration <= 0:
+        raise AttachmentProcessingError("FFmpeg could not determine the video's duration.")
+    if duration > MAX_VIDEO_DURATION_SECONDS:
+        raise AttachmentProcessingError(
+            f"Videos are limited to {MAX_VIDEO_DURATION_SECONDS // 60} minutes for chat analysis."
+        )
+    executable = _ffmpeg_executable()
+    fractions = (0.05, 0.35, 0.65, 0.95)
+    frames: list[dict[str, Any]] = []
+    for fraction in fractions[:min(limit, MAX_IMAGES_PER_MESSAGE)]:
+        timestamp = min(max(0.0, duration * fraction), max(0.0, duration - 0.05))
+        try:
+            result = subprocess.run(
+                [
+                    executable, "-hide_banner", "-loglevel", "error",
+                    "-ss", f"{timestamp:.3f}", "-i", str(source),
+                    "-frames:v", "1", "-vf",
+                    f"scale={MAX_IMAGE_EDGE}:{MAX_IMAGE_EDGE}:force_original_aspect_ratio=decrease",
+                    "-q:v", "7", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+                ],
+                capture_output=True,
+                timeout=45,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AttachmentProcessingError("Timed out while extracting a video frame.") from exc
+        except OSError as exc:
+            raise AttachmentProcessingError(f"Could not extract a video frame: {exc}") from exc
+        data = result.stdout or b""
+        if result.returncode != 0 or not data.startswith(b"\xff\xd8"):
+            continue
+        if len(data) > MAX_IMAGE_BYTES:
+            raise AttachmentProcessingError("A sampled video frame exceeds the 3 MB image processing limit.")
+        frames.append({
+            "timestamp": _format_media_timestamp(timestamp),
+            "seconds": round(timestamp, 3),
+            "base64": base64.b64encode(data).decode("ascii"),
+        })
+    if not frames:
+        raise AttachmentProcessingError("FFmpeg could not extract readable frames from this video.")
+    return frames
+
+
+def _transcribe_wav(path: str | Path) -> str:
+    """Transcribe a normalized WAV using an explicitly configured local Whisper model."""
+    global _WHISPER_MODEL, _WHISPER_MODEL_PATH
+    configured = os.getenv("AERIS_WHISPER_MODEL", "").strip()
+    if not configured:
+        raise AttachmentProcessingError(
+            "Audio transcription is not configured. Set AERIS_WHISPER_MODEL to a local "
+            "faster-whisper model directory and install backend/requirements-attachments.txt."
+        )
+    model_path = Path(configured).expanduser().resolve()
+    if not model_path.is_dir():
+        raise AttachmentProcessingError(
+            "AERIS_WHISPER_MODEL must point to an existing local faster-whisper model directory. "
+            "AERIS will not download speech models automatically."
+        )
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as exc:
+        raise AttachmentProcessingError(
+            "Audio transcription needs faster-whisper. Install backend/requirements-attachments.txt."
+        ) from exc
+    with _WHISPER_LOCK:
+        if _WHISPER_MODEL is None or _WHISPER_MODEL_PATH != str(model_path):
+            try:
+                # CPU int8 keeps speech recognition away from the Ollama/ComfyUI GPU slot.
+                _WHISPER_MODEL = WhisperModel(str(model_path), device="cpu", compute_type="int8")
+                _WHISPER_MODEL_PATH = str(model_path)
+            except Exception as exc:
+                raise AttachmentProcessingError(f"Could not load the local Whisper model: {exc}") from exc
+        model = _WHISPER_MODEL
+    try:
+        segments, _info = model.transcribe(
+            str(path), beam_size=3, vad_filter=True, condition_on_previous_text=False
+        )
+        output = []
+        used = 0
+        for segment in segments:
+            text = str(getattr(segment, "text", "")).strip()
+            if not text:
+                continue
+            start = _format_media_timestamp(float(getattr(segment, "start", 0.0)))
+            end = _format_media_timestamp(float(getattr(segment, "end", 0.0)))
+            line = f"[{start}–{end}] {text}"
+            if used + len(line) + 1 > MAX_TRANSCRIPT_CHARS:
+                output.append("[Transcript truncated to the configured character limit.]")
+                break
+            output.append(line)
+            used += len(line) + 1
+        return "\n".join(output) if output else "[No speech was detected in this audio.]"
+    except AttachmentProcessingError:
+        raise
+    except Exception as exc:
+        raise AttachmentProcessingError(f"Audio transcription failed: {exc}") from exc
+
+
+def transcribe_audio(path: str | Path) -> str:
+    """Normalize an uploaded audio file and transcribe it with the local Whisper model."""
+    source = _safe_upload_path(path)
+    metadata = _probe_media(source)
+    if not metadata["has_audio"]:
+        raise AttachmentProcessingError("The uploaded audio file does not contain a readable audio stream.")
+    duration = metadata.get("duration")
+    if not isinstance(duration, (int, float)) or duration <= 0:
+        raise AttachmentProcessingError("FFmpeg could not determine the audio duration.")
+    if duration > MAX_AUDIO_DURATION_SECONDS:
+        raise AttachmentProcessingError("Audio recordings are limited to 30 minutes for chat transcription.")
+    executable = _ffmpeg_executable()
+    with tempfile.TemporaryDirectory(prefix="aeris-audio-") as temp_dir:
+        wav_path = Path(temp_dir) / "normalized.wav"
+        try:
+            result = subprocess.run(
+                [
+                    executable, "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", str(source), "-vn", "-ac", "1", "-ar", "16000",
+                    "-c:a", "pcm_s16le", str(wav_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AttachmentProcessingError("Timed out while preparing audio for transcription.") from exc
+        except OSError as exc:
+            raise AttachmentProcessingError(f"Could not prepare audio for transcription: {exc}") from exc
+        if result.returncode != 0 or not wav_path.is_file():
+            detail = (result.stderr or "Unknown FFmpeg error")[-500:]
+            raise AttachmentProcessingError(f"Could not decode the audio file: {detail}")
+        return _transcribe_wav(wav_path)
+
+
+def _transcribe_video_audio(path: str | Path) -> str | None:
+    """Best-effort transcription of a video's audio track; visual analysis can continue without it."""
+    metadata = _probe_media(path)
+    if not metadata["has_audio"]:
+        return None
+    duration = metadata.get("duration")
+    if not isinstance(duration, (int, float)) or duration <= 0:
+        return "[Audio track present, but its duration could not be determined.]"
+    if duration > MAX_AUDIO_DURATION_SECONDS:
+        return "[Audio track was not transcribed because it exceeds the 30-minute transcription limit.]"
+    executable = _ffmpeg_executable()
+    try:
+        with tempfile.TemporaryDirectory(prefix="aeris-video-audio-") as temp_dir:
+            wav_path = Path(temp_dir) / "audio.wav"
+            result = subprocess.run(
+                [
+                    executable, "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", str(_safe_upload_path(path)), "-vn", "-ac", "1", "-ar", "16000",
+                    "-t", str(MAX_AUDIO_DURATION_SECONDS), "-c:a", "pcm_s16le", str(wav_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+            if result.returncode != 0 or not wav_path.is_file():
+                return "[Audio track was detected but could not be decoded for transcription.]"
+            try:
+                return _transcribe_wav(wav_path)
+            except AttachmentProcessingError as exc:
+                return f"[Video audio was not transcribed: {exc}]"
+    except (OSError, subprocess.TimeoutExpired):
+        return "[Video audio was detected but could not be prepared for transcription.]"
+
+
 def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[str, list[str]]:
-    """Return bounded document context and base64 image payloads for Ollama."""
+    """Return bounded text context and ordered image/video-frame payloads for Ollama."""
     documents: list[str] = []
     images: list[str] = []
     visual_sources: list[str] = []
+    per_file_budget = max(400, MAX_CONTEXT_CHARS // max(1, len(items)))
     for item in items:
         path = item.get("storage_path")
         name = item.get("original_name") or "attachment"
         suffix = Path(name).suffix.lower()
         if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
             if len(images) >= MAX_IMAGES_PER_MESSAGE:
-                raise AttachmentProcessingError(f"A maximum of {MAX_IMAGES_PER_MESSAGE} images can be attached to one message.")
+                raise AttachmentProcessingError(
+                    f"A maximum of {MAX_IMAGES_PER_MESSAGE} visual frames/images can be sent in one message."
+                )
             images.append(preprocess_image(path)["base64"])
             visual_sources.append(name)
+        elif suffix in {".mp4", ".mov", ".mkv", ".webm"}:
+            remaining = MAX_IMAGES_PER_MESSAGE - len(images)
+            metadata = _probe_media(path)
+            frames = extract_video_frames(path, remaining) if remaining else []
+            for frame in frames:
+                images.append(frame["base64"])
+                visual_sources.append(f"{name} at {frame['timestamp']}")
+            duration = metadata.get("duration")
+            duration_text = f"{duration:.1f} seconds" if isinstance(duration, (int, float)) else "unknown duration"
+            parts = [
+                f"[Video: {name}; duration {duration_text}; {len(frames)} representative frames sampled.]"
+            ]
+            if frames:
+                parts.append(
+                    "[Sampled frame timestamps: "
+                    + ", ".join(frame["timestamp"] for frame in frames)
+                    + ". The visual frame payloads follow in this order.]"
+                )
+            if metadata.get("has_audio"):
+                transcript = _transcribe_video_audio(path)
+                if transcript:
+                    parts.append("[Video audio transcript with segment timestamps]\n" + transcript)
+            documents.append("\n".join(parts))
+        elif suffix in {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac"}:
+            transcript = transcribe_audio(path)
+            documents.append(f"[Audio transcript: {name}]\n{transcript}")
         elif suffix == ".pdf":
             text, scanned_pages, total_pages = _extract_pdf_text_and_scanned_pages(_safe_upload_path(path))
             parts = []
             if text.strip():
-                parts.append(select_relevant_text(text, query))
+                parts.append(select_relevant_text(text, query, limit=per_file_budget))
             if scanned_pages:
                 remaining = MAX_IMAGES_PER_MESSAGE - len(images)
                 rendered = render_pdf_pages(path, scanned_pages, remaining) if remaining else []
@@ -404,7 +683,7 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
             if not text.strip():
                 documents.append(f"[{name}: no extractable text was found.]")
             else:
-                relevant = select_relevant_text(text, query)
+                relevant = select_relevant_text(text, query, limit=per_file_budget)
                 documents.append(f"[Document: {name}]\n{relevant}")
     if visual_sources:
         documents.append(
@@ -414,5 +693,5 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
         )
     context = "\n\n".join(documents)
     if len(context) > MAX_CONTEXT_CHARS:
-        context = context[:MAX_CONTEXT_CHARS] + "\n[… document context truncated to fit the chat budget …]"
+        context = context[:MAX_CONTEXT_CHARS] + "\n[… document/media context truncated to fit the chat budget …]"
     return context, images
