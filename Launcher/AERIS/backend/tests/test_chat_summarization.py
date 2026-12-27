@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.database import connect, initialize_database
 from app.chat.summaries import create_summary, get_summary
+from app.chat.summary_segments import create_summary_segment, list_summary_segments
 from app.chat.summarization import (
     should_summarize,
     select_messages_for_summary,
@@ -14,6 +15,7 @@ from app.chat.summarization import (
     validate_summary_output,
     generate_summary,
     summarize_conversation,
+    summarize_conversation_hierarchical,
     SUMMARY_OUTPUT_TOKENS,
     SUMMARY_SAFETY_MARGIN,
 )
@@ -936,6 +938,100 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
         ]
 
         self.assertEqual(stored, original)
+
+
+    async def test_hierarchical_quick_summaries_are_independent_segments(self):
+        history = self.create_history(10)
+        for index, message in enumerate(history, start=1):
+            message["sequence_number"] = index
+
+        first_provider = FakeProvider(chunks=["First independent quick batch."])
+        first = await summarize_conversation_hierarchical(
+            conversation_id="c1",
+            history=history,
+            provider=first_provider,
+            model="test-model",
+            context_length=4096,
+            path=self.db,
+        )
+        self.assertEqual(first["tier"], "quick")
+        self.assertFalse(first_provider.request.think)
+
+        history = self.create_history(14)
+        for index, message in enumerate(history, start=1):
+            message["sequence_number"] = index
+        second_provider = FakeProvider(chunks=["Second independent quick batch."])
+        second = await summarize_conversation_hierarchical(
+            conversation_id="c1",
+            history=history,
+            provider=second_provider,
+            model="test-model",
+            context_length=4096,
+            path=self.db,
+        )
+        self.assertEqual(second["tier"], "quick")
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertNotIn(
+            "First independent quick batch.",
+            second_provider.request.messages[-1]["content"],
+        )
+        active = list_summary_segments("c1", path=self.db)
+        self.assertEqual([item["id"] for item in active], [first["id"], second["id"]])
+
+    async def test_hierarchical_deep_summary_consolidates_quick_batch_without_thinking(self):
+        history = self.create_history(20)
+        for index, message in enumerate(history, start=1):
+            message["sequence_number"] = index
+
+        quick_segments = []
+        for start in (1, 5, 9, 13):
+            end = start + 3
+            quick_segments.append(
+                create_summary_segment(
+                    "c1",
+                    f"Quick facts for messages {start}-{end}.",
+                    start,
+                    f"m{end}",
+                    tier="quick",
+                    path=self.db,
+                )
+            )
+
+        provider = FakeProvider(chunks=["Consolidated facts from all four batches."])
+        deep = await summarize_conversation_hierarchical(
+            conversation_id="c1",
+            history=history,
+            provider=provider,
+            model="test-model",
+            context_length=4096,
+            path=self.db,
+        )
+
+        self.assertEqual(deep["tier"], "deep")
+        self.assertFalse(provider.request.think)
+        self.assertEqual(deep["first_sequence"], 1)
+        self.assertEqual(deep["through_sequence"], 16)
+        self.assertEqual(deep["metadata"]["consolidated_quick_segments"], 4)
+        prompt = provider.request.messages[-1]["content"]
+        for start in (1, 5, 9, 13):
+            self.assertIn(f"messages {start}–{start + 3}", prompt)
+
+        active = list_summary_segments("c1", path=self.db)
+        self.assertEqual([item["id"] for item in active], [deep["id"]])
+        archived = list_summary_segments(
+            "c1",
+            include_superseded=True,
+            path=self.db,
+        )
+        self.assertEqual(len(archived), 5)
+        self.assertTrue(all(item["superseded"] for item in archived[:4]))
+
+        with connect(self.db) as conn:
+            source_count = conn.execute(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = 'c1'"
+            ).fetchone()[0]
+        self.assertEqual(source_count, 20)
+
 
 
 if __name__ == "__main__":
