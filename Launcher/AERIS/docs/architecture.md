@@ -92,8 +92,8 @@ Location: `backend/app/`
 
 - `chat/engine.py`: the central orchestration path. It loads the conversation and profile, handles enabled tool routing, prepares attachments, retrieves context and memories, calls the provider, streams chunks and persists completed responses.
 - `chat/context.py`: creates the base system/user/assistant context representation and preserves Ollama image payloads on user messages.
-- `chat/context_manager.py`: budgets context and combines profile instructions, historical summaries, relevant memories and recent messages.
-- `chat/summaries.py`, `chat/summarization.py`: conversation summary access and generation.
+- `chat/context_manager.py`: budgets context and selects recent/relevant summary segments, memories and recent raw messages.
+- `chat/summaries.py`, `chat/summarization.py`, `chat/summary_segments.py`: compatibility summaries, hierarchical quick/deep generation and immutable range-based summary storage.
 - `chat/profiles.py`: assistant profile persistence.
 - `chat/seed_assistants.py`: reserved starter profiles, including Default and Universal Chat.
 - `chat/title_generator.py`: conversation title generation.
@@ -128,7 +128,7 @@ Location: `backend/app/`
 2. FastAPI validates the payload and opens an SSE response.
 3. `chat/engine.py` loads the conversation, active model and assistant profile.
 4. Enabled tools are considered; web evidence is retrieved only when appropriate and permitted.
-5. The context manager combines the latest conversation history with summaries and relevant memories within the configured budget.
+5. The context manager combines the latest raw exchange with recent/relevant summary segments and validated memories within a conservative token budget. Older summary segments remain in the archive and are retrieved only when the current request matches them.
 6. The provider adapter sends a request to Ollama.
 7. Chunks are streamed to the browser and the completed assistant response is persisted.
 
