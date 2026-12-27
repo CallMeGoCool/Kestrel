@@ -180,7 +180,8 @@ def render_pdf_pages(path: str | Path, page_indexes: list[int], limit: int) -> l
     rendered: list[dict[str, Any]] = []
     document = None
     try:
-        document = pdfium.PdfDocument(str(path))
+        source = _safe_upload_path(path)
+        document = pdfium.PdfDocument(str(source))
         if len(document) > 500:
             raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
         for page_index in page_indexes[:limit]:
@@ -190,6 +191,9 @@ def render_pdf_pages(path: str | Path, page_indexes: list[int], limit: int) -> l
             bitmap = None
             image = None
             try:
+                page_width, page_height = page.get_size()
+                if page_width * 1.25 * page_height * 1.25 > 50_000_000:
+                    raise AttachmentProcessingError("A rendered PDF page exceeds the safe image-size limit.")
                 bitmap = page.render(scale=1.25)
                 source_image = bitmap.to_pil()
                 try:
