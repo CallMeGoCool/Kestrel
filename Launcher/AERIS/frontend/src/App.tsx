@@ -4,6 +4,13 @@ import MessageRenderer from './MessageRenderer'
 import ComfyUIPanel from './ComfyUIPanel'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
+const MAX_PENDING_ATTACHMENTS = 8
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+const ACCEPTED_ATTACHMENT_EXTENSIONS = new Set([
+  '.pdf', '.docx', '.pptx', '.xlsx', '.txt', '.md', '.csv', '.json',
+  '.xml', '.html', '.png', '.jpg', '.jpeg', '.webp',
+])
+const ACCEPTED_ATTACHMENT_INPUT = [...ACCEPTED_ATTACHMENT_EXTENSIONS].join(',')
 type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
@@ -31,6 +38,15 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 function duration(ns?: number) { if (!ns) return '—'; return ns >= 1e9 ? (ns / 1e9).toFixed(1) + ' s' : (ns / 1e6).toFixed(0) + ' ms' }
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB'
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+function fileExtension(filename: string) {
+  const dot = filename.lastIndexOf('.')
+  return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
+}
 
 function App() {
   const [models, setModels] = useState<Model[]>([])
@@ -45,6 +61,8 @@ function App() {
   const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
   const [draft, setDraft] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false)
+  const dragDepthRef = useRef(0)
   const attachmentInputRef = useRef<HTMLInputElement | null>(null)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
@@ -193,6 +211,72 @@ function App() {
     container.scrollTop = container.scrollHeight
     setShowScrollLatest(false)
   }, [messages, busy])
+  function addPendingAttachments(incoming: File[]) {
+    if (!incoming.length) return
+    if (imageMode) {
+      setError('Turn Image mode off before attaching chat files.')
+      return
+    }
+    const accepted: File[] = []
+    const rejected: string[] = []
+    const existingKeys = new Set(pendingAttachments.map((item) =>
+      [item.file.name, item.file.size, item.file.lastModified].join(':'),
+    ))
+    for (const file of incoming) {
+      const extension = fileExtension(file.name)
+      if (!ACCEPTED_ATTACHMENT_EXTENSIONS.has(extension)) {
+        rejected.push(file.name + ': unsupported file type.')
+        continue
+      }
+      if (file.size === 0) {
+        rejected.push(file.name + ': file is empty.')
+        continue
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        rejected.push(file.name + ': exceeds the 25 MB per-file limit.')
+        continue
+      }
+      const key = [file.name, file.size, file.lastModified].join(':')
+      if (existingKeys.has(key)) continue
+      existingKeys.add(key)
+      accepted.push(file)
+    }
+    const availableSlots = Math.max(0, MAX_PENDING_ATTACHMENTS - pendingAttachments.length)
+    if (accepted.length > availableSlots) {
+      rejected.push('You can attach up to ' + MAX_PENDING_ATTACHMENTS + ' files per message.')
+    }
+    const additions = accepted.slice(0, availableSlots)
+    if (additions.length) {
+      setPendingAttachments((items) => [...items, ...additions.map((file) => ({ file }))])
+    }
+    setError(rejected.length ? rejected.join(' ') : '')
+  }
+
+  function handleFileDragEnter(event: React.DragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    dragDepthRef.current += 1
+    setIsDraggingFiles(true)
+  }
+  function handleFileDragOver(event: React.DragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = imageMode ? 'none' : 'copy'
+  }
+  function handleFileDragLeave(event: React.DragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setIsDraggingFiles(false)
+  }
+  function handleFileDrop(event: React.DragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    dragDepthRef.current = 0
+    setIsDraggingFiles(false)
+    addPendingAttachments(Array.from(event.dataTransfer.files))
+  }
+
   function handleMessageScroll() {
     const container = messageScrollRef.current
     if (!container) return
@@ -501,7 +585,14 @@ function App() {
         <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button title="Settings">⚙</button></div></div>
       </aside>
 
-      <main className="chat-workspace">
+      <main
+        className={'chat-workspace' + (isDraggingFiles ? ' file-drag-active' : '')}
+        onDragEnter={handleFileDragEnter}
+        onDragOver={handleFileDragOver}
+        onDragLeave={handleFileDragLeave}
+        onDrop={handleFileDrop}
+      >
+        {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files · 25 MB each</span></div></div>}
         <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
         <section className="config-strip">
           <div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
@@ -556,7 +647,7 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.xml,.html,.png,.jpg,.jpeg,.webp" onChange={(event) => { const selected = Array.from(event.target.files ?? []); const valid = selected.filter((file) => { if (file.size > 25 * 1024 * 1024) { setError(file.name + ' exceeds the 25 MB per-file limit.'); return false } return true }); setPendingAttachments((items) => [...items, ...valid.filter((file) => !items.some((item) => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified))].slice(0, 8)); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((item, index) => <span className="pending-attachment" key={item.file.name + item.file.lastModified + index} title={item.file.name}>{item.file.name}<button type="button" aria-label={'Remove ' + item.file.name} onClick={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} disabled={busy}>×</button></span>)}</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button type="button" className="attach-button" title="Attach files (up to 8; 25 MB each)" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length >= 8}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0) || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length} of {MAX_PENDING_ATTACHMENTS} files ready</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <span className="pending-attachment" key={item.file.name + item.file.lastModified + index} title={item.file.name}><span className="pending-attachment-type">{fileExtension(item.file.name).slice(1).toUpperCase()}</span><span className="pending-attachment-name">{item.file.name}<small>{formatFileSize(item.file.size)}</small></span><button type="button" aria-label={'Remove ' + item.file.name} onClick={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} disabled={busy}>×</button></span>)}</div></div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button type="button" className="attach-button" title="Attach files (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length >= 8}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0) || !model || connection !== 'online'}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       <aside className="inspector-panel">
