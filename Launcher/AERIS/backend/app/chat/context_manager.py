@@ -352,12 +352,11 @@ def build_context_messages(
     Build model-ready context with an explicit information priority.
 
     Priority:
-    1. Assistant instructions.
-    2. Latest user message (mandatory).
-    3. Deep historical summary.
-    4. Current lightweight summary.
-    5. Relevant validated memories.
-    6. Recent original messages.
+    1. Assistant instructions and latest user message.
+    2. Recent/relevant archived summary segments, when available.
+    3. Legacy deep/lightweight summaries for older databases.
+    4. Relevant validated memories.
+    5. Recent original messages.
 
     Older history is reduced before summaries or memories are sacrificed.
     Original conversation messages are never modified or deleted.
@@ -462,19 +461,19 @@ def build_context_messages(
         selected_messages.extend(segment_messages)
     else:
         summary_layers = [
-        _build_summary_message(
-            deep_base,
-            (
-                "Deep historical conversation summary"
-                if deep_base and deep_base.get("layer") == "deep"
-                else "Historical conversation summary"
+            _build_summary_message(
+                deep_base,
+                (
+                    "Deep historical conversation summary"
+                    if deep_base and deep_base.get("layer") == "deep"
+                    else "Historical conversation summary"
+                ),
             ),
-        ),
-        _build_summary_message(
-            current_lightweight,
-            "Recent lightweight conversation summary",
-        ),
-    ]
+            _build_summary_message(
+                current_lightweight,
+                "Recent lightweight conversation summary",
+            ),
+        ]
 
         for summary_message in summary_layers:
             if summary_message is None:
