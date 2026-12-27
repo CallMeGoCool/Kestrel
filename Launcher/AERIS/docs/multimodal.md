@@ -17,7 +17,7 @@ However, the implementation is a **first multimodal layer**, not full document i
 | Chat image preprocessing | Implemented, dependency-gated | Pillow; up to 4 images per message |
 | Native Ollama vision input | Implemented | Requires model metadata to advertise `vision` |
 | Follow-up use of latest attachment batch | Implemented | Chat engine reuses the most recently attached batch |
-| Scanned-PDF OCR / PDF page rendering | Not implemented | Image-only pages may yield no text |
+| Scanned-PDF page rendering | Implemented, dependency-gated | pypdfium2 renders pages without a text layer for Ollama vision; standalone OCR is not implemented |
 | Semantic document index / embeddings / full RAG | Not implemented in this attachment path | Current selection is lexical chunk overlap |
 | Video and audio upload/understanding | Not implemented | Not in upload allowlist |
 | Rich spreadsheet analysis | Partial | Basic cell-value extraction, not formula execution or full workbook semantics |
