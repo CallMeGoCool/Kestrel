@@ -127,6 +127,51 @@ class DocumentProcessingTests(unittest.TestCase):
         )
         self.assertEqual(messages[-1].get("images"), ["c2FtcGxl"])
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("pypdf") and importlib.util.find_spec("fitz"),
+        "pypdf and PyMuPDF are optional attachment dependencies",
+    )
+    def test_renders_scanned_pdf_pages_as_vision_images_with_page_provenance(self):
+        import base64
+        import fitz
+
+        path = self.upload_dir / "scanned.pdf"
+        document = fitz.open()
+        page = document.new_page(width=320, height=240)
+        page.draw_rect(fitz.Rect(20, 20, 300, 220), color=(0.2, 0.4, 0.8), fill=(0.2, 0.4, 0.8))
+        document.save(path)
+        document.close()
+
+        context, images = processing.prepare_chat_attachments(
+            [{"storage_path": str(path), "original_name": "scanned.pdf"}],
+            "Describe the scanned page",
+        )
+        self.assertEqual(len(images), 1)
+        self.assertIn("scanned PDF pages rendered for visual analysis: 1", context)
+        self.assertIn("scanned.pdf, page 1", context)
+        self.assertTrue(base64.b64decode(images[0]).startswith(b"\\xff\\xd8"))
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("pypdf") and importlib.util.find_spec("fitz"),
+        "pypdf and PyMuPDF are optional attachment dependencies",
+    )
+    def test_scanned_pdf_rendering_respects_four_image_message_limit(self):
+        import fitz
+
+        path = self.upload_dir / "many-scanned-pages.pdf"
+        document = fitz.open()
+        for _ in range(5):
+            document.new_page(width=160, height=120)
+        document.save(path)
+        document.close()
+
+        context, images = processing.prepare_chat_attachments(
+            [{"storage_path": str(path), "original_name": "many-scanned-pages.pdf"}],
+            "Summarize the pages",
+        )
+        self.assertEqual(len(images), processing.MAX_IMAGES_PER_MESSAGE)
+        self.assertIn("1 additional scanned page(s) were not attached", context)
+
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is installed through optional attachment dependencies")
     def test_image_preprocessing_returns_downscaled_jpeg_payload(self):
         from PIL import Image
