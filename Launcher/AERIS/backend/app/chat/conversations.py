@@ -322,6 +322,17 @@ def get_messages(
 
 def _invalidate_derived_state(conn, conversation_id: str, from_sequence: int, removed_ids: list[str]) -> None:
     """Invalidate summaries and provenance that include removed conversation turns."""
+    # A summary segment that includes an edited/deleted message is no
+    # longer trustworthy. Removing a replacement segment automatically
+    # reactivates any earlier source segments it had superseded.
+    conn.execute(
+        """
+        DELETE FROM conversation_summary_segments
+        WHERE conversation_id = ?
+          AND through_sequence >= ?
+        """,
+        (conversation_id, from_sequence),
+    )
     conn.execute(
         """
         DELETE FROM conversation_summaries
