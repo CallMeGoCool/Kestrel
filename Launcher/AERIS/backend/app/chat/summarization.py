@@ -1169,6 +1169,39 @@ def _segment_checkpoint(segment: dict[str, Any] | None) -> dict[str, Any] | None
     }
 
 
+def _sync_legacy_summary_segment(
+    conversation_id: str,
+    segment: dict[str, Any],
+    path: str | Path | None = None,
+) -> None:
+    """Keep the old single-summary API/UI pointed at the newest segment."""
+    tier = segment["tier"]
+    layer = LIGHTWEIGHT_MODE if tier == "quick" else DEEP_MODE
+    metadata = {
+        **(segment.get("metadata") or {}),
+        "last_mode": layer,
+        "segment_id": segment["id"],
+        "segment_first_sequence": segment["first_sequence"],
+        "segment_through_sequence": segment["through_sequence"],
+        "lightweight_updates_since_deep": (
+            0 if tier == "deep" else 1
+        ),
+    }
+    if tier == "deep":
+        delete_summary(conversation_id, path=path, layer=LIGHTWEIGHT_MODE)
+        delete_summary(conversation_id, path=path, layer="legacy")
+    delete_summary(conversation_id, path=path, layer=layer)
+    create_summary(
+        conversation_id=conversation_id,
+        content=segment["content"],
+        through_message_id=segment["through_message_id"],
+        metadata=metadata,
+        path=path,
+        layer=layer,
+        first_sequence=segment["first_sequence"],
+    )
+
+
 async def summarize_conversation_hierarchical(
     conversation_id: str,
     history: list[dict[str, Any]],
@@ -1206,8 +1239,17 @@ async def summarize_conversation_hierarchical(
         {"role": "system", "content": item.get("content", "")}
         for item in quick_batch
     ])
+    legacy_update_count = max(
+        (
+            int((item.get("metadata") or {}).get("lightweight_updates_since_deep", 0))
+            for item in quick_batch
+            if isinstance(item.get("metadata"), dict)
+        ),
+        default=0,
+    )
     deep_due = (
         len(quick_batch) >= QUICK_SEGMENTS_BEFORE_DEEP
+        or legacy_update_count >= LIGHTWEIGHT_UPDATES_BEFORE_DEEP
         or (
             len(quick_batch) >= 2
             and quick_tokens >= min(
@@ -1251,7 +1293,7 @@ async def summarize_conversation_hierarchical(
             keep_alive=keep_alive,
             think=False,
         )
-        return create_summary_segment(
+        segment = create_summary_segment(
             conversation_id,
             content,
             first_sequence,
@@ -1262,9 +1304,12 @@ async def summarize_conversation_hierarchical(
                 "mode": LIGHTWEIGHT_MODE,
                 "think": False,
                 "summarization_version": SUMMARIZATION_VERSION,
+                "quick_segments_since_deep": len(quick_batch) + 1,
             },
             path=path,
         )
+        _sync_legacy_summary_segment(conversation_id, segment, path)
+        return segment
 
     first_sequence = min(int(item["first_sequence"]) for item in quick_batch)
     latest_quick = max(
@@ -1302,7 +1347,7 @@ async def summarize_conversation_hierarchical(
         keep_alive=keep_alive,
         think=DEEP_SUMMARY_THINK,
     )
-    return create_summary_segment(
+    segment = create_summary_segment(
         conversation_id,
         content,
         first_sequence,
@@ -1319,3 +1364,5 @@ async def summarize_conversation_hierarchical(
         supersedes=[item["id"] for item in quick_batch],
         path=path,
     )
+    _sync_legacy_summary_segment(conversation_id, segment, path)
+    return segment
