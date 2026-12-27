@@ -148,7 +148,7 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(len(images), 1)
         self.assertIn("scanned PDF pages rendered for visual analysis: 1", context)
         self.assertIn("scanned.pdf, page 1", context)
-        self.assertTrue(base64.b64decode(images[0]).startswith(b"\\xff\\xd8"))
+        self.assertTrue(base64.b64decode(images[0]).startswith(b"\xff\xd8"))
 
     @unittest.skipUnless(
         importlib.util.find_spec("pypdf") and importlib.util.find_spec("pypdfium2"),
