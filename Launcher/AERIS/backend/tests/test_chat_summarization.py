@@ -1006,6 +1006,7 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(deep["tier"], "deep")
         self.assertFalse(provider.request.think)
+        self.assertEqual(provider.request.options["num_predict"], 1024)
         self.assertEqual(deep["first_sequence"], 1)
         self.assertEqual(deep["through_sequence"], 16)
         self.assertEqual(deep["metadata"]["consolidated_quick_segments"], 4)
