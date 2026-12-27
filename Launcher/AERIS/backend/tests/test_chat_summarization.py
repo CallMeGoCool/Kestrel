@@ -941,14 +941,14 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_hierarchical_quick_summaries_are_independent_segments(self):
-        history = self.create_history(10)
+        history = self.create_history(14)
         for index, message in enumerate(history, start=1):
             message["sequence_number"] = index
 
         first_provider = FakeProvider(chunks=["First independent quick batch."])
         first = await summarize_conversation_hierarchical(
             conversation_id="c1",
-            history=history,
+            history=history[:10],
             provider=first_provider,
             model="test-model",
             context_length=4096,
@@ -957,9 +957,6 @@ class SummarizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["tier"], "quick")
         self.assertFalse(first_provider.request.think)
 
-        history = self.create_history(14)
-        for index, message in enumerate(history, start=1):
-            message["sequence_number"] = index
         second_provider = FakeProvider(chunks=["Second independent quick batch."])
         second = await summarize_conversation_hierarchical(
             conversation_id="c1",
