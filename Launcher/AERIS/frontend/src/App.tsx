@@ -5,6 +5,8 @@ import ComfyUIPanel from './ComfyUIPanel'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 const MAX_PENDING_ATTACHMENTS = 8
+const MAX_PENDING_IMAGES = 4
+const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const ACCEPTED_ATTACHMENT_EXTENSIONS = new Set([
   '.pdf', '.docx', '.pptx', '.xlsx', '.txt', '.md', '.csv', '.json',
@@ -219,6 +221,9 @@ function App() {
     }
     const accepted: File[] = []
     const rejected: string[] = []
+    let imageCount = pendingAttachments.filter((item) =>
+      IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name)),
+    ).length
     const existingKeys = new Set(pendingAttachments.map((item) =>
       [item.file.name, item.file.size, item.file.lastModified].join(':'),
     ))
@@ -238,6 +243,13 @@ function App() {
       }
       const key = [file.name, file.size, file.lastModified].join(':')
       if (existingKeys.has(key)) continue
+      if (IMAGE_ATTACHMENT_EXTENSIONS.has(extension)) {
+        if (imageCount >= MAX_PENDING_IMAGES) {
+          rejected.push(file.name + ': up to ' + MAX_PENDING_IMAGES + ' images can be attached per message.')
+          continue
+        }
+        imageCount += 1
+      }
       existingKeys.add(key)
       accepted.push(file)
     }
@@ -592,7 +604,7 @@ function App() {
         onDragLeave={handleFileDragLeave}
         onDrop={handleFileDrop}
       >
-        {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files · 25 MB each</span></div></div>}
+        {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files, 4 images · 25 MB each</span></div></div>}
         <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
         <section className="config-strip">
           <div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
