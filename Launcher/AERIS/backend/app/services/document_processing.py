@@ -170,45 +170,58 @@ def render_pdf_pages(path: str | Path, page_indexes: list[int], limit: int) -> l
     if limit <= 0 or not page_indexes:
         return []
     try:
-        import fitz
+        import pypdfium2 as pdfium
+        from PIL import Image
     except ImportError as exc:
         raise AttachmentProcessingError(
-            "This PDF contains scanned pages. Visual PDF reading needs PyMuPDF; "
+            "This PDF contains scanned pages. Visual PDF reading needs pypdfium2 and Pillow; "
             "install backend/requirements-attachments.txt."
         ) from exc
     rendered: list[dict[str, Any]] = []
+    document = None
     try:
-        document = fitz.open(str(path))
-        try:
-            if document.page_count > 500:
-                raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
-            for page_index in page_indexes[:limit]:
-                if page_index < 0 or page_index >= document.page_count:
-                    continue
-                page = document.load_page(page_index)
-                pixmap = page.get_pixmap(matrix=fitz.Matrix(1.25, 1.25), alpha=False)
-                if pixmap.width * pixmap.height > 50_000_000:
+        document = pdfium.PdfDocument(str(path))
+        if len(document) > 500:
+            raise AttachmentProcessingError("PDFs are limited to 500 pages for chat extraction.")
+        for page_index in page_indexes[:limit]:
+            if page_index < 0 or page_index >= len(document):
+                continue
+            page = document[page_index]
+            bitmap = None
+            image = None
+            try:
+                bitmap = page.render(scale=1.25)
+                image = bitmap.to_pil().convert("RGB")
+                if image.width * image.height > 50_000_000:
                     raise AttachmentProcessingError("A rendered PDF page exceeds the safe image-size limit.")
-                image_bytes = pixmap.tobytes("jpeg", jpg_quality=82)
-                if len(image_bytes) > MAX_IMAGE_BYTES:
-                    pixmap = page.get_pixmap(matrix=fitz.Matrix(0.9, 0.9), alpha=False)
-                    image_bytes = pixmap.tobytes("jpeg", jpg_quality=72)
-                if len(image_bytes) > MAX_IMAGE_BYTES:
+                image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+                buffer = io.BytesIO()
+                image.save(buffer, format="JPEG", quality=82, optimize=True)
+                if buffer.tell() > MAX_IMAGE_BYTES:
+                    buffer = io.BytesIO()
+                    image.save(buffer, format="JPEG", quality=70, optimize=True)
+                if buffer.tell() > MAX_IMAGE_BYTES:
                     raise AttachmentProcessingError(
                         f"PDF page {page_index + 1} is too detailed to prepare within the image limit."
                     )
                 rendered.append({
                     "page": page_index + 1,
-                    "base64": base64.b64encode(image_bytes).decode("ascii"),
+                    "base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
                 })
-        finally:
-            document.close()
+            finally:
+                if image is not None:
+                    image.close()
+                if bitmap is not None:
+                    bitmap.close()
+                page.close()
     except AttachmentProcessingError:
         raise
     except Exception as exc:
         raise AttachmentProcessingError(f"Could not render scanned PDF pages: {exc}") from exc
+    finally:
+        if document is not None:
+            document.close()
     return rendered
-
 
 def extract_document_text(path: str | Path) -> str:
     source = _safe_upload_path(path)
