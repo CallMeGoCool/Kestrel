@@ -18,7 +18,11 @@ from app.chat.conversations import (
     get_conversation,
     get_messages,
 )
-from app.chat.context_manager import build_context_messages
+from app.chat.context_manager import (
+    build_context_messages,
+    calibrate_characters_per_token,
+    estimate_tokens,
+)
 from app.chat.profiles import get_profile, get_default_profile
 from app.chat.summaries import get_summary
 from app.chat.summary_segments import list_summary_segments
@@ -610,6 +614,10 @@ async def stream_chat(
             path=path,
         )
 
+        # Feed back Ollama's exact prompt count from the previous turn so
+        # future estimates become more conservative for this model/conversation.
+        context_characters_per_token = calibrate_characters_per_token(history)
+
         # Attachment text and image bytes are request-scoped model context.
         # They are not inserted into the durable chat transcript.
         if document_context or image_payloads:
@@ -739,7 +747,13 @@ async def stream_chat(
             lightweight_summary=lightweight_summary,
             legacy_summary=legacy_summary,
             summary_segments=summary_segments,
+            characters_per_token=context_characters_per_token,
             preserve_model_system_prompt=preserve_native_prompt,
+        )
+
+        estimated_prompt_tokens = estimate_tokens(
+            messages,
+            characters_per_token=context_characters_per_token,
         )
 
         request = ChatRequest(
@@ -799,6 +813,7 @@ async def stream_chat(
                     usage=latest_usage,
                     finish_reason=finish_reason,
                     sources=search_sources,
+                    estimated_prompt_tokens=estimated_prompt_tokens,
                     path=path,
                 )
                 response_saved = True
@@ -819,6 +834,7 @@ async def stream_chat(
                 usage=latest_usage,
                 finish_reason=finish_reason,
                 sources=search_sources,
+                estimated_prompt_tokens=estimated_prompt_tokens,
                 path=path,
             )
             if assistant_content:
@@ -855,6 +871,7 @@ def _save_assistant_response(
     usage: dict[str, Any],
     finish_reason: str | None,
     sources: list[dict[str, str]] | None = None,
+    estimated_prompt_tokens: int | None = None,
     path: str | Path | None = None,
 ) -> None:
     """Persist a completed assistant response."""
@@ -867,7 +884,16 @@ def _save_assistant_response(
         role="assistant",
         content=content,
         metadata={
-            "usage": usage,
+            "usage": {
+                **(usage or {}),
+                **(
+                    {"aeris_estimated_prompt_tokens": estimated_prompt_tokens}
+                    if isinstance(estimated_prompt_tokens, int)
+                    and not isinstance(estimated_prompt_tokens, bool)
+                    and estimated_prompt_tokens > 0
+                    else {}
+                ),
+            },
             "finish_reason": finish_reason,
             **({"sources": sources} if sources else {}),
         },
