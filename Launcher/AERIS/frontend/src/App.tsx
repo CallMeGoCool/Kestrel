@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import './App.css'
 import MessageRenderer from './MessageRenderer'
 import ComfyUIPanel from './ComfyUIPanel'
@@ -252,24 +252,24 @@ function App() {
     setError(rejected.length ? rejected.join(' ') : '')
   }
 
-  function handleFileDragEnter(event: React.DragEvent<HTMLElement>) {
+  function handleFileDragEnter(event: DragEvent<HTMLElement>) {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
     event.preventDefault()
     dragDepthRef.current += 1
     setIsDraggingFiles(true)
   }
-  function handleFileDragOver(event: React.DragEvent<HTMLElement>) {
+  function handleFileDragOver(event: DragEvent<HTMLElement>) {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
     event.preventDefault()
     event.dataTransfer.dropEffect = imageMode ? 'none' : 'copy'
   }
-  function handleFileDragLeave(event: React.DragEvent<HTMLElement>) {
+  function handleFileDragLeave(event: DragEvent<HTMLElement>) {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
     event.preventDefault()
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
     if (dragDepthRef.current === 0) setIsDraggingFiles(false)
   }
-  function handleFileDrop(event: React.DragEvent<HTMLElement>) {
+  function handleFileDrop(event: DragEvent<HTMLElement>) {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
     event.preventDefault()
     dragDepthRef.current = 0
