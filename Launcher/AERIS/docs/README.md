@@ -12,7 +12,7 @@ These documents describe the **implemented system as it exists in the source tre
 | [Models, assistants, tools and skills](models-assistants-tools.md) | Ollama, model discovery, assistant profiles, tool registry, skills and web search |
 | [Multimodal attachments](multimodal.md) | Uploads, document extraction, image-to-vision flow, current limits and Milestone 4 gaps |
 | [Image Studio](image-studio.md) | ComfyUI, FLUX.2 Klein, prompt refinement, AI edits, jobs, image library and GPU coordination |
-| [Persistence and operations](persistence-and-operations.md) | SQLite, local data layout, API map, startup, dependencies, safety and test commands |
+| [Conversation context lifecycle](context-lifecycle.md) | Quick/deep summary segments, context budgeting, historical retrieval and invalidation |\n| [Persistence and operations](persistence-and-operations.md) | SQLite, local data layout, API map, startup, dependencies, safety and test commands |
 
 ## Relationship to existing project documents
 
