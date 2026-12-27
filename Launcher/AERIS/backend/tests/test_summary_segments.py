@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from app.database import connect, initialize_database
+from app.chat.conversations import _invalidate_derived_state
 from app.chat.summary_segments import (
     create_summary_segment,
     get_latest_summary_segment,
@@ -160,6 +161,46 @@ class SummarySegmentTests(unittest.TestCase):
                 """
             ).fetchall()
         self.assertEqual([tuple(row) for row in before], [tuple(row) for row in after])
+
+
+    def test_editing_a_source_message_invalidates_only_affected_ranges(self):
+        first = create_summary_segment(
+            "c1",
+            "Summary for messages one and two.",
+            1,
+            "c1-m2",
+            tier="quick",
+            path=self.db,
+        )
+        second = create_summary_segment(
+            "c1",
+            "Summary for messages three and four.",
+            3,
+            "c1-m4",
+            tier="quick",
+            path=self.db,
+        )
+        deep = create_summary_segment(
+            "c1",
+            "Deep summary for messages one through four.",
+            1,
+            "c1-m4",
+            tier="deep",
+            supersedes=[first["id"], second["id"]],
+            path=self.db,
+        )
+
+        with connect(self.db) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _invalidate_derived_state(conn, "c1", 3, [])
+
+        active = list_summary_segments("c1", path=self.db)
+        self.assertEqual([item["id"] for item in active], [first["id"]])
+        self.assertNotIn(
+            deep["id"],
+            [item["id"] for item in list_summary_segments("c1", include_superseded=True, path=self.db)],
+        )
+
 
 
 if __name__ == "__main__":
