@@ -62,8 +62,11 @@ SUMMARY_SAFETY_MARGIN = 256
 LIGHTWEIGHT_SUMMARY_PROMPT = """
 You maintain the working summary of an ongoing conversation.
 
-Your task is to incrementally update the existing summary
-using the newly supplied conversation messages.
+Your task is to summarize only the newly supplied, contiguous
+conversation batch into a standalone quick summary segment.
+
+Do not assume or import facts from earlier batches that are not
+explicitly present in the supplied messages.
 
 PRIMARY OBJECTIVE:
 
@@ -649,7 +652,7 @@ def build_summarization_prompt(
 
     if historical_summary:
         if mode == DEEP_MODE:
-            heading = "CURRENT LIGHTWEIGHT SUMMARY TO INCORPORATE"
+            heading = "QUICK SUMMARY SEGMENTS TO CONSOLIDATE"
         else:
             heading = "ADDITIONAL HISTORICAL CONTEXT"
 
@@ -665,19 +668,18 @@ def build_summarization_prompt(
 
     if mode == LIGHTWEIGHT_MODE:
         instruction = (
-            "Incrementally update the existing lightweight "
-            "working summary using the new messages. "
-            "Preserve relevant historical information."
+            "Summarize this bounded message batch as a standalone "
+            "quick segment. Preserve concrete facts and decisions, "
+            "but do not import information from earlier batches."
         )
 
     else:
         instruction = (
-            "Perform a deep consolidation using the existing "
-            "deep historical summary, the current lightweight "
-            "summary and the new messages. Reorganize the "
-            "accumulated information using the requested sections. "
-            "Ensure that all incorporated information is represented "
-            "in the consolidated result."
+            "Perform a deep consolidation of the supplied quick "
+            "summary segments and any newer source messages. Reorganize "
+            "the information using the requested sections. Preserve "
+            "specific facts, decisions, constraints and unresolved work "
+            "without inventing connections between unrelated batches."
         )
 
     sections.append(instruction)
