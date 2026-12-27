@@ -11,7 +11,12 @@ from app.chat.context_manager import (
     calculate_input_budget,
     estimate_tokens,
 )
-from app.chat.summary_segments import (\n    create_summary_segment,\n    list_summary_segments,\n)\n\nfrom app.chat.summaries import (
+from app.chat.summary_segments import (
+    create_summary_segment,
+    list_summary_segments,
+)
+
+from app.chat.summaries import (
     create_summary,
     delete_summary,
     get_summary,
