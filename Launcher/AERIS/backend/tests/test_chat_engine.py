@@ -780,6 +780,8 @@ class WebIntentRoutingTests(unittest.TestCase):
         self.assertIn("filename and [Page N]", value)
         self.assertIn("genuinely critical review", value)
         self.assertIn("Do not use conversation memories", value)
+        self.assertIn("When multiple files are attached, analyze them together", value)
+        self.assertIn("without clear attribution.\\n- Be direct", value)
 
 
 class ExistingUserMessageRetryTests(unittest.IsolatedAsyncioTestCase):
