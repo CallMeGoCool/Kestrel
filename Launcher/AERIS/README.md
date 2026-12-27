@@ -97,7 +97,7 @@ names, and never accepts a client-supplied storage path.
 The chat engine can extract text from supported document formats, preprocess
 images and pass image payloads to Ollama when the selected model advertises
 vision capability. Scanned PDF pages without a text layer can also be rendered
-with optional PyMuPDF and passed through the same vision path. The current
+with optional pypdfium2 / PDFium and passed through the same vision path. The current
 implementation is deliberately bounded: up to 8 attachments per message, up
 to 4 visual images/pages per message, a 500-page PDF limit, and a limited
 lexical selection of document text for model context. This is vision-based
