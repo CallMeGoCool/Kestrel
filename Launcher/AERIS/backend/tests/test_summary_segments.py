@@ -84,7 +84,10 @@ class SummarySegmentTests(unittest.TestCase):
 
         self.assertEqual([item["id"] for item in active], [deep["id"]])
         self.assertEqual(len(archived), 3)
-        self.assertTrue(all(item["superseded"] for item in archived[:2]))
+        archived_by_id = {item["id"]: item for item in archived}
+        self.assertTrue(archived_by_id[first["id"]]["superseded"])
+        self.assertTrue(archived_by_id[second["id"]]["superseded"])
+        self.assertFalse(archived_by_id[deep["id"]]["superseded"])
         self.assertEqual(latest["id"], deep["id"])
         self.assertEqual(deep["first_sequence"], 1)
         self.assertEqual(deep["through_sequence"], 4)
