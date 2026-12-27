@@ -68,7 +68,6 @@ to 30,000 characters. Search results used by chat are treated as untrusted
 evidence; source links are persisted with the assistant response for display
 in the conversation.
 
-
 ## Local image library
 
 AERIS archives completed ComfyUI results into its own data directory:
@@ -82,30 +81,51 @@ jobs are lazily backfilled when they are still available from ComfyUI.
 
 ## Chat file attachments
 
-AERIS has an initial chat attachment-to-model pipeline, not only upload storage:
-- `POST /api/files/{conversation_id}` uploads one raw file body with an `X-File-Name` header.
+AERIS supports an attachment-to-model pipeline for documents, images, video
+and audio, not only upload storage:
+
+- `POST /api/files/{conversation_id}` uploads one raw file body with an
+  `X-File-Name` header.
 - `GET /api/files/{conversation_id}` lists files attached to a conversation.
 - `GET /api/files/{conversation_id}/{file_id}/download` retrieves an attachment.
 - `DELETE /api/files/{conversation_id}/{file_id}` removes an AERIS-managed attachment.
 
 Uploads are limited to 25 MB each and stored under `data/files/uploads/`, with
-metadata recorded in the SQLite media table. Supported formats are PDF, DOCX,
-PPTX, XLSX, TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG and WEBP. The API
-checks filename extensions and basic file signatures, uses generated storage
-names, and never accepts a client-supplied storage path.
+metadata recorded in the SQLite media table. Supported extensions are:
 
-The chat engine can extract text from supported document formats, preprocess
-images and pass image payloads to Ollama when the selected model advertises
-vision capability. Scanned PDF pages without a text layer can also be rendered
-with optional pypdfium2 / PDFium and passed through the same vision path. The current
-implementation is deliberately bounded: up to 8 attachments per message, up
-to 4 visual images/pages per message, a 500-page PDF limit, and a limited
-lexical selection of document text for model context. This is vision-based
-page interpretation, not standalone OCR. PDF and image processing require
-the optional packages in `backend/requirements-attachments.txt`.
+- Documents: PDF, DOCX, PPTX, XLSX, TXT, Markdown, CSV, JSON, XML and HTML.
+- Images: PNG, JPG, JPEG and WEBP.
+- Video: MP4, MOV, MKV and WEBM.
+- Audio: WAV, MP3, M4A, FLAC, OGG, OPUS and AAC.
 
-See [Multimodal attachments](docs/multimodal.md) for the full implemented
-pipeline, limitations and Milestone 4 development plan.
+The frontend supports the file picker and drag-and-drop, up to 8 files per
+message and up to 4 image files. The backend independently validates uploads,
+uses generated storage names and never accepts a client-supplied storage path.
+The chat engine verifies that attachment IDs belong to the active conversation.
+
+The processor extracts text from supported documents, preprocesses images,
+and passes visual payloads to Ollama when the selected model advertises vision
+capability. Scanned PDF pages without a text layer can be rendered with
+optional pypdfium2/PDFium and passed through the same vision path. This is
+vision-based page interpretation, not standalone OCR.
+
+Videos are sampled into up to four representative frames with timestamps.
+When a video has an audio track, AERIS attempts local transcription if the
+optional faster-whisper dependency and a pre-existing local model directory
+are configured. Audio-only files are transcribed through the same local
+Whisper setup. AERIS does not automatically download Whisper model weights.
+Video/audio decoding uses the FFmpeg binary supplied through the optional
+attachment dependencies.
+
+The current implementation is deliberately bounded: up to 8 attachments per
+message, up to 4 visual images/pages/frames per message, a 500-page PDF limit,
+a 10-minute video limit, a 30-minute audio/transcription limit and a limited
+lexical selection of document text for model context. Document/image/media
+processing dependencies are listed in
+`backend/requirements-attachments.txt`.
+
+See [Multimodal attachments](docs/multimodal.md) for the detailed processing
+pipeline, limits, dependencies and remaining Milestone 4 work.
 
 ## Chat web-tool routing
 
@@ -128,7 +148,6 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
 Frontend setup/use instructions remain in `frontend/README.md`.
-
 
 ## Technical documentation
 
