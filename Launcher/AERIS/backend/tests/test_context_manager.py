@@ -6,6 +6,7 @@ from app.chat.context_manager import (
     ContextBudgetError,
     build_context_messages,
     calculate_input_budget,
+    calibrate_characters_per_token,
     estimate_tokens,
 )
 
@@ -523,6 +524,24 @@ class ContextManagerTests(unittest.TestCase):
         self.assertIn("consolidated historical context", system_content)
         self.assertNotIn("absorbed into a deep summary", system_content)
         self.assertEqual(messages[-1]["content"], "Current question")
+
+
+
+    def test_token_estimator_calibrates_from_actual_ollama_usage(self):
+        history = [
+            {
+                "role": "assistant",
+                "content": "Previous answer",
+                "metadata": {
+                    "usage": {
+                        "prompt_eval_count": 3000,
+                        "aeris_estimated_prompt_tokens": 2000,
+                    }
+                },
+            }
+        ]
+        self.assertEqual(calibrate_characters_per_token(history), 2)
+        self.assertEqual(calibrate_characters_per_token([]), 3)
 
 
 
