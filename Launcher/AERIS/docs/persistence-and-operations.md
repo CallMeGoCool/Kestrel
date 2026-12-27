@@ -1,5 +1,35 @@
 # Persistence, API map and local operations
 
+
+## Hierarchical conversation context
+
+AERIS now stores summaries as chronological ranges rather than continually
+rewriting one rolling summary:
+
+- Quick segments summarize independent batches with thinking disabled.
+- Four outstanding quick segments, or a combined quick-summary size threshold,
+  trigger a deep batch consolidation. The deep pass currently also uses
+  thinking disabled; this is deliberately configurable and should be quality-
+  checked against representative long conversations.
+- A deep segment supersedes only the quick segments it actually incorporates.
+  Older deep segments remain available as separate historical ranges.
+- The context manager normally includes the four most recent active segments.
+  Older segments are added only when their terms overlap the current request.
+  This first retrieval pass is lexical, not embedding-based semantic search.
+- Under context pressure, AERIS preserves the latest exchange and compresses
+  older completed turns. Compaction starts around 42% of the calculated input
+  budget, with a ten-message fallback for many very short turns.
+- A conservative three-characters-per-token estimate is used for local
+  budgeting; Ollama's reported prompt token count remains the authoritative
+  post-generation measurement.
+- Editing/deleting source messages invalidates summary segments whose ranges
+  include the affected messages. Superseded source segments can become active
+  again when their replacement is invalidated.
+
+Old single-layer summaries are copied into segment records on the next
+background maintenance pass. Original message rows are never deleted by
+summarization.
+
 ## 1. Local-first data model
 
 AERIS uses SQLite through Python's built-in `sqlite3`; no ORM or separate database server is required.
@@ -16,12 +46,13 @@ The schema includes:
 - `projects`: workspace project records.
 - `conversations`: title, selected assistant, selected model and metadata.
 - `messages`: ordered conversation messages, content, structured parts and metadata.
-- `conversation_summaries`: lightweight/deep/legacy summary layers.
+- `conversation_summaries`: compatibility view of the newest quick/deep summary.
+- `conversation_summary_segments`: immutable quick/deep summary ranges, source checkpoints and supersession lineage.
 - Memory tables: validated memories, sources, candidates, candidate sources, maintenance state and jobs.
 - `media`: uploaded files and generated/managed media references.
 - `settings`: JSON-compatible workspace settings and activation state.
 
-Original messages remain the canonical conversation archive. Summaries and memories are derived context and must not silently replace source messages.
+Original messages remain the canonical conversation archive. Summary segments and memories are derived context and must not silently replace source messages. Deep consolidation supersedes quick segments for active-context selection but retains both the superseded segment records and every original message.
 
 ## 2. Local data layout
 
