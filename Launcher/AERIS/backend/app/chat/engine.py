@@ -570,7 +570,7 @@ async def stream_chat(
                 if "vision" not in (model_details.get("capabilities") or []):
                     raise ValueError(
                         f"The selected model ({selected_model}) does not advertise vision support. "
-                        "Choose a vision-capable Ollama model to attach images."
+                        "Choose a vision-capable Ollama model to inspect attached images or scanned PDF pages."
                     )
 
         # 6. Save a new user message, or reuse the existing prompt for edit/retry.
