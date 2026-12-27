@@ -82,19 +82,28 @@ jobs are lazily backfilled when they are still available from ComfyUI.
 
 ## Chat file attachments
 
-The first attachment-storage layer is available through:
-- `POST /api/files/{conversation_id}` with the raw file body and an `X-File-Name` header.
-- `GET /api/files/{conversation_id}` to list files attached to a conversation.
-- `GET /api/files/{conversation_id}/{file_id}/download` to retrieve an attachment.
-- `DELETE /api/files/{conversation_id}/{file_id}` to remove an AERIS-managed attachment.
+AERIS has an initial chat attachment-to-model pipeline, not only upload storage:
+- `POST /api/files/{conversation_id}` uploads one raw file body with an `X-File-Name` header.
+- `GET /api/files/{conversation_id}` lists files attached to a conversation.
+- `GET /api/files/{conversation_id}/{file_id}/download` retrieves an attachment.
+- `DELETE /api/files/{conversation_id}/{file_id}` removes an AERIS-managed attachment.
 
 Uploads are limited to 25 MB each and stored under `data/files/uploads/`, with
-metadata recorded in the existing SQLite media table. Supported formats are
-PDF, DOCX, PPTX, XLSX, TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG and WEBP.
-The API checks filename extensions and basic file signatures, uses generated
-storage names, and never accepts a client-supplied storage path. This is the
-storage foundation only: document text extraction, image preprocessing and
-chat-context integration are subsequent steps in the attachment milestone.
+metadata recorded in the SQLite media table. Supported formats are PDF, DOCX,
+PPTX, XLSX, TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG and WEBP. The API
+checks filename extensions and basic file signatures, uses generated storage
+names, and never accepts a client-supplied storage path.
+
+The chat engine can extract text from supported document formats, preprocess
+images and pass image payloads to Ollama when the selected model advertises
+vision capability. The current implementation is deliberately bounded: up to
+8 attachments per message, up to 4 images per message, PDF text extraction
+only (no OCR/page rendering), and a limited lexical selection of document text
+for model context. PDF and image processing require the optional packages in
+`backend/requirements-attachments.txt`.
+
+See [Multimodal attachments](docs/multimodal.md) for the full implemented
+pipeline, limitations and Milestone 4 development plan.
 
 ## Chat web-tool routing
 
@@ -117,3 +126,12 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
 Frontend setup/use instructions remain in `frontend/README.md`.
+
+
+## Technical documentation
+
+The [AERIS documentation index](docs/README.md) links to detailed system
+architecture, model/assistant/tool design, multimodal processing, Image Studio,
+and persistence/operations documentation. `README_MAIN.md` remains the
+product constitution and intended product specification; the technical docs
+distinguish implemented source behaviour from future plans.
