@@ -1259,11 +1259,45 @@ async def summarize_conversation_hierarchical(
         )
     )
 
+    # Compact before the prompt approaches the model's hard context limit.
+    # Token estimates are intentionally conservative; the final chat request
+    # still has its own hard input/output reservation.
+    try:
+        active_context = build_context_messages(
+            history=history,
+            context_length=context_length,
+            summary_segments=active,
+        )
+        estimated_context_tokens = estimate_tokens(active_context)
+    except ContextBudgetError:
+        estimated_context_tokens = calculate_input_budget(context_length)
+
+    input_budget = calculate_input_budget(context_length)
+    remaining_messages = _clean_messages(
+        _messages_after_checkpoint(
+            history,
+            _segment_checkpoint(latest_checkpoint),
+        )
+    )
+    token_triggered = (
+        estimated_context_tokens >= input_budget * SUMMARY_TRIGGER_RATIO
+    )
+    message_fallback_triggered = len(remaining_messages) >= (
+        RECENT_MESSAGES_TO_KEEP + MIN_MESSAGES_TO_SUMMARIZE
+    )
+    if not deep_due and not token_triggered and not message_fallback_triggered:
+        return latest_checkpoint
+
     mode = DEEP_MODE if deep_due else LIGHTWEIGHT_MODE
+    # Under token pressure, preserve the latest user/assistant exchange and
+    # compress older completed turns. Under light pressure, keep the wider tail.
+    effective_recent_messages = (
+        2 if token_triggered else recent_messages
+    )
     selected_messages, checkpoint_id = select_messages_for_summary(
         history=history,
         summary=_segment_checkpoint(latest_checkpoint),
-        recent_messages=recent_messages,
+        recent_messages=effective_recent_messages,
         minimum_messages=minimum_messages,
         context_length=context_length,
         previous_summary=None,
