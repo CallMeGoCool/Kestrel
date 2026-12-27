@@ -97,6 +97,29 @@ CREATE TABLE IF NOT EXISTS conversation_summaries (
         (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+CREATE TABLE IF NOT EXISTS conversation_summary_segments (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL
+        REFERENCES conversations(id) ON DELETE CASCADE,
+    tier TEXT NOT NULL CHECK(tier IN ('quick', 'deep')),
+    content TEXT NOT NULL,
+    first_sequence INTEGER NOT NULL CHECK(first_sequence >= 1),
+    through_message_id TEXT NOT NULL,
+    through_sequence INTEGER NOT NULL CHECK(through_sequence >= first_sequence),
+    message_count INTEGER NOT NULL DEFAULT 0 CHECK(message_count >= 0),
+    metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+    superseded_by_id TEXT
+        REFERENCES conversation_summary_segments(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+        DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_summary_segments_active_range
+ON conversation_summary_segments(conversation_id, superseded_by_id, first_sequence, through_sequence);
+
+CREATE INDEX IF NOT EXISTS idx_summary_segments_checkpoint
+ON conversation_summary_segments(conversation_id, through_sequence DESC);
+
 CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
     content TEXT NOT NULL,
