@@ -351,7 +351,7 @@ def build_context_messages(
     memories: list[dict[str, Any]] | None = None,
     output_reserve: int = 1024,
     safety_margin: int = 256,
-    characters_per_token: int = 4,
+    characters_per_token: int = 3,
     deep_summary: dict[str, Any] | None = None,
     lightweight_summary: dict[str, Any] | None = None,
     legacy_summary: dict[str, Any] | None = None,
