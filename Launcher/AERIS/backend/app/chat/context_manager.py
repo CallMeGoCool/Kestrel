@@ -179,6 +179,38 @@ def estimate_tokens(
     return total
 
 
+def calibrate_characters_per_token(
+    history: list[dict[str, Any]],
+    default: int = 3,
+) -> int:
+    """Adjust the conservative estimator using the latest Ollama prompt count."""
+    if (
+        isinstance(default, bool)
+        or not isinstance(default, int)
+        or default < 1
+    ):
+        raise ValueError("default must be a positive integer.")
+
+    for message in reversed(history):
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        metadata = message.get("metadata")
+        usage = metadata.get("usage") if isinstance(metadata, dict) else None
+        if not isinstance(usage, dict):
+            continue
+        actual = usage.get("prompt_eval_count")
+        estimated = usage.get("aeris_estimated_prompt_tokens")
+        if (
+            isinstance(actual, int) and not isinstance(actual, bool)
+            and actual > 0
+            and isinstance(estimated, int) and not isinstance(estimated, bool)
+            and estimated > 0
+        ):
+            calibrated = round(default * estimated / actual)
+            return max(1, min(default, calibrated))
+    return default
+
+
 def calculate_input_budget(
     context_length: int,
     output_reserve: int = 1024,
