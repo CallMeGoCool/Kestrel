@@ -545,5 +545,34 @@ class ContextManagerTests(unittest.TestCase):
 
 
 
+    def test_retrieved_original_messages_are_injected_as_untrusted_sources(self):
+        history = [
+            {"id": "m1", "role": "user", "content": "Original Python buzzer details."},
+            {"id": "m2", "role": "assistant", "content": "We used GPIO 18."},
+            {"id": "m3", "role": "user", "content": "Can you recall the buzzer pin?"},
+        ]
+        retrieved = [
+            {
+                "id": "m2",
+                "sequence_number": 2,
+                "role": "assistant",
+                "content": "We used GPIO 18.",
+                "relevance_score": 0.8,
+            }
+        ]
+        messages = build_context_messages(
+            history=history,
+            context_length=4096,
+            historical_messages=retrieved,
+        )
+        system_content = "\\n".join(
+            item["content"] for item in messages if item["role"] == "system"
+        )
+        self.assertIn("GPIO 18", system_content)
+        self.assertIn("UNTRUSTED ARCHIVED TEXT", system_content)
+        self.assertEqual(messages[-1]["content"], "Can you recall the buzzer pin?")
+
+
+
 if __name__ == "__main__":
     unittest.main()
