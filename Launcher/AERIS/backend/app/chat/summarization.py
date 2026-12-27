@@ -1345,31 +1345,62 @@ async def summarize_conversation_hierarchical(
         _sync_legacy_summary_segment(conversation_id, segment, path)
         return segment
 
-    first_sequence = min(int(item["first_sequence"]) for item in quick_batch)
+    deep_input_budget = calculate_input_budget(
+        context_length,
+        output_reserve=SUMMARY_OUTPUT_TOKENS,
+        safety_margin=SUMMARY_SAFETY_MARGIN,
+    )
+    deep_batch = []
+    quick_context = ""
+    for candidate in quick_batch:
+        candidate_batch = deep_batch + [candidate]
+        candidate_context = "\\n\\n".join(
+            (
+                f"QUICK SUMMARY covering messages "
+                f"{item['first_sequence']}–{item['through_sequence']}:\\n"
+                f"{item['content']}"
+            )
+            for item in candidate_batch
+        )
+        candidate_prompt = build_summarization_prompt(
+            messages=[],
+            mode=DEEP_MODE,
+            historical_summary=candidate_context,
+        )
+        if estimate_tokens(candidate_prompt) > deep_input_budget:
+            break
+        deep_batch = candidate_batch
+        quick_context = candidate_context
+
+    if not deep_batch:
+        raise ContextBudgetError(
+            "A quick summary segment is too large for safe deep consolidation."
+        )
+
+    # Only append newer raw messages when this consolidation includes every
+    # outstanding quick segment; otherwise that would create a gap in its range.
+    deep_messages = (
+        selected_messages
+        if len(deep_batch) == len(quick_batch)
+        else []
+    )
+    first_sequence = min(int(item["first_sequence"]) for item in deep_batch)
     latest_quick = max(
-        quick_batch,
+        deep_batch,
         key=lambda item: int(item.get("through_sequence") or 0),
     )
     through_message_id = (
         checkpoint_id
-        if selected_messages and checkpoint_id
+        if deep_messages and checkpoint_id
         else latest_quick["through_message_id"]
     )
     through_sequence = (
-        int(selected_messages[-1]["sequence_number"])
-        if selected_messages
+        int(deep_messages[-1]["sequence_number"])
+        if deep_messages
         else int(latest_quick["through_sequence"])
     )
-    quick_context = "\n\n".join(
-        (
-            f"QUICK SUMMARY covering messages "
-            f"{item['first_sequence']}–{item['through_sequence']}:\n"
-            f"{item['content']}"
-        )
-        for item in quick_batch
-    )
     prompt = build_summarization_prompt(
-        messages=selected_messages,
+        messages=deep_messages,
         mode=DEEP_MODE,
         historical_summary=quick_context,
     )
@@ -1391,11 +1422,11 @@ async def summarize_conversation_hierarchical(
             "model": model,
             "mode": DEEP_MODE,
             "think": DEEP_SUMMARY_THINK,
-            "source_segment_ids": [item["id"] for item in quick_batch],
+            "source_segment_ids": [item["id"] for item in deep_batch],
             "summarization_version": SUMMARIZATION_VERSION,
-            "consolidated_quick_segments": len(quick_batch),
+            "consolidated_quick_segments": len(deep_batch),
         },
-        supersedes=[item["id"] for item in quick_batch],
+        supersedes=[item["id"] for item in deep_batch],
         path=path,
     )
     _sync_legacy_summary_segment(conversation_id, segment, path)
