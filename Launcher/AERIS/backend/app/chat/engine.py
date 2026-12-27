@@ -128,6 +128,30 @@ def _latest_attachment_ids(conversation_id: str, path: str | Path | None = None)
     return [row["id"] for row in rows]
 
 
+def _attachment_evidence_instructions() -> str:
+    """Keep file-grounded answers factual, critical and traceable."""
+    return (
+        "ATTACHED-FILE ANALYSIS RULES (mandatory for this response):\\n"
+        "- Treat the attached file content and images as the primary evidence for questions about them.\\n"
+        "- Do not invent, assume, or fill gaps in names, dates, institutions, qualifications, "
+        "employment, locations, scores, achievements, or personal circumstances.\\n"
+        "- Every factual claim about a document must be supported by its supplied content. "
+        "For PDFs, cite the filename and [Page N] label. For other documents, identify the "
+        "section or quote a short supporting phrase when possible.\\n"
+        "- Clearly separate directly stated facts, reasonable interpretations, and unknowns. "
+        "If the supplied extraction does not support a detail, say that it cannot be verified.\\n"
+        "- If asked to find issues, perform a genuinely critical review: identify concrete "
+        "inconsistencies, missing information, ambiguous dates, errors, weak claims, and "
+        "formatting or readability concerns. Do not give blanket reassurance or declare "
+        "'zero issues' without evidence.\\n"
+        "- Do not use conversation memories or profile details to fill gaps in the file. "
+        "Do not infer the user's current employer, status, location, plans, or identity from "
+        "the document.\\n"
+        "- Be direct and professionally neutral. Avoid excessive praise, familiarity, or "
+        "speculative claims about what an employer or institution wants."
+    )
+
+
 def _runtime_time_context() -> str:
     now = datetime.now().astimezone()
     zone = getattr(now.tzinfo, "key", None) or now.tzname() or "local timezone"
@@ -564,6 +588,11 @@ async def stream_chat(
                 attachment_items.append(item)
             document_context, image_payloads = await asyncio.to_thread(
                 prepare_chat_attachments, attachment_items, user_content
+            )
+            assistant_profile["system_prompt"] = (
+                str(assistant_profile.get("system_prompt", "")).strip()
+                + "\\n\\n"
+                + _attachment_evidence_instructions()
             )
             if image_payloads:
                 try:
