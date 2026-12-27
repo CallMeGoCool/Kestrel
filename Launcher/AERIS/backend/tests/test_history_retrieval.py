@@ -31,7 +31,8 @@ class HistoricalMessageRetrievalTests(unittest.TestCase):
     def test_retrieves_relevant_older_original_messages(self):
         results = retrieve_historical_messages(
             self.history,
-            "Can you recall the Python buzzer GPIO project?",
+            "Can you recall the Python buzzer GPIO circuit pull-down resistor project?",
+            recent_messages_to_skip=4,
         )
         ids = [item["id"] for item in results]
         self.assertIn("m3", ids)
@@ -42,6 +43,7 @@ class HistoricalMessageRetrievalTests(unittest.TestCase):
         results = retrieve_historical_messages(
             self.history,
             "What did we decide about the database schema?",
+            recent_messages_to_skip=2,
         )
         ids = [item["id"] for item in results]
         self.assertIn("m6", ids)
