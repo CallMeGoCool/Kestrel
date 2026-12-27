@@ -83,7 +83,7 @@ def _validate_signature(data: bytes, suffix: str) -> None:
         raise FileUploadError("The file does not have a valid AAC signature.")
     if suffix in {".m4a", ".mp4", ".mov"} and b"ftyp" not in data[:32]:
         raise FileUploadError("The file does not have a valid ISO Base Media (M4A/MP4/MOV) signature.")
-    if suffix in {".mkv", ".webm"} and not data.startswith(b"\\x1a\\x45\\xdf\\xa3"):
+    if suffix in {".mkv", ".webm"} and not data.startswith(b"\x1a\x45\xdf\xa3"):
         raise FileUploadError("The file does not have a valid Matroska/WebM signature.")
 
 
