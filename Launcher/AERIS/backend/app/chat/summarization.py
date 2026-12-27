@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 # SUMMARIZATION POLICY
 # ============================================================
 
-SUMMARY_TRIGGER_RATIO = 0.70
+SUMMARY_TRIGGER_RATIO = 0.42
 RECENT_MESSAGES_TO_KEEP = 6
 MIN_MESSAGES_TO_SUMMARIZE = 4
 
