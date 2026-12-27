@@ -11,7 +11,7 @@ However, the implementation is a **first multimodal layer**, not full document i
 | File picker and multiple attachments | Implemented | Up to 8 pending files in the composer |
 | Drag and drop | Implemented in frontend source | Chat-workspace drop target with visible overlay; local verification pending |
 | Conversation-linked upload storage | Implemented | SQLite media row plus local file |
-| PDF text extraction | Implemented, dependency-gated | Uses pypdf; no OCR fallback |
+| PDF text extraction | Implemented, dependency-gated | Uses pypdf; scanned pages can be rendered for Ollama vision; no standalone OCR |
 | DOCX/PPTX/XLSX text extraction | Implemented | Basic XML-based extraction |
 | TXT/MD/CSV/JSON/XML/HTML extraction | Implemented | Text-oriented extraction |
 | Chat image preprocessing | Implemented, dependency-gated | Pillow; up to 4 images per message |
@@ -99,7 +99,9 @@ Implementation: `backend/app/services/document_processing.py`.
 - Rejects PDFs above 500 pages.
 - Stops extraction at the configured maximum of 2,000,000 extracted characters.
 
-**Important:** this is text-layer extraction only. It does not currently render PDF pages to images, perform OCR, or understand visual layout. A scanned PDF may produce no text and is currently represented to the model as a document with no extractable text.
+**Scanned-page support:** when a page has no extractable text layer, AERIS can use optional PyMuPDF to render that page to a bounded JPEG and pass it through the same Ollama vision input path as an uploaded image. At most 4 visual attachments are sent per message across uploaded images and rendered PDF pages. The model must advertise the `vision` capability.
+
+This is vision-based page interpretation, not a standalone OCR engine. It can interpret visible text, diagrams and layout to the extent supported by the selected vision model. It does not yet perform OCR with deterministic text boxes, preserve document layout as structured data, or render every page of a long scanned PDF. Pages beyond the visual limit are explicitly reported as omitted.
 
 ### DOCX and PPTX
 
@@ -141,7 +143,7 @@ A future document-retrieval layer should consider page-aware chunks, semantic em
 
 The chat image path is separate from Image Studio's AI-edit path.
 
-For chat attachments:
+For uploaded chat images:
 
 1. The processor opens the uploaded image using Pillow.
 2. It applies EXIF orientation correction.
@@ -150,6 +152,8 @@ For chat attachments:
 5. It converts the image to RGB, composites transparency onto white, and encodes JPEG.
 6. It limits the encoded image payload to 3 MB.
 7. It returns base64 image data for Ollama.
+
+For scanned PDF pages, PyMuPDF renders only pages with no extractable text layer, at a bounded scale and JPEG size. The request context includes a visual-attachment manifest in the same order as the Ollama image array, with filenames and PDF page numbers.
 
 A maximum of 4 images can be prepared per message. The chat engine checks the selected Ollama model's advertised capabilities and requires `vision`. The model-facing user message receives an `images` array, which the context formatter preserves for Ollama.
 
@@ -161,6 +165,7 @@ Attachment-specific libraries are listed separately in `backend/requirements-att
 
 - `pypdf` for PDF text extraction.
 - `Pillow` for image preprocessing.
+- `PyMuPDF` for rendering scanned PDF pages as vision inputs.
 
 These are optional dependencies, so a local installation that has not installed this requirements file may support upload storage but fail when it attempts PDF or image processing. The backend returns a targeted error explaining the missing dependency.
 
@@ -196,8 +201,8 @@ Do not mark 4A fully verified until the user has exercised these flows on the lo
 
 ### 4B — Deeper content processing
 
-- Add scanned-PDF detection and OCR.
-- Add page rendering for image-only PDFs and diagrams.
+- Scanned-page detection and bounded page rendering for Ollama vision are now implemented.
+- Standalone OCR and explicit page rendering for diagrams on pages that already contain text remain future work.
 - Improve PDF layout/table extraction and page-level source references.
 - Improve DOCX tables and XLSX semantics.
 - Add retrieval for large documents rather than a single lexical 8,000-character excerpt.
@@ -206,7 +211,7 @@ Do not mark 4A fully verified until the user has exercised these flows on the lo
 ### 4C — Multimodal routing and conversation integration
 
 - Make model capabilities explicit and provider-aware.
-- Route native image inputs only to compatible models.
+- Route native image inputs and rendered PDF pages only to models that advertise vision capability. The frontend now warns and blocks sending newly attached images to models without that capability.
 - Keep document-derived context separate from original messages and preserve provenance.
 - Support multiple documents and cross-document questions.
 - Add video processing (frame sampling, timestamps and optional audio transcription) only after a deliberate dependency/runtime design.
@@ -215,9 +220,13 @@ Do not mark 4A fully verified until the user has exercised these flows on the lo
 
 ## 9. Current implementation checkpoint
 
-Milestone 4A has begun. The first frontend increment adds drag-and-drop, shared file validation, file-count/image-count limits and a more informative pending queue. It does not change the backend attachment contract or the existing Ollama document/image preparation path.
+Milestone 4A's first frontend increment adds drag-and-drop, shared file validation, file-count/image-count limits and a more informative pending queue. It does not change the backend attachment contract.
 
-The change is source-committed but has not yet been built or manually tested on the user's Windows installation. Keep this distinction visible when reporting progress.
+The first Milestone 4B increment adds scanned-PDF page detection and optional PyMuPDF rendering. Rendered pages join uploaded images in the existing Ollama vision payload, with source/page provenance and the same four-image cap.
+
+The first Milestone 4C increment adds a frontend capability check: newly attached images are only sendable when the selected Ollama model advertises `vision`. The backend's existing capability check remains authoritative.
+
+These changes are source-committed but have not yet been built or manually tested on the user's Windows installation. Keep this distinction visible when reporting progress.
 
 ## 10. Security and trust
 
