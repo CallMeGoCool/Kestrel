@@ -61,11 +61,11 @@ class FileStorageTests(unittest.TestCase):
 
     def test_accepts_audio_and_video_signatures(self):
         mp4 = save_upload(
-            self.conversation["id"], "clip.mp4", b"\\x00\\x00\\x00\\x18ftypmp42" + b"0" * 32,
+            self.conversation["id"], "clip.mp4", b"\x00\x00\x00\x18ftypmp42" + b"0" * 32,
             path=self.db, data_root=self.data_root,
         )
         wav = save_upload(
-            self.conversation["id"], "voice.wav", b"RIFF" + b"\\x00" * 4 + b"WAVE" + b"0" * 16,
+            self.conversation["id"], "voice.wav", b"RIFF" + b"\x00" * 4 + b"WAVE" + b"0" * 16,
             path=self.db, data_root=self.data_root,
         )
         self.assertEqual(mp4["mime_type"], "video/mp4")
