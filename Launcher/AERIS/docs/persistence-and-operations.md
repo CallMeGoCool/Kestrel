@@ -6,11 +6,13 @@
 AERIS now stores summaries as chronological ranges rather than continually
 rewriting one rolling summary:
 
-- Quick segments summarize independent batches with thinking disabled.
+- Quick segments summarize independent batches with thinking disabled and a
+  512-token output allowance.
 - Four outstanding quick segments, or a combined quick-summary size threshold,
   trigger a deep batch consolidation. The deep pass currently also uses
-  thinking disabled; this is deliberately configurable and should be quality-
-  checked against representative long conversations.
+  thinking disabled, with a 1,024-token output allowance; this is deliberately
+  configurable and should be quality-checked against representative long
+  conversations.
 - A deep segment supersedes only the quick segments it actually incorporates.
   Older deep segments remain available as separate historical ranges.
 - The context manager normally includes the four most recent active segments.
