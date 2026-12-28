@@ -17,6 +17,7 @@ from app.chat.conversations import (
     prepare_assistant_retry,
     list_conversations,
     rename_conversation,
+    set_conversation_pinned,
     update_conversation,
 )
 from app.chat.profiles import get_profile
@@ -45,6 +46,11 @@ class ConversationRename(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
 
+class ConversationPin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_pinned: bool
+
+
 class MessageEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     content: str = Field(min_length=1, max_length=30000)
@@ -56,7 +62,9 @@ class ConversationResponse(BaseModel):
     title: str
     title_status: str
     assistant_profile_id: str | None
+    project_id: str | None
     model: str | None
+    is_pinned: bool
     metadata: dict[str, Any]
     created_at: str
     updated_at: str
@@ -164,6 +172,15 @@ def update_one_conversation(
         )
 
     return conversation
+
+
+@router.patch("/{conversation_id}/pin", response_model=ConversationResponse)
+def pin_one_conversation(conversation_id: str, payload: ConversationPin):
+    """Pin or unpin a conversation in the workspace list."""
+    updated = set_conversation_pinned(conversation_id, payload.is_pinned)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return updated
 
 
 @router.patch(
