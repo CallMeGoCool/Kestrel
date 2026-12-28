@@ -161,4 +161,9 @@ The first combined user review of Phases 1 and 2 found the core Documents drawer
 - Deleting a project preserves its conversations as ungrouped chats. Project-scoped memories follow the existing database cascade and are deleted with their owning project.
 - Existing project IDs on conversations and project-scoped memory foundations are reused rather than replaced.
 
-**Still in progress:** project-level quick/deep summary aggregation, bounded project-context injection into participating conversations, and end-to-end summary maintenance. These are the core context features of Phase 3 and must be completed before the phase is considered implemented. Consolidated tests and runtime verification remain pending.
+- Added project-level quick/deep summary storage and model-driven aggregation from the active summary segments of member conversations.
+- Project quick summaries refresh when source checkpoints change; deep summaries consolidate after three quick updates.
+- Bounded project summaries are injected into participating chat prompts, and project-scoped memories continue to be retrieved through the existing scope-aware memory layer.
+- Project membership changes enqueue maintenance so both the old and new project aggregates can be refreshed.
+
+**Still pending:** consolidated tests/build and manual runtime verification. The Phase 3 source implementation is present but not yet verified.
