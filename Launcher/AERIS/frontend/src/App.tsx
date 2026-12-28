@@ -409,6 +409,11 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (tab !== 'summary' || !active?.id) return
+    void refreshInspector(active.id, active.project_id)
+  }, [tab, active?.id, active?.project_id, refreshInspector])
+
+  useEffect(() => {
     let alive = true
     async function init() {
       try {
