@@ -44,6 +44,7 @@ The frontend validates before upload:
 - Unsupported extensions and limit violations are shown in the chat error banner.
 - Each pending item displays its file type, filename and size and can be removed before sending.
 - Image attachments show local thumbnail previews using temporary browser object URLs, which are revoked when the preview component is removed.
+- Each file upload reports byte-level progress in its attachment chip. Successfully uploaded files are marked as uploaded and their IDs are retained for retries; failed or interrupted uploads remain queued and can be retried without re-uploading earlier successful files.
 - Attachments cannot be combined with the separate Image mode action in the same send operation.
 
 These browser checks improve feedback but are not a security boundary. The backend remains authoritative for file type, signature, size, ownership and storage validation. Drag-and-drop and picker behaviour still require a manual browser test on the target laptop.
@@ -192,11 +193,12 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 - Client-side checks for supported extensions, empty files, 25 MB per-file size, 8 total files and 4 images.
 - Duplicate selections are ignored.
 - Pending chips show file type, name and size and can be removed before sending.
+- Per-file upload progress, uploaded/failed states and retry-safe retention of successful upload IDs are implemented.
 - Existing backend validation and conversation ownership checks remain authoritative.
 
 **Still pending:**
-- Manual browser verification of picker, drag/drop, rejection states and send behaviour.
-- Document/PDF previews and clearer per-file upload/processing progress.
+- Manual browser verification of picker, drag/drop, rejection states, upload progress and send behaviour.
+- Document/PDF previews and processing-stage progress after upload.
 - Explicit selection of previously uploaded files rather than relying only on the latest attachment batch.
 - Decide whether and how to support source-code files.
 
