@@ -28,6 +28,7 @@ type Model = { name: string; size?: number; details?: { family?: string; paramet
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; project_id: string | null; model: string | null; is_pinned: boolean; created_at: string; updated_at: string }
 type Project = { id: string; name: string; description: string; metadata: Record<string, unknown>; conversation_count: number; last_activity_at: string | null; created_at: string; updated_at: string }
+type ProjectSummary = { project_id: string; layer: 'quick' | 'deep'; content: string; metadata: Record<string, unknown>; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
 type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown> }
@@ -246,6 +247,7 @@ function App() {
   const enabledCapabilityCount = toolItems.filter((item) => item.enabled).length + skillItems.filter((item) => item.enabled).length
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
   const [summary, setSummary] = useState<unknown>(null)
+  const [projectSummaries, setProjectSummaries] = useState<ProjectSummary[]>([])
   const [memories, setMemories] = useState<Record<string, unknown>[]>([])
   const [loading, setLoading] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
@@ -391,15 +393,19 @@ function App() {
     return () => window.clearInterval(timer)
   }, [refreshChatImageJobs])
 
-  const refreshInspector = useCallback(async (id: string) => {
+  const refreshInspector = useCallback(async (id: string, projectId: string | null = null) => {
     try {
       const results = await Promise.all([
         api<{ summary?: unknown }>('/inspect/' + id + '/summary'),
         api<{ memories: Record<string, unknown>[] }>('/inspect/' + id + '/memories'),
+        projectId
+          ? api<{ summaries: ProjectSummary[] }>('/projects/' + projectId + '/summary')
+          : Promise.resolve({ summaries: [] as ProjectSummary[] }),
       ])
       setSummary(results[0].summary ?? null)
       setMemories(results[1].memories ?? [])
-    } catch { setSummary(null); setMemories([]) }
+      setProjectSummaries(results[2].summaries ?? [])
+    } catch { setSummary(null); setMemories([]); setProjectSummaries([]) }
   }, [])
 
   useEffect(() => {
@@ -443,7 +449,7 @@ function App() {
           setProfile(first.assistant_profile_id ?? results[2].find((item) => item.is_default)?.id ?? preferredProfile)
           setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
           await loadMessages(first.id)
-          await refreshInspector(first.id)
+          await refreshInspector(first.id, first.project_id)
         }
       } catch (reason) {
         if (alive) { setConnection('offline'); setError(reason instanceof Error ? reason.message : 'Could not connect to AERIS.') }
@@ -621,7 +627,7 @@ function App() {
     setShowScrollLatest(false)
     setActive(null); setMessages([]); setUsage(null); setDraft(''); setPendingAttachments([]); setAvailableAttachments([]); setSelectedExistingAttachmentIds([]); setError(''); setBusy(false)
     setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
-    setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
+    setSummary(null); setMemories([]); setProjectSummaries([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
   }
   async function openChat(item: Conversation) {
@@ -640,7 +646,7 @@ function App() {
     // Opening an older conversation must not overwrite the remembered
     // assistant preference used when starting the next new chat.
     void saveWorkspacePreferences({ model: selectedModel })
-    try { await loadMessages(item.id); await refreshInspector(item.id) }
+    try { await loadMessages(item.id); await refreshInspector(item.id, item.project_id) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load conversation.') }
   }
   async function changeSetting(kind: 'model' | 'assistant', value: string) {
@@ -734,7 +740,10 @@ function App() {
     try {
       const updated = await api<Conversation>('/conversations/' + conversationId, { method: 'PATCH', body: JSON.stringify({ project_id: projectId }) })
       setConversations((items) => items.map((item) => item.id === updated.id ? updated : item))
-      if (active?.id === updated.id) setActive(updated)
+      if (active?.id === updated.id) {
+        setActive(updated)
+        await refreshInspector(updated.id, updated.project_id)
+      }
       await refreshProjects()
       setProjectPicker(null)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update project membership.') }
@@ -1276,7 +1285,7 @@ function App() {
         <div className="inspector-tabs"><button className={tab === 'context' ? 'active' : ''} onClick={() => setTab('context')}>Context</button><button className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>Summary</button><button className={tab === 'memory' ? 'active' : ''} onClick={() => setTab('memory')}>Memory</button></div>
         <div className="inspector-content">
           {tab === 'context' && <><div className="inspector-section-title">ACTIVE CONFIGURATION</div><div className="detail-row"><span>Assistant</span><strong>{activeProfileName}</strong></div><div className="detail-row"><span>Model</span><strong title={model}>{model || '—'}</strong></div><div className="detail-row"><span>Thinking</span><strong>{thinking ? 'Enabled' : 'Disabled'}</strong></div><div className="detail-row"><span>Context limit</span><strong>{effectiveContext.toLocaleString()} tokens</strong></div><div className="inspector-divider" /><div className="inspector-section-title">LAST GENERATION</div><div className="detail-row"><span>Prompt tokens</span><strong>{usage?.prompt_eval_count?.toLocaleString() ?? '—'}</strong></div><div className="detail-row"><span>Output tokens</span><strong>{usage?.eval_count?.toLocaleString() ?? '—'}</strong></div><div className="detail-row"><span>Model load</span><strong>{duration(usage?.load_duration)}</strong></div><div className="detail-row"><span>Total time</span><strong>{duration(usage?.total_duration)}</strong></div></>}
-          {tab === 'summary' && <><div className="inspector-section-title">CONVERSATION SUMMARY</div>{summary ? <pre className="inspector-pre">{typeof summary === 'string' ? summary : JSON.stringify(summary, null, 2)}</pre> : <div className="inspector-empty"><span>◫</span><strong>No summary available yet</strong><p>As the conversation grows, AERIS creates and consolidates summaries in the background.</p></div>}</>}
+          {tab === 'summary' && <><div className="inspector-section-title">CONVERSATION SUMMARY</div>{summary ? <pre className="inspector-pre">{typeof summary === 'string' ? summary : JSON.stringify(summary, null, 2)}</pre> : <div className="inspector-empty"><span>◫</span><strong>No summary available yet</strong><p>As the conversation grows, AERIS creates and consolidates summaries in the background.</p></div>}{active?.project_id && <><div className="inspector-divider" /><div className="inspector-section-title">PROJECT CONTEXT</div>{projectSummaries.length ? projectSummaries.map((item) => <section className="project-summary-card" key={item.layer}><div><strong>{item.layer === 'quick' ? 'Quick summary' : 'Deep summary'}</strong><small>{item.updated_at ? new Date(item.updated_at).toLocaleString() : 'Project context'}</small></div><pre className="inspector-pre">{item.content}</pre></section>) : <div className="inspector-empty"><span>▰</span><strong>Project summary is building</strong><p>As conversations in this project are summarised, AERIS will consolidate their shared context here.</p></div>}</>}</>}
           {tab === 'memory' && <><div className="inspector-section-title">ACCESSIBLE MEMORIES · {memories.length}</div>{memories.length ? memories.map((item, index) => <div className="memory-card" key={String(item.id ?? index)}><span>{String(item.category ?? 'MEMORY')}</span><p>{String(item.content ?? '')}</p><small>{String(item.scope_type ?? 'scoped')}</small></div>) : <div className="inspector-empty"><span>◈</span><strong>No memories to show</strong><p>Relevant validated memories will appear here when available.</p></div>}</>}
         </div>
         <div className="inspector-footer"><div className="footer-status"><i className={connection === 'online' ? 'online' : ''} /><span>Backend {connection === 'online' ? 'connected' : connection}</span></div><span>AERIS · V1</span></div>
