@@ -732,7 +732,7 @@ function App() {
       setProjects((items) => items.filter((item) => item.id !== project.id))
       setConversations((items) => items.map((item) => item.project_id === project.id ? { ...item, project_id: null } : item))
       if (selectedProjectId === project.id) setSelectedProjectId(null)
-      if (active?.project_id === project.id) setActive({ ...active, project_id: null })
+      if (active?.project_id === project.id) { setActive({ ...active, project_id: null }); setProjectSummaries([]) }
     } })
   }
 
