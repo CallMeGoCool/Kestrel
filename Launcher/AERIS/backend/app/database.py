@@ -57,6 +57,18 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TEXT NOT NULL DEFAULT
         (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE TABLE IF NOT EXISTS project_summaries (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    layer TEXT NOT NULL CHECK(layer IN ('quick', 'deep')),
+    content TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+    updated_at TEXT NOT NULL DEFAULT
+        (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY(project_id, layer)
+);
+CREATE INDEX IF NOT EXISTS idx_project_summaries_updated
+ON project_summaries(project_id, updated_at DESC);
 CREATE TABLE IF NOT EXISTS messages (
  id TEXT PRIMARY KEY,
  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
