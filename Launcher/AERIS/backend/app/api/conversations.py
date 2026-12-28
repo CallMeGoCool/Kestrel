@@ -21,6 +21,9 @@ from app.chat.conversations import (
     update_conversation,
 )
 from app.chat.profiles import get_profile
+from app.memory.jobs import enqueue_conversation_maintenance
+from app.project_summaries import clear_project_summaries
+from app.projects import list_project_conversations
 
 
 router = APIRouter(
@@ -124,6 +127,31 @@ def get_one_conversation(conversation_id: str):
             detail="Conversation not found.",
         )
 
+    old_project_id = previous.get("project_id")
+    new_project_id = conversation.get("project_id")
+    if old_project_id != new_project_id:
+        for project_id, preferred in (
+            (old_project_id, None),
+            (new_project_id, conversation),
+        ):
+            if not project_id:
+                continue
+            members = list_project_conversations(project_id)
+            candidates = ([preferred] if preferred and preferred.get("project_id") == project_id else []) + members
+            queued = False
+            for member in candidates:
+                member_model = member.get("model")
+                if not member_model:
+                    continue
+                try:
+                    enqueue_conversation_maintenance(member["id"], member_model, priority=5)
+                    queued = True
+                    break
+                except Exception:
+                    continue
+            if not queued and not members:
+                clear_project_summaries(project_id)
+
     return conversation
 
 
@@ -133,6 +161,10 @@ def update_one_conversation(
     payload: ConversationUpdate,
 ):
     """Update model and/or assistant independently."""
+
+    previous = get_conversation(conversation_id)
+    if previous is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
 
     changes = payload.model_dump(exclude_unset=True)
 
