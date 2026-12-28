@@ -110,8 +110,12 @@ async def summarize_project(
         segments = list_summary_segments(conversation["id"], path=path)
         if not segments:
             continue
+        quick_segments = [item for item in segments if item.get("tier") == "quick"]
+        source_segments = quick_segments or [
+            item for item in segments if item.get("tier") == "deep"
+        ]
         latest = sorted(
-            segments,
+            source_segments,
             key=lambda item: int(item.get("through_sequence") or 0),
         )[-3:]
         source_ids.extend(
