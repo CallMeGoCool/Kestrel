@@ -136,7 +136,7 @@ async def summarize_project(
     # Keep the project aggregation input bounded even when it contains many chats.
     source_snapshot = "\n\n---\n\n".join(source_sections[:32])[:24000]
     fingerprint = hashlib.sha256(
-        "\n".join(sorted(source_ids)).encode("utf-8")
+        (project["name"] + "\n" + (project.get("description") or "") + "\n" + "\n".join(sorted(source_ids))).encode("utf-8")
     ).hexdigest()
     existing = {
         item["layer"]: item for item in get_project_summaries(project_id, path=path)
