@@ -10,6 +10,7 @@ from typing import Any
 from app.chat.conversations import get_conversation, get_messages
 from app.chat.summarization import summarize_conversation_hierarchical
 from app.chat.summary_segments import get_latest_summary_segment
+from app.project_summaries import summarize_project
 from app.chat.context_manager import estimate_tokens
 from app.memory.extraction import (
     MEMORY_EXTRACTION_SYSTEM_PROMPT,
@@ -198,6 +199,19 @@ async def process_conversation_maintenance_job(
     # Memory extraction follows the newest active segment checkpoint.
     # Segment consolidation never deletes the source messages or their
     # historical provenance.
+    project_summary_updated = False
+    project_id = conversation.get("project_id")
+    if project_id:
+        async with _maintenance_generation_slot(generation_coordinator):
+            project_summary_updated = await summarize_project(
+                project_id,
+                provider,
+                selected_model,
+                context_length,
+                keep_alive="5m",
+                path=path,
+            ) is not None
+
     latest_segment = get_latest_summary_segment(
         conversation_id,
         path=path,
@@ -212,6 +226,7 @@ async def process_conversation_maintenance_job(
         "conversation_id": conversation_id,
         "status": "completed",
         "summary_checkpoint": target_sequence or None,
+        "project_summary_updated": project_summary_updated,
         "memory_candidates": 0,
         "validated_memories": 0,
         "pending_candidates": 0,
