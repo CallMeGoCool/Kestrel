@@ -134,7 +134,7 @@ async def summarize_project(
         return None
 
     # Keep the project aggregation input bounded even when it contains many chats.
-    source_snapshot = "\n\n---\n\n".join(source_sections[:32])[:24000]
+    source_snapshot = "\n\n---\n\n".join(source_sections[:32])[:5500]
     fingerprint = hashlib.sha256(
         (project["name"] + "\n" + (project.get("description") or "") + "\n" + "\n".join(sorted(source_ids))).encode("utf-8")
     ).hexdigest()
@@ -171,7 +171,7 @@ async def summarize_project(
             "role": "user",
             "content": (
                 f"PROJECT: {project['name']}\nDESCRIPTION: {project.get('description') or '(none)'}\n\n"
-                f"PREVIOUS PROJECT QUICK SUMMARY:\n{quick.get('content') if quick else '(none)'}\n\n"
+                f"PREVIOUS PROJECT QUICK SUMMARY:\n{(quick.get('content') or '')[:2500] if quick else '(none)'}\n\n"
                 f"CURRENT MEMBER-CHAT SUMMARY SNAPSHOT:\n{source_snapshot}"
             ),
         },
@@ -216,9 +216,8 @@ async def summarize_project(
                 "role": "user",
                 "content": (
                     f"PROJECT: {project['name']}\n\n"
-                    f"PREVIOUS DEEP PROJECT SUMMARY:\n{deep.get('content') if deep else '(none)'}\n\n"
-                    f"CURRENT QUICK PROJECT SUMMARY:\n{quick_content}\n\n"
-                    f"CURRENT MEMBER-CHAT SNAPSHOT:\n{source_snapshot}"
+                    f"PREVIOUS DEEP PROJECT SUMMARY:\n{(deep.get('content') or '')[:2500] if deep else '(none)'}\n\n"
+                    f"CURRENT QUICK PROJECT SUMMARY:\n{quick_content[:3500]}"
                 ),
             },
         ]
