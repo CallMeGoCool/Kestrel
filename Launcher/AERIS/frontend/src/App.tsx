@@ -571,11 +571,15 @@ function App() {
       setError('One of the previously uploaded files is no longer available. Refresh the conversation and try again.')
       return
     }
-    if (persistUserMessage && imageMode && queuedAttachments.length) { setError('Please turn Image mode off before attaching files.'); return }
+    const chosenExistingAttachments = availableAttachments.filter((item) => chosenExistingIds.includes(item.id))
+    if (persistUserMessage && imageMode && (queuedAttachments.length || chosenExistingIds.length)) { setError('Please turn Image mode off before attaching files.'); return }
     const includesVisualMedia = queuedAttachments.some((item) =>
       IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
       || VIDEO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name)),
-    )
+    ) || chosenExistingAttachments.some((item) => {
+      const extension = fileExtension(item.original_name)
+      return IMAGE_ATTACHMENT_EXTENSIONS.has(extension) || VIDEO_ATTACHMENT_EXTENSIONS.has(extension)
+    })
     if (persistUserMessage && includesVisualMedia && !selectedSupportsVision) {
       setError(selected
         ? 'The selected Ollama model does not advertise vision support. Choose a vision-capable model before sending image attachments.'
@@ -632,6 +636,8 @@ function App() {
           if (!fileId) throw new Error('The upload did not return a file ID.')
           uploadedAttachmentIds.push(fileId)
         }
+        const refreshedAttachments = await api<ExistingAttachment[]>('/files/' + conversation.id)
+        setAvailableAttachments(refreshedAttachments)
       }
       if (imageMode && imageRefinementModel) {
         const imageResult = await api<{ intent: 'image' | 'chat'; messages?: Message[] }>('/tools/comfyui/chat-generate', {
