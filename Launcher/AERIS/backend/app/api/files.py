@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from app.chat.conversations import get_conversation
+from app.services.document_processing import AttachmentProcessingError, extract_document_text
 from app.services.file_storage import (
     FileUploadError,
     MAX_UPLOAD_BYTES,
@@ -53,6 +54,24 @@ def get_conversation_files(conversation_id: str):
     if get_conversation(conversation_id) is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     return list_uploads(conversation_id)
+
+
+@router.get("/{conversation_id}/{file_id}/preview")
+def preview_conversation_file(conversation_id: str, file_id: str):
+    """Return a bounded extracted-text preview for Office documents."""
+    item = get_upload(file_id)
+    if item is None or item["conversation_id"] != conversation_id:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    suffix = Path(item.get("original_name") or "").suffix.lower()
+    if suffix not in {".docx", ".pptx", ".xlsx"}:
+        raise HTTPException(status_code=415, detail="Text preview is available for DOCX, PPTX and XLSX files.")
+    try:
+        text = extract_document_text(item["storage_path"])
+    except AttachmentProcessingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Could not preview this document: {exc}") from exc
+    return {"id": file_id, "filename": item.get("original_name"), "text": text[:60_000]}
 
 
 @router.get("/{conversation_id}/{file_id}/download")
