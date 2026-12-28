@@ -9,6 +9,10 @@ However, the implementation is a **first multimodal layer**, not full document i
 | Capability | Source status | Notes |
 |---|---|---|
 | File picker and multiple attachments | Implemented | Up to 8 pending files in the composer |
+| Explicit selection of existing conversation attachments | Implemented in frontend source | Users can choose previously uploaded files and combine them with new uploads; up to 8 total |
+| Per-file upload progress and retry-safe IDs | Implemented in frontend source | Percentage progress, failed/uploaded states, retained successful IDs and Stop cancellation |
+| Office extracted-content preview | Implemented in source | DOCX/PPTX/XLSX preview; not a full-fidelity Office renderer |
+| Processing-stage feedback | Implemented in source | Backend streams validation, extraction and context-preparation status; not granular percentages |
 | Drag and drop | Implemented in frontend source | Chat-workspace drop target with visible overlay; local verification pending |
 | Conversation-linked upload storage | Implemented | SQLite media row plus local file |
 | PDF text extraction | Implemented, dependency-gated | Uses pypdf; scanned pages can be rendered for Ollama vision; no standalone OCR |
