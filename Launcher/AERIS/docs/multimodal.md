@@ -74,6 +74,8 @@ The server does not accept a client-provided storage path. Download and delete o
 
 The frontend uploads selected files first, collects their returned IDs and then sends those IDs in `POST /api/chat/{conversation_id}` as `attachment_ids`.
 
+The composer also lists files already uploaded to the active conversation. Users can explicitly select those files for a new turn, combine them with new uploads (up to eight total), and deselect them before sending. The frontend refreshes this list after uploads; the backend still verifies that every submitted ID belongs to the active conversation.
+
 The chat request supports up to 8 attachment IDs. In `chat/engine.py`, AERIS:
 
 1. Rejects duplicate IDs and batches larger than 8.
@@ -201,7 +203,7 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 **Still pending:**
 - Manual browser verification of picker, drag/drop, rejection states, upload progress and send behaviour.
 - Office document previews and processing-stage progress after upload.
-- Explicit selection of previously uploaded files rather than relying only on the latest attachment batch.
+- Explicit selection of previously uploaded files from the active conversation, including mixed batches of existing and newly uploaded files (up to eight total). Selected IDs are passed through the existing conversation-ownership validation; image/video capability checks also apply to previously uploaded media.
 - Decide whether and how to support source-code files.
 
 Do not mark 4A fully verified until the user has exercised these flows on the local installation.
