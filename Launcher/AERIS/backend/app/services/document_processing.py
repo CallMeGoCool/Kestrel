@@ -182,6 +182,8 @@ def _extract_office(path: Path, suffix: str) -> str:
                 return "\n\n".join(output)
     except zipfile.BadZipFile as exc:
         raise AttachmentProcessingError("The Office document is not a valid ZIP-based document.") from exc
+    except ET.ParseError as exc:
+        raise AttachmentProcessingError("The Office document contains invalid XML.") from exc
     return ""
 
 
