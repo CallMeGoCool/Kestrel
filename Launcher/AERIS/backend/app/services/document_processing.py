@@ -112,6 +112,60 @@ def _extract_docx_part(data: bytes) -> str:
     return "\n".join(output)
 
 
+def _extract_pptx_slide(data: bytes) -> str:
+    """Extract slide text and table cells in their visual object order."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise AttachmentProcessingError("The PowerPoint slide contains invalid XML.") from exc
+
+    shape_tree = next(
+        (node for node in root.iter() if node.tag.rsplit("}", 1)[-1] == "spTree"),
+        root,
+    )
+    output: list[str] = []
+    table_number = 0
+    for shape in shape_tree:
+        kind = shape.tag.rsplit("}", 1)[-1]
+        if kind == "sp":
+            value = " ".join(
+                node.text.strip()
+                for node in shape.iter()
+                if node.tag.rsplit("}", 1)[-1] == "t" and node.text and node.text.strip()
+            )
+            if value:
+                output.append(value)
+        elif kind == "graphicFrame":
+            table = next(
+                (node for node in shape.iter() if node.tag.rsplit("}", 1)[-1] == "tbl"),
+                None,
+            )
+            if table is None:
+                continue
+            rows: list[list[str]] = []
+            for row in table:
+                if row.tag.rsplit("}", 1)[-1] != "tr":
+                    continue
+                cells: list[str] = []
+                for cell in row:
+                    if cell.tag.rsplit("}", 1)[-1] != "tc":
+                        continue
+                    value = " ".join(
+                        node.text.strip()
+                        for node in cell.iter()
+                        if node.tag.rsplit("}", 1)[-1] == "t" and node.text and node.text.strip()
+                    )
+                    cells.append(value)
+                if any(cells):
+                    rows.append(cells)
+            if rows:
+                table_number += 1
+                width = max(len(row) for row in rows)
+                output.append(f"[Table {table_number}: {len(rows)} rows × {width} columns]")
+                output.extend(" | ".join(row + [""] * (width - len(row))) for row in rows)
+    return "\n".join(output)
+
+
 def _extract_office(path: Path, suffix: str) -> str:
     try:
         with zipfile.ZipFile(path) as archive:
@@ -136,7 +190,7 @@ def _extract_office(path: Path, suffix: str) -> str:
                     key=lambda n: int(re.search(r"slide(\d+)", n).group(1)),
                 )
                 return "\n\n".join(
-                    f"Slide {i + 1}\n" + _xml_text(archive.read(name), {"t"})
+                    f"Slide {i + 1}\n" + _extract_pptx_slide(archive.read(name))
                     for i, name in enumerate(slides)
                 )
             if suffix == ".xlsx":
