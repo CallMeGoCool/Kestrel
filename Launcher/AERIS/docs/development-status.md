@@ -107,3 +107,24 @@ The planned test pass should cover the full Milestones 1–4 experience together
 The next development programme is described in [Product vision and roadmap](product-vision-and-roadmap.md). It covers the workspace redesign, conversation management, Projects, Memory 2.0, Settings and capability controls, deterministic file creation, and the longer-term standalone Windows application direction.
 
 The next phases are a forward plan, not features already implemented. The Documents workspace and File Creation engine are separate: the Documents panel can manage uploaded/generated artifacts before the later deterministic generation engine is delivered.
+
+
+## 6. Phase 1 progress — Workspace UI overhaul
+
+**Source implementation snapshot — 28 December 2026:** the first Phase 1 implementation is now present in the development branch. It has not yet received the planned consolidated build/test and user manual verification.
+
+Implemented in source:
+
+- Conversation-scoped Documents drawer with independent Uploaded and Generated groups.
+- Uploaded list pagination: four initial entries, then eight additional entries per expansion.
+- Uploaded file preview support for images, PDF, audio/video, plain text, Markdown, CSV, JSON, XML, HTML and extracted DOCX/PPTX/XLSX content.
+- Download, rename (without changing file extension) and delete actions for uploaded files.
+- Generated section placeholder, ready to be connected to the Phase 6 file-generation pipeline. Generated images remain in Image Studio.
+- Independently collapsible conversation sidebar and Inspector.
+- Reorganised top-bar controls into configuration, toggle and workspace-action groups.
+- Themed AERIS confirmation/rename dialogs in the main workspace and Image Studio; native browser prompt/confirm calls were removed from those surfaces.
+- Shared scrollbar styling across scrollable workspace surfaces.
+
+The backend changes add safe inline preview responses for supported uploaded media, bounded text/extracted Office previews, and metadata-only file renaming with extension preservation. Upload ownership remains conversation-scoped.
+
+**Still pending:** consolidated frontend/backend tests and build, Windows runtime verification, and visual/manual review at desktop and narrow viewport sizes. The phase should be considered implemented in source but not yet verified as release-ready.
