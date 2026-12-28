@@ -33,7 +33,9 @@ class DatabaseTests(unittest.TestCase):
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversations)")}
             self.assertIn("is_pinned", columns)
             conn.execute("UPDATE conversations SET is_pinned = 1 WHERE id = ?", (conversation["id"],))
-        from app.chat.conversations import get_conversation
+        from app.chat.conversations import get_conversation, set_conversation_pinned
+        pinned = set_conversation_pinned(conversation["id"], True, path=self.db)
+        self.assertTrue(pinned["is_pinned"])
         self.assertTrue(get_conversation(conversation["id"], path=self.db)["is_pinned"])
         initialize_database(self.db)
         self.assertTrue(get_conversation(conversation["id"], path=self.db)["is_pinned"])
