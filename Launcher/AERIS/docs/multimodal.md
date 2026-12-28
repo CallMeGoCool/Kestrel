@@ -304,3 +304,21 @@ pip install -r requirements-attachments.txt
 This installs PDF/image libraries, imageio-ffmpeg and faster-whisper. It does not download Whisper model weights. Configure AERIS_WHISPER_MODEL separately if audio transcription is required.
 
 Automated tests cover media signatures, bounded video sampling and timestamps, local Whisper transcription behaviour, multiple-document context labels and cross-attachment evidence instructions. These tests use mocks for external FFmpeg/Whisper execution where appropriate. A real Windows smoke test is still required to verify the installed FFmpeg binary, model path, Ollama vision behaviour, processing time and laptop resource usage.
+
+
+## 12. Milestone 4 closeout snapshot — 28 December 2026
+
+The latest development snapshot includes the first end-to-end attachment workflow and the follow-on increments described above: upload progress/retry/cancel, explicit selection of existing attachments, inline media previews, extracted Office previews, coarse processing-stage feedback, scanned-PDF visual handling, video frame sampling, optional local audio transcription, cross-attachment context, and bounded BM25-style lexical selection.
+
+For the project-level status, Milestone 4 is considered **substantially implemented in source**, with the following caveats:
+
+- This does not mean every optional dependency is installed or every model supports every media type.
+- This does not mean the full local Windows workflow has been manually verified.
+- The latest combined changes have not had a fresh consolidated build/test run at this snapshot.
+- Office preview remains extracted-content preview, not full Office rendering.
+- BM25-style selection remains lexical, not semantic embeddings or a persistent full RAG index.
+- FFmpeg/faster-whisper/Ollama vision paths need real local verification with the configured binaries, models and available hardware.
+
+The user intends to run the accumulated Milestones 1–4 tests together after the next implementation programme is completed. Avoid piecemeal manual verification unless that plan changes.
+
+The next programme is recorded in [Development status](development-status.md) and [Product vision and roadmap](product-vision-and-roadmap.md). In particular, the future Documents panel is a conversation-scoped workspace for uploaded and generated files; it is distinct from the later File Creation engine. The deterministic document-generation architecture is planned for Phase 6 and is not implemented by the current attachment pipeline.
