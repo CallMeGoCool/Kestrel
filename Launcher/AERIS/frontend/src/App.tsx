@@ -354,6 +354,8 @@ function App() {
     if (!active?.id) {
       setAvailableAttachments([])
       setSelectedExistingAttachmentIds([])
+      setOfficePreview(null)
+      setOfficePreviewLoading(false)
       return () => { alive = false }
     }
     setAttachmentsLoading(true)
