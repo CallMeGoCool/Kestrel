@@ -228,7 +228,7 @@ async def summarize_project(
     deep_is_current = bool(
         deep and deep.get("metadata", {}).get("source_fingerprint") == fingerprint
     )
-    if updates_since_deep >= 3 or (len(quick_content) > 6500 and not deep_is_current):
+    if not deep_is_current and (updates_since_deep >= 3 or len(quick_content) > 6500):
         deep_prompt = [
             {
                 "role": "system",
