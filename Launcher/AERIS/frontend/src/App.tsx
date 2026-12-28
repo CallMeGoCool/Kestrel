@@ -444,7 +444,6 @@ function App() {
           const requestedId = new URLSearchParams(window.location.search).get('conversation')
           const first = results[3].find((item) => item.id === requestedId) ?? results[3][0]
           setActive(first)
-          setSelectedProjectId(first.project_id)
           setModel(first.model ?? firstModel)
           setProfile(first.assistant_profile_id ?? results[2].find((item) => item.is_default)?.id ?? preferredProfile)
           setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
@@ -638,7 +637,7 @@ function App() {
     window.history.replaceState({}, '', url.toString())
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setError(''); setPendingAttachments([]); setSelectedExistingAttachmentIds([]); setActive(item); setSelectedProjectId(item.project_id); setModel(item.model ?? models[0]?.name ?? '')
+    setError(''); setPendingAttachments([]); setSelectedExistingAttachmentIds([]); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
     setProfile(item.assistant_profile_id ?? profiles.find((entry) => entry.is_default)?.id ?? '')
     setUsage(null)
     const selectedModel = item.model ?? models[0]?.name ?? ''
