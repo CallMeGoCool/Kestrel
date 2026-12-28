@@ -21,6 +21,7 @@ type Profile = { id: string; name: string; description: string; system_prompt: s
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
+type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown> }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type WebSource = { title: string; url: string; snippet?: string }
@@ -191,6 +192,9 @@ function App() {
   const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
   const [draft, setDraft] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
+  const [availableAttachments, setAvailableAttachments] = useState<ExistingAttachment[]>([])
+  const [selectedExistingAttachmentIds, setSelectedExistingAttachmentIds] = useState<string[]>([])
+  const [attachmentsLoading, setAttachmentsLoading] = useState(false)
   const [isDraggingFiles, setIsDraggingFiles] = useState(false)
   const dragDepthRef = useRef(0)
   const attachmentInputRef = useRef<HTMLInputElement | null>(null)
@@ -343,6 +347,21 @@ function App() {
     return () => { alive = false }
   }, [loadMessages, refreshInspector])
   useEffect(() => {
+    let alive = true
+    if (!active?.id) {
+      setAvailableAttachments([])
+      setSelectedExistingAttachmentIds([])
+      return () => { alive = false }
+    }
+    setAttachmentsLoading(true)
+    api<ExistingAttachment[]>('/files/' + active.id)
+      .then((items) => { if (alive) setAvailableAttachments(items) })
+      .catch(() => { if (alive) setAvailableAttachments([]) })
+      .finally(() => { if (alive) setAttachmentsLoading(false) })
+    return () => { alive = false }
+  }, [active?.id])
+
+  useEffect(() => {
     const container = messageScrollRef.current
     if (!container || !shouldAutoScrollRef.current) return
     container.scrollTop = container.scrollHeight
@@ -480,7 +499,7 @@ function App() {
     abortRef.current?.abort()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setActive(null); setMessages([]); setUsage(null); setDraft(''); setPendingAttachments([]); setError(''); setBusy(false)
+    setActive(null); setMessages([]); setUsage(null); setDraft(''); setPendingAttachments([]); setAvailableAttachments([]); setSelectedExistingAttachmentIds([]); setError(''); setBusy(false)
     setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
     setSummary(null); setMemories([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
@@ -489,7 +508,7 @@ function App() {
     if (busy) return
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setError(''); setPendingAttachments([]); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
+    setError(''); setPendingAttachments([]); setSelectedExistingAttachmentIds([]); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
     setProfile(item.assistant_profile_id ?? profiles.find((entry) => entry.is_default)?.id ?? '')
     setUsage(null)
     const selectedModel = item.model ?? models[0]?.name ?? ''
@@ -541,8 +560,17 @@ function App() {
   async function send(contentOverride?: string, persistUserMessage = true) {
     const queuedAttachments = persistUserMessage ? pendingAttachments : []
     const typedContent = (contentOverride ?? draft).trim()
-    const content = typedContent || (queuedAttachments.length ? 'Please review the attached file(s).' : '')
-    if ((!content && !queuedAttachments.length) || busy || !model) return
+    const chosenExistingIds = persistUserMessage ? selectedExistingAttachmentIds : []
+    const content = typedContent || (queuedAttachments.length || chosenExistingIds.length ? 'Please review the attached file(s).' : '')
+    if ((!content && !queuedAttachments.length && !chosenExistingIds.length) || busy || !model) return
+    if (queuedAttachments.length + chosenExistingIds.length > MAX_PENDING_ATTACHMENTS) {
+      setError('Select up to ' + MAX_PENDING_ATTACHMENTS + ' files in total per message.')
+      return
+    }
+    if (chosenExistingIds.some((id) => !availableAttachments.some((item) => item.id === id))) {
+      setError('One of the previously uploaded files is no longer available. Refresh the conversation and try again.')
+      return
+    }
     if (persistUserMessage && imageMode && queuedAttachments.length) { setError('Please turn Image mode off before attaching files.'); return }
     const includesVisualMedia = queuedAttachments.some((item) =>
       IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
@@ -560,7 +588,10 @@ function App() {
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
     setDraft(''); setError(''); setBusy(true); setUsage(null)
-    if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: { attachments: queuedAttachments.map((item) => ({ name: item.file.name })) } }])
+    if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: { attachments: [
+      ...queuedAttachments.map((item) => ({ name: item.file.name })),
+      ...availableAttachments.filter((item) => chosenExistingIds.includes(item.id)).map((item) => ({ id: item.id, name: item.original_name })),
+    ] } }])
     const controller = new AbortController()
     abortRef.current = controller
     let conversation: Conversation | null = active
@@ -573,7 +604,7 @@ function App() {
         setActive(conversation)
         setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
       }
-      const uploadedAttachmentIds: string[] = []
+      const uploadedAttachmentIds: string[] = [...chosenExistingIds]
       if (persistUserMessage && queuedAttachments.length) {
         for (const attachment of queuedAttachments) {
           let fileId = attachment.id
@@ -637,6 +668,7 @@ function App() {
       // The request has been accepted. Clear the composer now rather than
       // keeping the sent files visible throughout the model's generation.
       if (persistUserMessage && queuedAttachments.length) setPendingAttachments([])
+      if (persistUserMessage && chosenExistingIds.length) setSelectedExistingAttachmentIds([])
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -807,7 +839,7 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length} of {MAX_PENDING_ATTACHMENTS} files ready</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length >= 8}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box">{active && availableAttachments.length > 0 && <div className="existing-attachments"><div className="existing-attachments-heading"><strong>Previously uploaded files</strong><span>{selectedExistingAttachmentIds.length} selected · {availableAttachments.length} available</span></div><div className="existing-attachments-list">{availableAttachments.map((item) => <label className="existing-attachment-option" key={item.id}><input type="checkbox" checked={selectedExistingAttachmentIds.includes(item.id)} disabled={busy || (!selectedExistingAttachmentIds.includes(item.id) && pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS)} onChange={(event) => setSelectedExistingAttachmentIds((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} /><span className="existing-attachment-name">{item.original_name}</span><small>{formatFileSize(item.size_bytes)}</small></label>)}</div></div>}{active && attachmentsLoading && <div className="existing-attachments-loading">Loading previously uploaded files…</div>}<input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length} of {MAX_PENDING_ATTACHMENTS} files ready</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length >= 8}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       <aside className="inspector-panel">
