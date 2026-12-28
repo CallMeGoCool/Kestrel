@@ -44,6 +44,7 @@ def create_conversation(
     title: str = "New conversation",
     model: str | None = None,
     assistant_profile_id: str | None = None,
+    project_id: str | None = None,
     path: str | Path | None = None,
 ) -> dict:
     """Create a conversation with a pending or manual title."""
@@ -58,9 +59,9 @@ def create_conversation(
         conn.execute(
             """
             INSERT INTO conversations (
-                id, title, title_status, model, assistant_profile_id
+                id, title, title_status, model, assistant_profile_id, project_id
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 conversation_id,
@@ -68,6 +69,7 @@ def create_conversation(
                 title_status,
                 model,
                 assistant_profile_id,
+                project_id,
             ),
         )
 
@@ -98,6 +100,8 @@ def update_conversation(
     assistant_profile_id: str | None = None,
     update_model: bool = False,
     update_assistant: bool = False,
+    project_id: str | None = None,
+    update_project: bool = False,
     path: str | Path | None = None,
 ) -> dict | None:
     """
@@ -107,7 +111,7 @@ def update_conversation(
     to set that field to None.
     """
 
-    if not update_model and not update_assistant:
+    if not update_model and not update_assistant and not update_project:
         raise ValueError("At least one setting must be selected.")
 
     updates = []
@@ -120,6 +124,17 @@ def update_conversation(
     if update_assistant:
         updates.append("assistant_profile_id = ?")
         values.append(assistant_profile_id)
+
+    if update_project:
+        if project_id is not None:
+            with connect(path) as validation_conn:
+                exists = validation_conn.execute(
+                    "SELECT 1 FROM projects WHERE id = ?", (project_id,)
+                ).fetchone()
+            if exists is None:
+                raise ValueError("Project not found.")
+        updates.append("project_id = ?")
+        values.append(project_id)
 
     updates.append(
         "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')"
