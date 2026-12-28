@@ -6,6 +6,12 @@ class WorkspaceRouteTests(unittest.TestCase):
         from app.main import app
         paths = app.openapi()["paths"]
         self.assertIn("/api/conversations/{conversation_id}/pin", paths)
+        self.assertIn("/api/projects", paths)
+        self.assertIn("get", paths["/api/projects"])
+        self.assertIn("post", paths["/api/projects"])
+        self.assertIn("/api/projects/{project_id}", paths)
+        self.assertIn("patch", paths["/api/projects/{project_id}"])
+        self.assertIn("delete", paths["/api/projects/{project_id}"])
         self.assertIn("patch", paths["/api/conversations/{conversation_id}/pin"])
         self.assertIn("/api/preferences", paths)
         self.assertIn("get", paths["/api/preferences"])
