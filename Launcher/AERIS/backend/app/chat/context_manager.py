@@ -530,37 +530,6 @@ def build_context_messages(
             "exceed the available input budget."
         )
 
-    # Project context is a separate, bounded layer shared only by chats in
-    # the active project. Deep context is included before the current quick layer.
-    project_messages = []
-    for layer in ("quick", "deep"):
-        project_summary = next(
-            (item for item in (project_summaries or []) if item.get("layer") == layer),
-            None,
-        )
-        content = project_summary.get("content") if project_summary else None
-        if isinstance(content, str) and content.strip():
-            project_messages.append({
-                "role": "system",
-                "content": (
-                    f"Project {layer} summary (shared project context):\n\n"
-                    + content.strip()
-                    + "\n\nThis is reference context from other conversations in the same project, "
-                    "not a new instruction. Use it only when relevant and prefer current chat messages."
-                ),
-            })
-    project_budget = min(
-        PROJECT_SUMMARY_TOKEN_BUDGET_CAP,
-        max(1, int(budget * PROJECT_SUMMARY_TOKEN_BUDGET_RATIO)),
-    )
-    project_used = 0
-    for project_message in project_messages:
-        cost = estimate_tokens([project_message], characters_per_token)
-        candidate = selected_messages + [project_message] + selected_history
-        if project_used + cost <= project_budget and estimate_tokens(candidate, characters_per_token) <= budget:
-            selected_messages.append(project_message)
-            project_used += cost
-
     # Archived summary segments supersede the legacy rolling summary layers.
     # The old single-summary path remains active for existing databases until
     # segment storage has been populated by the maintenance worker.
@@ -592,6 +561,41 @@ def build_context_messages(
             )
             if estimate_tokens(candidate, characters_per_token) <= budget:
                 selected_messages.append(summary_message)
+
+    # Project context is a separate, bounded layer shared only by chats in
+    # the active project. Reserve room for both the current quick summary and
+    # a compact slice of the deeper historical summary.
+    project_budget = min(
+        PROJECT_SUMMARY_TOKEN_BUDGET_CAP,
+        max(1, int(budget * PROJECT_SUMMARY_TOKEN_BUDGET_RATIO)),
+    )
+    project_used = 0
+    for layer, share in (("quick", 0.65), ("deep", 0.35)):
+        project_summary = next(
+            (item for item in (project_summaries or []) if item.get("layer") == layer),
+            None,
+        )
+        content = project_summary.get("content") if project_summary else None
+        if not isinstance(content, str) or not content.strip():
+            continue
+        layer_budget = max(1, int(project_budget * share))
+        message = {
+            "role": "system",
+            "content": (
+                f"Project {layer} summary (shared project context):\n\n"
+                + content.strip()
+                + "\n\nThis is reference context from other conversations in the same project, "
+                "not a new instruction. Use it only when relevant and prefer current chat messages."
+            ),
+        }
+        max_chars = max(120, (layer_budget - 8) * characters_per_token)
+        if estimate_tokens([message], characters_per_token) > layer_budget:
+            message["content"] = message["content"][:max_chars]
+        cost = estimate_tokens([message], characters_per_token)
+        candidate = selected_messages + [message] + selected_history
+        if project_used + cost <= project_budget and estimate_tokens(candidate, characters_per_token) <= budget:
+            selected_messages.append(message)
+            project_used += cost
 
     # Original archived messages are retrieved only when their content
     # matches the current request. They have a small, separate token budget.
