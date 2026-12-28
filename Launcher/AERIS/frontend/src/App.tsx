@@ -357,6 +357,7 @@ function App() {
       return () => { alive = false }
     }
     setAttachmentsLoading(true)
+    setOfficePreview(null)
     api<ExistingAttachment[]>('/files/' + active.id)
       .then((items) => { if (alive) setAvailableAttachments(items) })
       .catch(() => { if (alive) setAvailableAttachments([]) })
