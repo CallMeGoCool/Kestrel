@@ -710,6 +710,9 @@ function App() {
           body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null }),
         })
         setActive(conversation)
+        const conversationUrl = new URL(window.location.href)
+        conversationUrl.searchParams.set('conversation', conversation.id)
+        window.history.replaceState({}, '', conversationUrl.toString())
         setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
       }
       const uploadedAttachmentIds: string[] = [...chosenExistingIds]
