@@ -1138,6 +1138,8 @@ function App() {
           </div>
         })()}
         <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button title="Settings">⚙</button></div></div>
+
+      </aside>
         {projectPicker && <div className="project-picker-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProjectPicker(null) }}>
           <div className="project-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="project-picker-title">
             <h2 id="project-picker-title">Move conversation to project</h2>
@@ -1149,7 +1151,6 @@ function App() {
             <div className="project-picker-actions"><button type="button" onClick={() => setProjectPicker(null)}>Cancel</button><button type="button" className="confirm" onClick={() => void assignConversationToProject(projectPicker.conversationId, projectPicker.value || null)}>Move conversation</button></div>
           </div>
         </div>}
-      </aside>
 
       <main
         className={'chat-workspace' + (isDraggingFiles ? ' file-drag-active' : '')}
