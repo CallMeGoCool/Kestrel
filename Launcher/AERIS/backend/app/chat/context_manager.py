@@ -533,7 +533,7 @@ def build_context_messages(
     # Project context is a separate, bounded layer shared only by chats in
     # the active project. Deep context is included before the current quick layer.
     project_messages = []
-    for layer in ("deep", "quick"):
+    for layer in ("quick", "deep"):
         project_summary = next(
             (item for item in (project_summaries or []) if item.get("layer") == layer),
             None,
