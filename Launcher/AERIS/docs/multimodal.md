@@ -18,7 +18,7 @@ However, the implementation is a **first multimodal layer**, not full document i
 | Native Ollama vision input | Implemented | Requires model metadata to advertise `vision` |
 | Follow-up use of latest attachment batch | Implemented | Chat engine reuses the most recently attached batch |
 | Scanned-PDF page rendering | Implemented, dependency-gated | pypdfium2 renders pages without a text layer for Ollama vision; standalone OCR is not implemented |
-| Semantic document index / embeddings / full RAG | Not implemented in this attachment path | Current selection is lexical chunk overlap |
+| Semantic document index / embeddings / full RAG | Not implemented in this attachment path | Current selection uses bounded BM25-style lexical ranking |
 | Video upload/understanding | Implemented (initial) | MP4/MOV/MKV/WEBM; FFmpeg samples up to four timestamped frames; requires a vision-capable model. Optional audio-track transcription requires local Whisper configuration. |
 | Audio upload/transcription | Implemented (initial, dependency/configuration-gated) | WAV/MP3/M4A/FLAC/OGG/OPUS/AAC; FFmpeg normalizes audio and faster-whisper transcribes locally on CPU with timestamps. |
 | Rich spreadsheet analysis | Partial | Basic cell-value extraction, not formula execution or full workbook semantics |
@@ -94,7 +94,7 @@ The original uploaded files are not rewritten. Extracted text and base64 image d
 
 When a later chat request does not provide new attachment IDs, the engine can reuse the attachment batch linked to the latest user message in that conversation. This supports natural follow-ups such as “Now explain the second section” without re-uploading the file.
 
-This is intentionally a simple latest-batch rule, not a full attachment selector or multi-document knowledge base. A future UI should make the active referenced files visible and allow explicit selection/removal from context.
+This remains a simple latest-batch fallback for natural follow-ups, not a full document knowledge base. The composer now also exposes an explicit attachment list so users can choose files from the active conversation for a new turn.
 
 ## 4. Document extraction
 
