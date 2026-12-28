@@ -20,7 +20,7 @@ type Model = { name: string; size?: number; details?: { family?: string; paramet
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
-type PendingAttachment = { file: File; id?: string }
+type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type WebSource = { title: string; url: string; snippet?: string }
@@ -42,6 +42,56 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
+function uploadAttachmentWithProgress(
+  url: string,
+  file: File,
+  signal: AbortSignal,
+  onProgress: (percent: number) => void,
+): Promise<{ id: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const abortUpload = () => xhr.abort()
+    const cleanup = () => signal.removeEventListener('abort', abortUpload)
+    xhr.open('POST', url)
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name))
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(100, Math.round(event.loaded / event.total * 100)))
+      }
+    })
+    xhr.addEventListener('load', () => {
+      cleanup()
+      let payload: { id?: string; detail?: string } = {}
+      try { payload = JSON.parse(xhr.responseText) as { id?: string; detail?: string } } catch { /* handled below */ }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(payload.detail ?? 'Could not upload ' + file.name + ' (' + xhr.status + ').'))
+        return
+      }
+      if (!payload.id) {
+        reject(new Error('The upload did not return a file ID for ' + file.name + '.'))
+        return
+      }
+      onProgress(100)
+      resolve({ id: payload.id })
+    })
+    xhr.addEventListener('error', () => {
+      cleanup()
+      reject(new Error('Network error while uploading ' + file.name + '.'))
+    })
+    xhr.addEventListener('abort', () => {
+      cleanup()
+      reject(new DOMException('The upload was cancelled.', 'AbortError'))
+    })
+    signal.addEventListener('abort', abortUpload, { once: true })
+    if (signal.aborted) {
+      abortUpload()
+      return
+    }
+    xhr.send(file)
+  })
+}
+
 function duration(ns?: number) { if (!ns) return '—'; return ns >= 1e9 ? (ns / 1e9).toFixed(1) + ' s' : (ns / 1e6).toFixed(0) + ' ms' }
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return bytes + ' B'
@@ -75,7 +125,21 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
       {isImage
         ? <img ref={previewRef} className="pending-attachment-preview" alt={item.file.name} />
         : <span className="pending-attachment-type">{fileExtension(item.file.name).slice(1).toUpperCase()}</span>}
-      <span className="pending-attachment-name">{item.file.name}<small>{formatFileSize(item.file.size)}</small></span>
+      <span className="pending-attachment-name">
+        {item.file.name}
+        <small>{item.uploadStatus === 'uploading'
+          ? 'Uploading · ' + (item.uploadProgress ?? 0) + '%'
+          : item.uploadStatus === 'uploaded' ? 'Uploaded · ' + formatFileSize(item.file.size)
+            : item.uploadStatus === 'failed' ? 'Upload failed · retry Send' : formatFileSize(item.file.size)}</small>
+        {item.uploadStatus === 'uploading' && <span
+          className="attachment-upload-progress"
+          role="progressbar"
+          aria-label={'Uploading ' + item.file.name}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={item.uploadProgress ?? 0}
+        ><span style={{ width: (item.uploadProgress ?? 0) + '%' }} /></span>}
+      </span>
       <button type="button" aria-label={'Remove ' + item.file.name} onClick={onRemove} disabled={disabled}>×</button>
     </div>
   )
@@ -481,24 +545,25 @@ function App() {
         for (const attachment of queuedAttachments) {
           let fileId = attachment.id
           if (!fileId) {
-            const uploadResponse = await fetch(API + '/api/files/' + conversation.id, {
-              method: 'POST',
-              headers: {
-                'Content-Type': attachment.file.type || 'application/octet-stream',
-                'X-File-Name': encodeURIComponent(attachment.file.name),
-              },
-              body: attachment.file,
-              signal: controller.signal,
-            })
-            if (!uploadResponse.ok) {
-              let detail = 'Could not upload ' + attachment.file.name
-              try { const body = await uploadResponse.json(); detail = body.detail ?? detail } catch { /* non-JSON error */ }
-              throw new Error(detail)
+            setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file
+              ? { ...entry, uploadProgress: 0, uploadStatus: 'uploading' } : entry))
+            try {
+              const saved = await uploadAttachmentWithProgress(
+                API + '/api/files/' + conversation.id,
+                attachment.file,
+                controller.signal,
+                (uploadProgress) => setPendingAttachments((items) => items.map((entry) =>
+                  entry.file === attachment.file ? { ...entry, uploadProgress, uploadStatus: 'uploading' } : entry,
+                )),
+              )
+              fileId = saved.id
+              setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file
+                ? { ...entry, id: saved.id, uploadProgress: 100, uploadStatus: 'uploaded' } : entry))
+            } catch (reason) {
+              setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file
+                ? { ...entry, uploadStatus: 'failed' } : entry))
+              throw reason
             }
-            const saved = await uploadResponse.json() as { id: string }
-            const uploadedId = saved.id
-            fileId = uploadedId
-            setPendingAttachments((items) => items.map((entry) => entry.file === attachment.file ? { ...entry, id: uploadedId } : entry))
           }
           if (!fileId) throw new Error('The upload did not return a file ID.')
           uploadedAttachmentIds.push(fileId)
