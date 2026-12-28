@@ -1,0 +1,109 @@
+# AERIS development status — Milestones 1–4
+
+> **Snapshot:** 28 December 2026  
+> **Repository:** `CallMeGoCool/Kestrel`  
+> **Development branch:** `feature/aeris-chat-ui-v1`  
+> **Snapshot commit:** `9665bc82a22398a81c1d173e62ebb7289eb96d17`  
+> **Scope:** Documentation of the current source state and known verification gaps. This is not a claim that every workflow has passed local end-to-end testing.
+
+## 1. Executive summary
+
+The first four development milestones have reached a substantial implementation state in the AERIS source tree. The application has moved well beyond a basic chat prototype: it has a provider-backed model registry, persistent conversations, streaming chat, assistant profiles, context management and summaries, persistent memory foundations, workspace tools and skills, Image Studio integration, and a multimodal attachment pipeline.
+
+The current focus is no longer to rebuild those foundations. It is to consolidate the user experience, finish the remaining workspace and management workflows, improve project and memory organisation, introduce deterministic document creation, and move toward a simpler standalone Windows application.
+
+**Important verification distinction:** source implementation is not the same as a successful local test. The latest Milestone 4 additions—particularly Office previews, lexical document selection, processing-stage feedback, and the combined attachment experience—have not had a fresh consolidated build/test run or full manual verification on the target Windows installation. The user intends to test the accumulated work together later.
+
+## 2. Milestone 1–3 foundation
+
+The current branch contains the following platform foundations:
+
+- React, TypeScript and Vite frontend with a Python/FastAPI backend.
+- SQLite persistence for conversations, messages, media, preferences, summaries and memory-related records.
+- Provider abstraction and dynamic Ollama model discovery rather than a hardcoded model list.
+- Streaming chat, response cancellation/error handling, and persistent conversation history.
+- Universal Chat alongside configurable assistant profiles.
+- Per-conversation model and assistant selection, with workspace preferences for defaults.
+- Context budgeting, quick/deep summary segments, bounded historical retrieval and a context inspector.
+- Memory V1 foundations: candidate extraction and review, evidence/provenance-aware storage, scope-aware retrieval and background maintenance.
+- Workspace tool and skill registries with persisted activation state and permission boundaries.
+- AERIS-owned web-search integration and a separate Image Studio / ComfyUI workflow.
+- GPU coordination between Ollama and ComfyUI, including ownership/readiness checks and recovery safeguards.
+
+This is a functional foundation, not a statement that every provider, model, GPU transition or optional local service has been manually validated on every machine. The technical documents linked from [the documentation index](README.md) describe the individual subsystems and their limits.
+
+## 3. Milestone 4 — multimodal attachments
+
+Milestone 4 has a substantial first implementation in source.
+
+### 3.1 Upload and attachment experience
+
+- Multiple-file selection and chat-workspace drag-and-drop.
+- Per-file upload progress, uploaded/failed states, retry-safe retention of successful upload IDs and cancellation.
+- Conversation-scoped upload storage and backend ownership validation.
+- Explicit selection of previously uploaded files for later turns.
+- Inline image thumbnails, PDF previews, and native audio/video previews.
+- Extracted-content previews for DOCX, PPTX and XLSX.
+- Coarse backend processing-stage feedback for validation, extraction and context preparation.
+
+### 3.2 Content extraction and model routing
+
+- PDF text extraction with page labels; optional scanned-page rendering for vision-capable models.
+- DOCX/PPTX text and table extraction.
+- XLSX worksheet/cell extraction.
+- TXT, Markdown, CSV, JSON, XML and HTML text extraction.
+- Image preprocessing and native Ollama vision input, gated by model capability.
+- Video frame sampling through FFmpeg, with a bounded frame budget and timestamps.
+- Optional local audio transcription through faster-whisper; no speech model is downloaded automatically.
+- Multiple attachments can be presented as separately labelled evidence sections for cross-document comparison.
+- Bounded BM25-style lexical chunk selection for document context.
+
+### 3.3 Known limitations
+
+- BM25-style retrieval is lexical; it is not embedding-based semantic search or a persistent full RAG index.
+- Office previews show extracted content, not pixel-perfect Word, PowerPoint or Excel rendering.
+- Spreadsheet extraction does not execute formulas or reproduce all workbook semantics.
+- Scanned PDF handling uses bounded vision inputs; it is not a standalone OCR pipeline.
+- Video understanding samples representative frames; it is not full frame-by-frame analysis.
+- Audio/video features depend on optional local dependencies and, for transcription, a locally configured faster-whisper model.
+- Processing feedback is stage-based, not a precise per-file percentage for extraction.
+- Results depend on the selected model's actual capabilities and available local resources.
+
+See [Multimodal attachments](multimodal.md) for implementation detail, dependency notes and limits.
+
+## 4. Verification status
+
+Use these labels consistently:
+
+| Status | Meaning |
+|---|---|
+| Implemented in source | Relevant code exists in the current development branch. |
+| Automated coverage exists | One or more tests cover the behaviour; this does not prove local runtime compatibility. |
+| Manually verified | The workflow has been exercised successfully on the target installation. |
+| Pending consolidated verification | The current combined implementation still needs the planned build, automated tests and local manual pass. |
+
+At this snapshot:
+
+- The codebase has existing automated test coverage and prior CI test runs.
+- No fresh consolidated test/build pass has been performed against the latest Milestone 4 source snapshot.
+- Windows-specific upload, drag/drop, Office preview, FFmpeg, faster-whisper, Ollama vision and ComfyUI/GPU behaviour still need local verification.
+- Do not mark a feature as manually verified solely because its implementation or a mocked test exists.
+
+The planned test pass should cover the full Milestones 1–4 experience together, not just isolated features.
+
+## 5. Development guardrails
+
+- All AERIS changes remain inside `Launcher/AERIS/`.
+- Keep `main` untouched; continue development on `feature/aeris-chat-ui-v1` and do not merge the existing draft PR without explicit approval.
+- Preserve working subsystems and existing user data; prefer focused changes over broad rewrites.
+- Before source edits, inspect the live branch/HEAD and create a fresh backup checkpoint. Never overwrite or discard uncommitted work.
+- Do not run piecemeal manual tests during implementation unless the user changes the agreed testing approach. Consolidate testing at the agreed checkpoint.
+- Keep source implementation, automated coverage and manual verification clearly distinguished.
+- Do not add dependencies casually; inspect the shared Python environment and justify additions.
+- Keep provider-specific behaviour behind capability-aware adapters. Never assume every model supports vision, tools, structured output or the same generation parameters.
+
+## 6. What comes next
+
+The next development programme is described in [Product vision and roadmap](product-vision-and-roadmap.md). It covers the workspace redesign, conversation management, Projects, Memory 2.0, Settings and capability controls, deterministic file creation, and the longer-term standalone Windows application direction.
+
+The next phases are a forward plan, not features already implemented. The Documents workspace and File Creation engine are separate: the Documents panel can manage uploaded/generated artifacts before the later deterministic generation engine is delivered.
