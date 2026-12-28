@@ -85,6 +85,7 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState<{ message: string; confirmLabel: string; onConfirm: () => Promise<void> } | null>(null)
 
   const flux = catalog?.architectures?.flux2_klein_gguf
   const isFlux = architecture === 'flux2_klein_gguf'
@@ -159,35 +160,45 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
     ...manualEdits.map(item => ({ kind: 'manual' as const, created_at: item.created_at, item })),
   ].sort((left, right) => right.created_at - left.created_at)
 
-  async function deleteAerisImage(imageId: string) {
-    if (!window.confirm('Delete this AERIS-managed copy from Launcher\\AERIS\\data\\images? Yes — the local copy will be permanently deleted. The original ComfyUI file is left untouched.')) return
-    setDeletingAerisImageId(imageId)
-    setError('')
-    try {
-      await request<{ deleted: string }>('/images/' + encodeURIComponent(imageId), { method: 'DELETE' })
-      setAerisImages(current => current.filter(image => image.aeris_image_id !== imageId))
-      setJobs(current => current.map(job => ({ ...job, outputs: (job.outputs ?? []).filter(output => output.aeris_image_id !== imageId) })))
-      setNotice('Image deleted from the local AERIS library.')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not delete the AERIS image.')
-    } finally {
-      setDeletingAerisImageId(null)
-    }
+  function deleteAerisImage(imageId: string) {
+    setConfirmDialog({
+      message: 'Delete this AERIS-managed copy from Launcher\\AERIS\\data\\images? The original ComfyUI file will be left untouched.',
+      confirmLabel: 'Delete local copy',
+      onConfirm: async () => {
+        setDeletingAerisImageId(imageId)
+        setError('')
+        try {
+          await request<{ deleted: string }>('/images/' + encodeURIComponent(imageId), { method: 'DELETE' })
+          setAerisImages(current => current.filter(image => image.aeris_image_id !== imageId))
+          setJobs(current => current.map(job => ({ ...job, outputs: (job.outputs ?? []).filter(output => output.aeris_image_id !== imageId) })))
+          setNotice('Image deleted from the local AERIS library.')
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : 'Could not delete the AERIS image.')
+        } finally {
+          setDeletingAerisImageId(null)
+        }
+      },
+    })
   }
 
-  async function deleteManualEdit(item: ManualEdit) {
-    if (!window.confirm('Permanently delete this manually edited image? This cannot be undone.')) return
-    setDeletingManualEditId(item.id)
-    setError('')
-    try {
-      await request<{ deleted: string }>('/manual-edits/' + encodeURIComponent(item.id), { method: 'DELETE' })
-      setManualEdits(current => current.filter(image => image.id !== item.id))
-      setNotice('Manual edit deleted from the local gallery.')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not delete the manual edit.')
-    } finally {
-      setDeletingManualEditId(null)
-    }
+  function deleteManualEdit(item: ManualEdit) {
+    setConfirmDialog({
+      message: 'Permanently delete this manually edited image? This cannot be undone.',
+      confirmLabel: 'Delete image',
+      onConfirm: async () => {
+        setDeletingManualEditId(item.id)
+        setError('')
+        try {
+          await request<{ deleted: string }>('/manual-edits/' + encodeURIComponent(item.id), { method: 'DELETE' })
+          setManualEdits(current => current.filter(image => image.id !== item.id))
+          setNotice('Manual edit deleted from the local gallery.')
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : 'Could not delete the manual edit.')
+        } finally {
+          setDeletingManualEditId(null)
+        }
+      },
+    })
   }
 
   async function retryGPURelease() {
@@ -333,6 +344,12 @@ export default function ComfyUIPanel({ ollamaModel, ollamaModels, chatContext = 
       </div>
       {editorTarget && <ManualImageEditor src={editorTarget.src} title={editorTarget.title} onClose={() => setEditorTarget(null)} onSaved={image => { setManualEdits(current => [{ ...image, created_at: Date.now() / 1000 }, ...current]); setNotice('Edited copy saved to the local gallery.') }}/>}
       {aiEditTarget && <AIImageEditDialog src={aiEditTarget.src} title={aiEditTarget.title} originalPrompt={aiEditTarget.originalPrompt} chatContext={chatContext} models={ollamaModels} onClose={() => setAiEditTarget(null)} onQueued={(job, _preparedPrompt) => { setNotice('Qwen3.5 prepared the edit and FLUX.2 Klein job ' + job.id.slice(0, 8) + ' was queued.'); void refresh() }}/>}
+      {confirmDialog && <div className="studio-confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmDialog(null) }}>
+        <section className="studio-confirm-dialog" role="alertdialog" aria-modal="true" aria-label="Confirm image deletion">
+          <span>!</span><h3>Delete image?</h3><p>{confirmDialog.message}</p>
+          <div><button type="button" onClick={() => setConfirmDialog(null)}>Cancel</button><button type="button" className="studio-confirm-delete" onClick={() => { const action = confirmDialog.onConfirm; setConfirmDialog(null); void action() }}>{confirmDialog.confirmLabel}</button></div>
+        </section>
+      </div>}
     </section>
   </div>
 }
