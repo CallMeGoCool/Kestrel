@@ -194,3 +194,17 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 
 
 .existing-attachments{width:100%;padding:10px 12px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:12px;background:var(--surface-soft,rgba(255,255,255,.025));margin-bottom:8px}.existing-attachments-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px;margin-bottom:8px}.existing-attachments-heading span,.existing-attachment-option small,.existing-attachments-loading{color:var(--muted,#9297a3);font-size:11px}.existing-attachments-list{display:flex;flex-wrap:wrap;gap:6px;max-height:104px;overflow:auto}.existing-attachment-option{display:flex;align-items:center;gap:7px;max-width:100%;padding:6px 9px;border:1px solid var(--border,rgba(255,255,255,.1));border-radius:9px;font-size:12px;cursor:pointer}.existing-attachment-option input{accent-color:var(--accent,#8b83ff);margin:0}.existing-attachment-name{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.existing-attachment-option small{white-space:nowrap}.existing-attachments-loading{padding:4px 2px 8px}
+
+
+/* Milestone 4 — Office extracted-content preview and processing stages */
+.existing-attachment-option{display:flex;align-items:center;gap:8px;padding:6px 8px}
+.existing-attachment-option>label{display:flex;align-items:center;gap:7px;min-width:0;flex:1;cursor:pointer}
+.existing-attachment-option .existing-attachment-name{max-width:180px}
+.office-preview-button,.office-preview-heading button{flex:0 0 auto;padding:5px 8px;border:1px solid #48415f;border-radius:6px;background:#252239;color:#c9c1ff;font-size:10px}
+.office-preview-button:disabled{opacity:.45}
+.office-preview-loading{padding:8px 10px;color:#aaa3d4;font-size:10px}
+.office-preview-panel{width:100%;max-height:280px;margin:7px 0 9px;padding:10px;border:1px solid #494263;border-radius:9px;background:#11151e}
+.office-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;color:#d2cfff;font-size:10px}
+.office-preview-panel pre{max-height:220px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#c1c8d5;font:10px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.generation-indicator{display:flex;align-items:center;gap:7px}
+.generation-indicator:not(:has(span:nth-child(3))) {color:#aaa3d4}
