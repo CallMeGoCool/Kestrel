@@ -12,6 +12,8 @@ class WorkspaceRouteTests(unittest.TestCase):
         self.assertIn("/api/projects/{project_id}", paths)
         self.assertIn("patch", paths["/api/projects/{project_id}"])
         self.assertIn("delete", paths["/api/projects/{project_id}"])
+        self.assertIn("/api/projects/{project_id}/summary", paths)
+        self.assertIn("get", paths["/api/projects/{project_id}/summary"])
         self.assertIn("patch", paths["/api/conversations/{conversation_id}/pin"])
         self.assertIn("/api/preferences", paths)
         self.assertIn("get", paths["/api/preferences"])
