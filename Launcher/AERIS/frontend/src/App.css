@@ -348,3 +348,71 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .conversation-context-menu button.danger{color:#e6a6ad}
 .conversation-context-menu button.danger:hover{background:#38242c;color:#ffd7dc}
 .conversation-menu-divider{height:1px;margin:5px 4px;background:#2d3442}
+
+
+/* User-reviewed workspace refinements — 29 December 2026 */
+.aeris-shell{position:relative;min-width:0;--sidebar-width:258px;--inspector-width:304px;grid-template-columns:var(--sidebar-width) minmax(0,1fr) var(--inspector-width)}
+.aeris-shell.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr) var(--inspector-width)}
+.aeris-shell.inspector-collapsed{grid-template-columns:var(--sidebar-width) minmax(0,1fr) 0}
+.aeris-shell.sidebar-collapsed.inspector-collapsed{grid-template-columns:0 minmax(0,1fr) 0}
+.sidebar-collapsed .sidebar,.inspector-collapsed .inspector-panel{transition:opacity .18s ease}
+.sidebar-edge-zone{position:absolute;z-index:35;top:50%;display:flex;width:28px;height:78px;align-items:center;justify-content:center;transform:translateY(-50%);opacity:0;transition:opacity .16s ease;pointer-events:auto}
+.sidebar-edge-zone.left{left:calc(var(--sidebar-width) - 14px)}
+.sidebar-edge-zone.right{right:calc(var(--inspector-width) - 14px)}
+.sidebar-collapsed .sidebar-edge-zone.left{left:0}
+.inspector-collapsed .sidebar-edge-zone.right{right:0}
+.sidebar-edge-zone:hover,.sidebar-edge-zone:focus-within{opacity:1}
+.edge-layout-toggle{display:grid;place-items:center;width:27px;height:58px;padding:0;border:1px solid #343b4b;border-radius:10px;background:#171c27ee;color:#c1c7d5;font-size:23px;line-height:1;box-shadow:0 5px 18px #0005;transition:background .16s ease,border-color .16s ease,transform .18s ease}
+.edge-layout-toggle:hover{border-color:#7669bb;background:#28243d;color:#f0edff}
+.sidebar-edge-zone.left .edge-layout-toggle{border-top-left-radius:0;border-bottom-left-radius:0}
+.sidebar-edge-zone.right .edge-layout-toggle{border-top-right-radius:0;border-bottom-right-radius:0}
+@media(hover:none){.sidebar-edge-zone{opacity:.72}}
+.chat-header .title-stack{display:block}
+.workspace-topbar{display:grid;grid-template-rows:1fr;min-height:0;opacity:1;transform:translateY(0);transition:grid-template-rows .26s ease,opacity .2s ease,transform .26s ease}
+.workspace-topbar-inner{min-height:0;overflow:hidden}
+.topbar-hidden .workspace-topbar{grid-template-rows:0fr;opacity:0;transform:translateY(-12px);pointer-events:none}
+.aeris-shell.sidebar-collapsed .message-column,.aeris-shell.inspector-collapsed .message-column{max-width:930px}
+.aeris-shell.sidebar-collapsed .composer-box,.aeris-shell.inspector-collapsed .composer-box{max-width:950px}
+.aeris-shell.sidebar-collapsed.inspector-collapsed .message-column{max-width:1080px}
+.aeris-shell.sidebar-collapsed.inspector-collapsed .composer-box{max-width:1100px}
+.aeris-shell.both-sidebars-open .config-strip{flex-wrap:nowrap;gap:6px;min-height:58px;padding:8px 12px;overflow-x:auto;scrollbar-width:none}
+.aeris-shell.both-sidebars-open .config-strip::-webkit-scrollbar{display:none}
+.aeris-shell.both-sidebars-open .config-group{gap:5px;flex:0 0 auto}
+.aeris-shell.both-sidebars-open .config-selectors{flex:0 0 auto}
+.aeris-shell.both-sidebars-open .config-control label{display:none}
+.aeris-shell.both-sidebars-open .config-control select{min-width:0;width:clamp(88px,8.5vw,112px);max-width:112px;padding:6px 17px 6px 7px;font-size:9px}
+.aeris-shell.both-sidebars-open .thinking-toggle,.aeris-shell.both-sidebars-open .tools-button{gap:4px;padding:6px 7px;font-size:9px}
+.aeris-shell.both-sidebars-open .config-actions{margin-left:0}
+.aeris-shell.both-sidebars-open .tool-count{width:14px;height:14px;min-width:14px;font-size:8px}
+.aeris-shell.both-sidebars-open .documents-button .tool-count{display:none}
+.documents-button{border-color:#343b49;background:#191e29;color:#aeb6c4}
+.documents-button.active{border-color:#7669bb;background:#2a2544;color:#eeeaff;box-shadow:0 0 0 2px #7166bd22}
+.documents-button:hover{border-color:#5a518d;color:#c9c2ff}
+.conversation-item.pinned .conversation-actions{display:flex}
+.conversation-item.pinned .conversation-glyph{color:#8b83bf}
+.document-use-button{padding:5px 8px;border:1px solid #41485a;border-radius:6px;background:#202635;color:#aeb8ca;font-size:9px}
+.document-use-button.selected{border-color:#477d68;background:#172d26;color:#8bdbb1}
+.document-use-button:disabled{opacity:.4}
+.documents-selection-note{display:block;margin-top:6px;color:#9b91e3;font-size:9px}
+@media(max-width:1120px){
+  .aeris-shell{grid-template-columns:225px minmax(0,1fr)}
+  .aeris-shell.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
+  .aeris-shell.inspector-collapsed{grid-template-columns:225px minmax(0,1fr)}
+  .aeris-shell.sidebar-collapsed.inspector-collapsed{grid-template-columns:0 minmax(0,1fr)}
+  .sidebar-edge-zone.left{left:211px}
+  .sidebar-collapsed .sidebar-edge-zone.left{left:0}
+  .sidebar-edge-zone.right{right:0;top:auto;bottom:12px;transform:none}
+  .inspector-collapsed .sidebar-edge-zone.right{right:0}
+}
+@media(max-width:720px){
+  .aeris-shell{grid-template-columns:minmax(0,1fr)}
+  .aeris-shell.sidebar-collapsed,.aeris-shell.inspector-collapsed,.aeris-shell.sidebar-collapsed.inspector-collapsed{grid-template-columns:minmax(0,1fr)}
+  .sidebar-edge-zone.left{left:auto;right:12px;top:34px;transform:translateY(-50%)}
+  .sidebar-edge-zone.right{right:12px;top:auto;bottom:10px;transform:none}
+  .aeris-shell.both-sidebars-open .config-strip{gap:5px;padding:8px 10px}
+  .aeris-shell.both-sidebars-open .config-control select{width:92px}
+  .aeris-shell.both-sidebars-open .context-control{display:none}
+  .aeris-shell.both-sidebars-open .header-meta{display:none}
+  .aeris-shell.sidebar-collapsed .message-column,.aeris-shell.inspector-collapsed .message-column,.aeris-shell.sidebar-collapsed.inspector-collapsed .message-column{max-width:100%}
+  .aeris-shell.sidebar-collapsed .composer-box,.aeris-shell.inspector-collapsed .composer-box,.aeris-shell.sidebar-collapsed.inspector-collapsed .composer-box{max-width:100%}
+}

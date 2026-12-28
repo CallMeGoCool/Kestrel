@@ -132,3 +132,19 @@ Implemented in source:
 The backend changes add safe inline preview responses for supported uploaded media, bounded text/extracted Office previews, and metadata-only file renaming with extension preservation. Upload ownership remains conversation-scoped.
 
 **Still pending:** consolidated frontend/backend tests and build, Windows runtime verification, and visual/manual review at desktop and narrow viewport sizes. The phase should be considered implemented in source but not yet verified as release-ready.
+
+
+## 8. User-reviewed workspace refinement pass — 29 December 2026
+
+The first combined user review of Phases 1 and 2 found the core Documents drawer, previews/actions, dialogs, conversation menus, pin persistence and scrollbar styling working well. The following refinement pass is now implemented in source:
+
+- Moved sidebar controls to hover/focus-revealed controls on the centre of each panel edge while preserving the existing sidebar animation.
+- Made message and composer content widths respond to the available space when either or both side panels are collapsed.
+- Added a compact, single-row configuration strip when both sidebars are open.
+- Added a scroll-direction-aware top bar that collapses while scrolling down and returns when scrolling up; the conversation area expands as it collapses.
+- Persisted sidebar visibility in browser-wide local storage so it is independent of the active conversation and synchronises across same-origin windows.
+- Removed the previously-uploaded-file picker and Office preview block from the composer. Reusing an uploaded file remains available through a **Use / Selected** action inside Documents.
+- Made Documents and Tools active indicators reflect actual available files and enabled tools/local skills.
+- Kept pinned conversation stars visible beside the conversation menu, removed the duplicate star beside the title, and retained pinned-first / recent-first ordering.
+
+**Still pending:** the agreed consolidated build/test pass and manual Windows/visual verification. No tests, production build or runtime checks were run as part of this refinement implementation.

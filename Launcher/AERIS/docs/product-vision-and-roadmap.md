@@ -70,7 +70,7 @@ The following seven phases supersede the older preliminary build sequence in `RE
 
 Primary goal: make the everyday workspace feel cohesive, clean and intentional.
 
-**Implementation snapshot — 28 December 2026:** the first pass is present in source on `feature/aeris-chat-ui-v1`. The Documents drawer, Uploaded/Generated grouping, four-plus-eight pagination, supported upload previews and actions, independently collapsible sidebars/Inspector, grouped top-bar controls, themed confirmation dialogs and shared scrollbar styling have been implemented. The Generated section remains an empty placeholder until Phase 6. This is not yet marked manually verified; consolidated tests and visual review remain pending.
+**Implementation snapshot — 29 December 2026:** the first pass and user-reviewed refinement pass are present in source on `feature/aeris-chat-ui-v1`. The Documents drawer, Uploaded/Generated grouping, four-plus-eight pagination, supported previews/actions, edge-mounted hover controls for independently collapsible sidebars, adaptive chat widths, compact single-row top bar, scroll-direction-aware top-bar collapse, persistent workspace layout preferences, themed dialogs and shared scrollbar styling are implemented. Uploaded files can be selected for a later message from inside Documents rather than appearing as a duplicate picker in the composer. The Generated section remains an empty placeholder until Phase 6. Consolidated tests and visual review remain pending.
 
 
 Planned work:
@@ -93,7 +93,7 @@ The Documents panel is a file-management and preview surface. Its Generated grou
 
 Primary goal: make conversations easier to organise and control.
 
-**Implementation snapshot — 28 December 2026:** persistent pinning and pinned-first ordering, a shared ellipsis/right-click context menu, and URL-backed conversation deep links for opening chats in separate windows are now present in source. Move/remove-from-project menu actions are intentionally unavailable until Phase 3 supplies the Projects API and UI. Chat lock is deferred until a real access-control boundary and threat model are defined; a frontend-only lock would be misleading. This implementation is pending consolidated verification.
+**Implementation snapshot — 29 December 2026:** persistent pinning and pinned-first ordering, persistent star visibility beside the conversation menu, a shared ellipsis/right-click context menu, and URL-backed conversation deep links for opening chats in separate windows are present in source. Pinned conversations remain above unpinned conversations, with recent activity ordering within each group. Move/remove-from-project menu actions are intentionally unavailable until Phase 3 supplies the Projects API and UI. Chat lock is deferred until a real access-control boundary and threat model are defined; a frontend-only lock would be misleading. This implementation is pending consolidated verification.
 
 Planned work:
 

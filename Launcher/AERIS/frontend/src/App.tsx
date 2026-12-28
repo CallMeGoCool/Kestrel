@@ -10,6 +10,14 @@ const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 const VIDEO_ATTACHMENT_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm'])
 const AUDIO_ATTACHMENT_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a', '.flac', '.ogg', '.opus', '.aac'])
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+const WORKSPACE_LAYOUT_STORAGE_KEY = 'aeris.workspace.sidebar-layout.v1'
+
+function readWorkspaceLayoutPreference(key: 'sidebarOpen' | 'inspectorOpen') {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY) ?? '{}') as Record<string, unknown>
+    return typeof saved[key] === 'boolean' ? saved[key] as boolean : true
+  } catch { return true }
+}
 const ACCEPTED_ATTACHMENT_EXTENSIONS = new Set([
   '.pdf', '.docx', '.pptx', '.xlsx', '.txt', '.md', '.csv', '.json',
   '.xml', '.html', '.png', '.jpg', '.jpeg', '.webp',
@@ -198,16 +206,15 @@ function App() {
   const [selectedExistingAttachmentIds, setSelectedExistingAttachmentIds] = useState<string[]>([])
   const [attachmentsLoading, setAttachmentsLoading] = useState(false)
   const [processingStage, setProcessingStage] = useState('')
-  const [officePreview, setOfficePreview] = useState<{ id: string; filename: string; text: string } | null>(null)
-  const [officePreviewLoading, setOfficePreviewLoading] = useState(false)
   const [documentsOpen, setDocumentsOpen] = useState(false)
   const [uploadedExpanded, setUploadedExpanded] = useState(true)
   const [generatedExpanded, setGeneratedExpanded] = useState(true)
   const [uploadedVisibleCount, setUploadedVisibleCount] = useState(4)
   const [documentPreview, setDocumentPreview] = useState<DocumentPreview | null>(null)
   const [documentPreviewLoading, setDocumentPreviewLoading] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(() => readWorkspaceLayoutPreference('sidebarOpen'))
+  const [inspectorOpen, setInspectorOpen] = useState(() => readWorkspaceLayoutPreference('inspectorOpen'))
+  const [topbarHidden, setTopbarHidden] = useState(false)
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceDialog | null>(null)
   const [workspaceDialogValue, setWorkspaceDialogValue] = useState('')
   const [isDraggingFiles, setIsDraggingFiles] = useState(false)
@@ -230,6 +237,7 @@ function App() {
   const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
   const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
+  const enabledCapabilityCount = toolItems.filter((item) => item.enabled).length + skillItems.filter((item) => item.enabled).length
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
   const [summary, setSummary] = useState<unknown>(null)
   const [memories, setMemories] = useState<Record<string, unknown>[]>([])
@@ -241,6 +249,24 @@ function App() {
   const toolsPopoverRef = useRef<HTMLDivElement | null>(null)
   const toolsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [showScrollLatest, setShowScrollLatest] = useState(false)
+  const lastMessageScrollTopRef = useRef(0)
+
+  useEffect(() => {
+    try { window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify({ sidebarOpen, inspectorOpen })) } catch { /* Storage may be unavailable in restricted browser contexts. */ }
+  }, [sidebarOpen, inspectorOpen])
+
+  useEffect(() => {
+    function syncWorkspaceLayout(event: StorageEvent) {
+      if (event.key !== WORKSPACE_LAYOUT_STORAGE_KEY || !event.newValue) return
+      try {
+        const saved = JSON.parse(event.newValue) as Record<string, unknown>
+        if (typeof saved.sidebarOpen === 'boolean') setSidebarOpen(saved.sidebarOpen)
+        if (typeof saved.inspectorOpen === 'boolean') setInspectorOpen(saved.inspectorOpen)
+      } catch { /* Ignore malformed cross-window preference updates. */ }
+    }
+    window.addEventListener('storage', syncWorkspaceLayout)
+    return () => window.removeEventListener('storage', syncWorkspaceLayout)
+  }, [])
 
   const selected = models.find((item) => item.name === model)
   const selectedSupportsVision = selected?.metadata?.capabilities?.includes('vision') ?? false
@@ -404,8 +430,6 @@ function App() {
     if (!active?.id) {
       setAvailableAttachments([])
       setSelectedExistingAttachmentIds([])
-      setOfficePreview(null)
-      setOfficePreviewLoading(false)
       return () => { alive = false }
     }
     setAttachmentsLoading(true)
@@ -503,6 +527,11 @@ function App() {
     const container = messageScrollRef.current
     if (!container) return
     const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 90
+    const currentTop = container.scrollTop
+    const previousTop = lastMessageScrollTopRef.current
+    if (currentTop < 12 || currentTop < previousTop - 6) setTopbarHidden(false)
+    else if (currentTop > previousTop + 8) setTopbarHidden(true)
+    lastMessageScrollTopRef.current = currentTop
     shouldAutoScrollRef.current = nearBottom
     setShowScrollLatest(!nearBottom)
   }
@@ -832,24 +861,6 @@ function App() {
   }
   function stop() { abortRef.current?.abort(); setBusy(false) }
 
-  async function previewOfficeAttachment(item: ExistingAttachment) {
-    if (!active || !/\.(docx|pptx|xlsx)$/i.test(item.original_name)) return
-    setOfficePreviewLoading(true)
-    setOfficePreview(null)
-    try {
-      const response = await fetch(API + '/api/files/' + active.id + '/' + item.id + '/preview')
-      if (!response.ok) {
-        let detail = 'Could not preview this document.'
-        try { const body = await response.json(); detail = body.detail ?? detail } catch { /* non-JSON response */ }
-        throw new Error(detail)
-      }
-      const result = await response.json() as { id: string; filename: string; text: string }
-      setOfficePreview(result)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not preview this document.')
-    } finally { setOfficePreviewLoading(false) }
-  }
-
   async function openDocumentPreview(item: ExistingAttachment) {
     if (!active) return
     const extension = fileExtension(item.original_name)
@@ -988,7 +999,9 @@ function App() {
   }
 
   return (
-    <div className={'aeris-shell' + (!sidebarOpen ? ' sidebar-collapsed' : '') + (!inspectorOpen ? ' inspector-collapsed' : '')}>
+    <div className={'aeris-shell' + (!sidebarOpen ? ' sidebar-collapsed' : '') + (!inspectorOpen ? ' inspector-collapsed' : '') + (sidebarOpen && inspectorOpen ? ' both-sidebars-open' : '') + (topbarHidden ? ' topbar-hidden' : '')}>
+      <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
+      <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
         <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
         <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat</button>
@@ -1002,7 +1015,7 @@ function App() {
               onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}
             >
               <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}>
-                <span className="conversation-glyph">{item.is_pinned ? '★' : '◷'}</span><span>{item.title}</span>
+                <span className="conversation-glyph">◷</span><span>{item.title}</span>
               </button>
               <div className="conversation-actions">
                 <button className={'conversation-pin' + (item.is_pinned ? ' active' : '')} title={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} onClick={() => void toggleConversationPin(item)}>{item.is_pinned ? '★' : '☆'}</button>
@@ -1037,13 +1050,14 @@ function App() {
         onDrop={handleFileDrop}
       >
         {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files, 4 images · 25 MB each</span></div></div>}
-        <header className="chat-header"><div className="title-stack"><div className="workspace-layout-controls"><button type="button" className="layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '☰' : '☷'}</button><button type="button" className="layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '◧' : '◨'}</button></div><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
+        <div className="workspace-topbar"><div className="workspace-topbar-inner">
+        <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
         <section className="config-strip">
           <div className="config-group config-selectors"><div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div></div><div className="config-group config-toggles">
-          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (documentsOpen ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{availableAttachments.length}</span></button><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button ref={toolsTriggerRef} className={'tools-button ' + (toolsOpen ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{toolItems.filter((item) => item.enabled).length}</span></button></div>
-        </section>
+          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (availableAttachments.length > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{availableAttachments.length}</span></button><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button ref={toolsTriggerRef} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button></div>
+        </section></div></div>
         {imageStudioOpen && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
         {toolsOpen && <div ref={toolsPopoverRef} className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
 
@@ -1090,12 +1104,12 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box">{active && availableAttachments.length > 0 && <div className="existing-attachments"><div className="existing-attachments-heading"><strong>Previously uploaded files</strong><span>{selectedExistingAttachmentIds.length} selected · {availableAttachments.length} available</span></div><div className="existing-attachments-list">{availableAttachments.map((item) => <div className="existing-attachment-option" key={item.id}><label><input type="checkbox" checked={selectedExistingAttachmentIds.includes(item.id)} disabled={busy || (!selectedExistingAttachmentIds.includes(item.id) && pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS)} onChange={(event) => setSelectedExistingAttachmentIds((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} /><span className="existing-attachment-name">{item.original_name}</span><small>{formatFileSize(item.size_bytes)}</small></label>{/\.(docx|pptx|xlsx)$/i.test(item.original_name) && <button type="button" className="office-preview-button" disabled={busy || officePreviewLoading} onClick={() => void previewOfficeAttachment(item)}>Preview</button>}</div>)}</div></div>}{officePreviewLoading && <div className="office-preview-loading">Preparing document preview…</div>}{officePreview && <div className="office-preview-panel"><div className="office-preview-heading"><strong>{officePreview.filename} · extracted content</strong><button type="button" onClick={() => setOfficePreview(null)}>Close</button></div><pre>{officePreview.text || 'No readable text was found in this document.'}</pre></div>}{active && attachmentsLoading && <div className="existing-attachments-loading">Loading previously uploaded files…</div>}<input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions"><button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled: Qwen3.5 will route image requests' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button><button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       {documentsOpen && <div className="documents-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDocumentsOpen(false); setDocumentPreview(null) } }}>
         <section className="documents-panel" role="dialog" aria-modal="true" aria-label="Conversation documents" onMouseDown={(event) => event.stopPropagation()}>
-          <header className="documents-header"><div><span className="documents-eyebrow">ACTIVE CONVERSATION</span><h2>Documents</h2><p>{active?.title ?? 'No active conversation'}</p></div><button type="button" className="documents-close" aria-label="Close Documents" onClick={() => { setDocumentsOpen(false); setDocumentPreview(null) }}>×</button></header>
+          <header className="documents-header"><div><span className="documents-eyebrow">ACTIVE CONVERSATION</span><h2>Documents</h2><p>{active?.title ?? 'No active conversation'}</p>{selectedExistingAttachmentIds.length > 0 && <span className="documents-selection-note">{selectedExistingAttachmentIds.length} selected for the next message</span>}</div><button type="button" className="documents-close" aria-label="Close Documents" onClick={() => { setDocumentsOpen(false); setDocumentPreview(null) }}>×</button></header>
           <div className="documents-scroll">
             <section className="documents-group">
               <button type="button" className="documents-group-toggle" onClick={() => setUploadedExpanded((value) => !value)} aria-expanded={uploadedExpanded}>
@@ -1110,7 +1124,7 @@ function App() {
                           <span className="document-type-icon">{fileExtension(item.original_name).slice(1).toUpperCase() || 'FILE'}</span>
                           <span className="document-item-copy"><strong>{item.original_name}</strong><small>{formatFileSize(item.size_bytes)} · {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Uploaded'}</small></span>
                         </button>
-                        <div className="document-item-actions"><button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button><a href={active ? API + '/api/files/' + active.id + '/' + item.id + '/download' : '#'} download={item.original_name}>Download</a><button type="button" onClick={() => renameDocument(item)}>Rename</button><button type="button" className="document-delete" onClick={() => deleteDocument(item)}>Delete</button></div>
+                        <div className="document-item-actions"><button type="button" className={'document-use-button' + (selectedExistingAttachmentIds.includes(item.id) ? ' selected' : '')} aria-pressed={selectedExistingAttachmentIds.includes(item.id)} disabled={busy || (!selectedExistingAttachmentIds.includes(item.id) && pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS)} onClick={() => setSelectedExistingAttachmentIds((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])}>{selectedExistingAttachmentIds.includes(item.id) ? 'Selected' : 'Use'}</button><button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button><a href={active ? API + '/api/files/' + active.id + '/' + item.id + '/download' : '#'} download={item.original_name}>Download</a><button type="button" onClick={() => renameDocument(item)}>Rename</button><button type="button" className="document-delete" onClick={() => deleteDocument(item)}>Delete</button></div>
                       </article>)}
                 {availableAttachments.length > uploadedVisibleCount && <button type="button" className="documents-show-more" onClick={() => setUploadedVisibleCount((count) => count + 8)}>Show 8 more · {availableAttachments.length - uploadedVisibleCount} remaining</button>}
               </div>}
