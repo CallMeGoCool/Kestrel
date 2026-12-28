@@ -399,7 +399,7 @@ function App() {
         api<{ summary?: unknown }>('/inspect/' + id + '/summary'),
         api<{ memories: Record<string, unknown>[] }>('/inspect/' + id + '/memories'),
         projectId
-          ? api<{ summaries: ProjectSummary[] }>('/projects/' + projectId + '/summary')
+          ? api<{ summaries: ProjectSummary[] }>('/projects/' + projectId + '/summary').catch(() => ({ summaries: [] as ProjectSummary[] }))
           : Promise.resolve({ summaries: [] as ProjectSummary[] }),
       ])
       setSummary(results[0].summary ?? null)
@@ -694,6 +694,7 @@ function App() {
         try {
           await api<void>('/conversations/' + item.id, { method: 'DELETE' })
           setConversations((items) => items.filter((entry) => entry.id !== item.id))
+          await refreshProjects()
           if (active?.id === item.id) await newChat()
         } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete conversation.') }
       },
@@ -707,9 +708,11 @@ function App() {
     setWorkspaceDialog({ title: 'Create project', message: 'Give this project a name. You can add a description later.', input: true, confirmLabel: 'Create project', onConfirm: async (value) => {
       const name = value.trim()
       if (!name) return
-      const created = await api<Project>('/projects', { method: 'POST', body: JSON.stringify({ name, description: '' }) })
-      setProjects((items) => [created, ...items])
-      setSelectedProjectId(created.id)
+      try {
+        const created = await api<Project>('/projects', { method: 'POST', body: JSON.stringify({ name, description: '' }) })
+        setProjects((items) => [created, ...items])
+        setSelectedProjectId(created.id)
+      } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not create project.') }
     } })
   }
 
@@ -719,19 +722,23 @@ function App() {
     setWorkspaceDialog({ title: 'Rename project', message: 'Choose a name for this project.', input: true, confirmLabel: 'Save name', onConfirm: async (value) => {
       const name = value.trim()
       if (!name) return
-      const updated = await api<Project>('/projects/' + project.id, { method: 'PATCH', body: JSON.stringify({ name }) })
-      setProjects((items) => items.map((item) => item.id === updated.id ? updated : item))
+      try {
+        const updated = await api<Project>('/projects/' + project.id, { method: 'PATCH', body: JSON.stringify({ name }) })
+        setProjects((items) => items.map((item) => item.id === updated.id ? updated : item))
+      } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not rename project.') }
     } })
   }
 
   function deleteProject(project: Project) {
     setProjectMenu(null)
     setWorkspaceDialog({ title: 'Delete project?', message: 'Delete "' + project.name + '"? Its conversations will remain in All chats, but project-scoped memories will be deleted.', confirmLabel: 'Delete project', destructive: true, onConfirm: async () => {
-      await api<void>('/projects/' + project.id, { method: 'DELETE' })
-      setProjects((items) => items.filter((item) => item.id !== project.id))
-      setConversations((items) => items.map((item) => item.project_id === project.id ? { ...item, project_id: null } : item))
-      if (selectedProjectId === project.id) setSelectedProjectId(null)
-      if (active?.project_id === project.id) { setActive({ ...active, project_id: null }); setProjectSummaries([]) }
+      try {
+        await api<void>('/projects/' + project.id, { method: 'DELETE' })
+        setProjects((items) => items.filter((item) => item.id !== project.id))
+        setConversations((items) => items.map((item) => item.project_id === project.id ? { ...item, project_id: null } : item))
+        if (selectedProjectId === project.id) setSelectedProjectId(null)
+        if (active?.project_id === project.id) { setActive({ ...active, project_id: null }); setProjectSummaries([]) }
+      } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete project.') }
     } })
   }
 
