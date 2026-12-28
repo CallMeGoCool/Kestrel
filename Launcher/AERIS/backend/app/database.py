@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS conversations (
  assistant_profile_id TEXT REFERENCES assistant_profiles(id) ON DELETE SET NULL,
  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
  model TEXT,
+ is_pinned INTEGER NOT NULL DEFAULT 0 CHECK(is_pinned IN (0,1)),
  metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -811,6 +812,24 @@ def initialize_database(path: str | Path | None = None) -> Path:
                 REFERENCES projects(id) ON DELETE SET NULL
             """)
 
+
+        # Add persistent conversation pinning without disturbing existing rows.
+        conversation_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(conversations)"
+            ).fetchall()
+        }
+        if "is_pinned" not in conversation_columns:
+            conn.execute("""
+                ALTER TABLE conversations
+                ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0
+                CHECK(is_pinned IN (0,1))
+            """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_pinned_updated
+            ON conversations(is_pinned DESC, updated_at DESC)
+        """)
 
         # Check whether the title lifecycle column exists.
         columns = {
