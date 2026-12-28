@@ -11,6 +11,7 @@ from app.chat.conversations import get_conversation, get_messages
 from app.chat.summarization import summarize_conversation_hierarchical
 from app.chat.summary_segments import get_latest_summary_segment
 from app.project_summaries import summarize_project
+from app.projects import list_projects, list_project_conversations
 from app.chat.context_manager import estimate_tokens
 from app.memory.extraction import (
     MEMORY_EXTRACTION_SYSTEM_PROMPT,
@@ -294,6 +295,28 @@ async def process_conversation_maintenance_job(
     return stats
 
 
+def enqueue_project_summary_refreshes(*, path=None) -> int:
+    """Queue one existing member conversation per project for aggregate refresh."""
+    queued = 0
+    for project in list_projects(path=path):
+        for conversation in list_project_conversations(project["id"], path=path):
+            model = conversation.get("model")
+            if not model:
+                continue
+            try:
+                enqueue_conversation_maintenance(
+                    conversation["id"], model, priority=20, path=path
+                )
+                queued += 1
+            except Exception:
+                logger.exception(
+                    "Could not queue project summary refresh for %s",
+                    project["id"],
+                )
+            break
+    return queued
+
+
 async def maintenance_worker_loop(
     provider: ModelProvider,
     stop_event: asyncio.Event,
@@ -314,6 +337,7 @@ async def maintenance_worker_loop(
     await asyncio.to_thread(recover_interrupted_jobs, path=path)
     await asyncio.to_thread(prune_completed_maintenance_jobs, path=path)
     await asyncio.to_thread(enqueue_existing_conversations, path=path)
+    await asyncio.to_thread(enqueue_project_summary_refreshes, path=path)
 
     while not stop_event.is_set():
         job = await asyncio.to_thread(
