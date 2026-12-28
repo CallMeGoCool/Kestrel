@@ -51,3 +51,27 @@ select:focus-visible {
   background: #5548a8;
   color: white;
 }
+
+/* Shared scrollbar treatment across chat, composer, panels and previews. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #4b4664 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #4b4664;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #70678f;
+  background-clip: padding-box;
+}
+
