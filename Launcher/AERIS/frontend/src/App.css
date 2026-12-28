@@ -444,3 +444,9 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .project-picker-actions button{padding:8px 11px;border:1px solid #3b4252;border-radius:7px;background:#202635;color:#bfc7d5;font-size:10px}
 .project-picker-actions .confirm{border-color:#5c528f;background:#302a4b;color:#e0dbff}
 @media(max-width:720px){.project-navigation{margin:9px 7px;padding:7px 5px}.project-navigation-menu{opacity:1}}
+
+.project-summary-card{margin:10px 0;padding:10px;border:1px solid #2d3443;border-radius:9px;background:#141923}
+.project-summary-card>div{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.project-summary-card>div strong{color:#d9d5ff;font-size:10px;font-weight:650}
+.project-summary-card>div small{color:#788397;font-size:8px}
+.project-summary-card .inspector-pre{max-height:300px;margin:0;padding:9px;border:0;background:#10141d;font-size:9px;line-height:1.55}
