@@ -9,6 +9,7 @@ import base64
 import csv
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -63,6 +64,54 @@ def _xml_text(data: bytes, tags: set[str] | None = None) -> str:
     return "\n".join(values)
 
 
+def _extract_docx_part(data: bytes) -> str:
+    """Extract DOCX paragraphs and tables while retaining their row/cell structure."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise AttachmentProcessingError("The Office document contains invalid XML.") from exc
+
+    def paragraph_text(node: ET.Element) -> str:
+        return "".join(
+            child.text or ""
+            for child in node.iter()
+            if child.tag.rsplit("}", 1)[-1] == "t"
+        ).strip()
+
+    output: list[str] = []
+    table_number = 0
+    body = next((node for node in root.iter() if node.tag.rsplit("}", 1)[-1] == "body"), root)
+    for block in body:
+        kind = block.tag.rsplit("}", 1)[-1]
+        if kind == "p":
+            value = paragraph_text(block)
+            if value:
+                output.append(value)
+        elif kind == "tbl":
+            rows: list[list[str]] = []
+            for row in block:
+                if row.tag.rsplit("}", 1)[-1] != "tr":
+                    continue
+                cells: list[str] = []
+                for cell in row:
+                    if cell.tag.rsplit("}", 1)[-1] != "tc":
+                        continue
+                    paragraphs = [
+                        paragraph_text(node)
+                        for node in cell.iter()
+                        if node.tag.rsplit("}", 1)[-1] == "p"
+                    ]
+                    cells.append(" / ".join(value for value in paragraphs if value))
+                if any(cells):
+                    rows.append(cells)
+            if rows:
+                table_number += 1
+                width = max(len(row) for row in rows)
+                output.append(f"[Table {table_number}: {len(rows)} rows × {width} columns]")
+                output.extend(" | ".join(row + [""] * (width - len(row))) for row in rows)
+    return "\n".join(output)
+
+
 def _extract_office(path: Path, suffix: str) -> str:
     try:
         with zipfile.ZipFile(path) as archive:
@@ -73,8 +122,14 @@ def _extract_office(path: Path, suffix: str) -> str:
                 raise AttachmentProcessingError("The Office document has an unsafe compression ratio.")
             names = archive.namelist()
             if suffix == ".docx":
-                parts = sorted(n for n in names if re.fullmatch(r"word/document.xml|word/header\d+\.xml|word/footer\d+\.xml", n))
-                return "\n".join(_xml_text(archive.read(n), {"t"}) for n in parts)
+                document = archive.read("word/document.xml") if "word/document.xml" in names else b""
+                parts = [_extract_docx_part(document)] if document else []
+                parts.extend(
+                    _xml_text(archive.read(n), {"t"})
+                    for n in sorted(names)
+                    if re.fullmatch(r"word/header\d+\.xml|word/footer\d+\.xml", n)
+                )
+                return "\n\n".join(part for part in parts if part)
             if suffix == ".pptx":
                 slides = sorted(
                     (n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
@@ -299,28 +354,73 @@ def _chunks(text: str, size: int = 1200, overlap: int = 160) -> list[str]:
 
 
 def select_relevant_text(text: str, query: str, limit: int = MAX_CONTEXT_CHARS) -> str:
-    """Rank document chunks by query-term overlap, preserving source order in output."""
+    """Select relevant chunks with bounded BM25-style lexical ranking.
+
+    Phrase matches and heading-like lines receive a small boost. Selected
+    passages return in source order. This is local lexical retrieval, not
+    semantic embeddings.
+    """
     if len(text) <= limit:
         return text
     chunks = _chunks(text)
-    terms = {term for term in re.findall(r"[\w]{2,}", query.lower())}
-    ranked = []
-    for index, chunk in enumerate(chunks):
-        words = set(re.findall(r"[\w]{2,}", chunk.lower()))
-        score = len(terms & words)
+    def tokens(value: str) -> list[str]:
+        return re.findall(r"[\w]{2,}", value.lower())
+
+    stop_words = {
+        "the", "and", "for", "are", "was", "were", "with", "that", "this",
+        "from", "into", "onto", "your", "you", "can", "could", "would",
+        "should", "what", "when", "where", "which", "who", "how", "why",
+        "does", "did", "has", "have", "had", "its", "their", "there",
+        "about", "please", "tell", "show", "find", "explain", "document",
+        "file", "attached", "attachment",
+    }
+    query_tokens = [term for term in tokens(query) if term not in stop_words]
+    if not query_tokens:
+        query_tokens = tokens(query)
+    if not query_tokens:
+        return text[:limit]
+
+    frequencies = [tokens(chunk) for chunk in chunks]
+    document_frequency: dict[str, int] = {}
+    for words in frequencies:
+        for term in set(words):
+            document_frequency[term] = document_frequency.get(term, 0) + 1
+    average_length = sum(map(len, frequencies)) / max(1, len(frequencies))
+    query_phrase = " ".join(query_tokens)
+    ranked: list[tuple[float, int, str]] = []
+    for index, (chunk, words) in enumerate(zip(chunks, frequencies)):
+        counts: dict[str, int] = {}
+        for term in words:
+            counts[term] = counts.get(term, 0) + 1
+        length_norm = 0.25 + 0.75 * len(words) / max(1.0, average_length)
+        score = 0.0
+        for term in query_tokens:
+            tf = counts.get(term, 0)
+            if not tf:
+                continue
+            df = document_frequency.get(term, 0)
+            inverse = max(0.0, math.log(1 + (len(chunks) - df + 0.5) / (df + 0.5)))
+            score += inverse * (tf * 2.2) / (tf + 1.2 * length_norm)
+        lowered = " ".join(words)
+        if len(query_phrase) >= 5 and query_phrase in lowered:
+            score += 2.0
+        if any(line.strip().startswith(("#", "[Page", "[Table", "Slide ")) for line in chunk.splitlines()):
+            score *= 1.08
         ranked.append((score, index, chunk))
+
     ranked.sort(key=lambda item: (-item[0], item[1]))
-    selected = []
+    selected: list[tuple[int, str]] = []
     used = 0
-    for score, index, chunk in ranked:
-        if selected and used + len(chunk) + 30 > limit:
-            continue
-        if len(chunk) > limit - used:
+    for _score, index, chunk in ranked:
+        separator_cost = 30 if selected else 0
+        if len(chunk) + separator_cost > limit - used:
             continue
         selected.append((index, chunk))
-        used += len(chunk) + 30
+        used += len(chunk) + separator_cost
         if used >= limit:
             break
+    if not selected:
+        return text[:limit]
     selected.sort(key=lambda item: item[0])
     return "\n\n[… relevant sections selected …]\n\n".join(chunk for _, chunk in selected)
 
