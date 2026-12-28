@@ -114,3 +114,18 @@ def set_conversation_project(
     result = dict(row)
     result["metadata"] = json.loads(result.pop("metadata_json", "{}"))
     return result
+
+
+
+def list_project_conversations(
+    project_id: str,
+    *,
+    path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    with connect(path) as conn:
+        rows = conn.execute(
+            """SELECT id, title, model, updated_at FROM conversations
+               WHERE project_id = ? ORDER BY updated_at DESC, rowid DESC""",
+            (project_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
