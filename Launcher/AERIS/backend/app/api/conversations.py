@@ -209,7 +209,7 @@ def update_one_conversation(
                     break
                 except Exception:
                     continue
-            if not queued and not members:
+            if not queued:
                 clear_project_summaries(project_id)
 
     return conversation
