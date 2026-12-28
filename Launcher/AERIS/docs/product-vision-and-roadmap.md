@@ -93,6 +93,8 @@ The Documents panel is a file-management and preview surface. Its Generated grou
 
 Primary goal: make conversations easier to organise and control.
 
+**Implementation snapshot — 28 December 2026:** persistent pinning and pinned-first ordering, a shared ellipsis/right-click context menu, and URL-backed conversation deep links for opening chats in separate windows are now present in source. Move/remove-from-project menu actions are intentionally unavailable until Phase 3 supplies the Projects API and UI. Chat lock is deferred until a real access-control boundary and threat model are defined; a frontend-only lock would be misleading. This implementation is pending consolidated verification.
+
 Planned work:
 
 - Replace the current delete/rename-only affordances with a pin control and contextual ellipsis menu.
