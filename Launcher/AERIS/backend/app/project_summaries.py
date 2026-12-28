@@ -244,7 +244,8 @@ async def summarize_project(
             },
             path=path,
         )
-        quick_metadata["quick_updates_since_deep"] = 0
-        save_project_summary(project_id, "quick", quick_content, quick_metadata, path=path)
+        refreshed_quick_metadata = dict(quick_saved.get("metadata") or {})
+        refreshed_quick_metadata["quick_updates_since_deep"] = 0
+        save_project_summary(project_id, "quick", quick_content, refreshed_quick_metadata, path=path)
 
     return quick_saved
