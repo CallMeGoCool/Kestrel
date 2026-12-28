@@ -110,6 +110,11 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
 }) {
   const previewRef = useRef<HTMLImageElement | null>(null)
   const isImage = IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
+  const isPdf = fileExtension(item.file.name) === '.pdf'
+  const isVideo = VIDEO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
+  const isAudio = AUDIO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
   useEffect(() => {
     if (!isImage) return
     const url = URL.createObjectURL(item.file)
@@ -119,6 +124,12 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
       URL.revokeObjectURL(url)
     }
   }, [item.file, isImage])
+  useEffect(() => {
+    if (!isPdf && !isVideo && !isAudio) return
+    const url = URL.createObjectURL(item.file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [item.file, isPdf, isVideo, isAudio])
 
   return (
     <div className="pending-attachment" title={item.file.name}>
@@ -140,7 +151,21 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
           aria-valuenow={item.uploadProgress ?? 0}
         ><span style={{ width: (item.uploadProgress ?? 0) + '%' }} /></span>}
       </span>
+      {(isPdf || isVideo || isAudio) && <button
+        type="button"
+        className="attachment-preview-toggle"
+        onClick={() => setPreviewOpen((open) => !open)}
+        aria-expanded={previewOpen}
+        disabled={!previewUrl}
+      >{previewOpen ? 'Hide' : 'Preview'}</button>}
       <button type="button" aria-label={'Remove ' + item.file.name} onClick={onRemove} disabled={disabled}>×</button>
+      {previewOpen && previewUrl && <div className="pending-attachment-preview-panel">
+        {isPdf
+          ? <iframe src={previewUrl} title={'PDF preview: ' + item.file.name} />
+          : isVideo
+            ? <video src={previewUrl} controls preload="metadata">Your browser cannot preview this video.</video>
+            : <audio src={previewUrl} controls preload="metadata">Your browser cannot preview this audio.</audio>}
+      </div>}
     </div>
   )
 }
