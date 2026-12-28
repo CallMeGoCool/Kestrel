@@ -813,6 +813,11 @@ def initialize_database(path: str | Path | None = None) -> Path:
             """)
 
 
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_project_updated
+            ON conversations(project_id, updated_at DESC)
+        """)
+
         # Add persistent conversation pinning without disturbing existing rows.
         conversation_columns = {
             row["name"]
