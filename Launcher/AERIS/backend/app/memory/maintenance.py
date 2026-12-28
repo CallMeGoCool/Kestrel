@@ -22,6 +22,7 @@ from app.memory.jobs import (
     claim_next_maintenance_job,
     complete_maintenance_job,
     enqueue_existing_conversations,
+    enqueue_conversation_maintenance,
     fail_maintenance_job,
     get_maintenance_state,
     prune_completed_maintenance_jobs,
