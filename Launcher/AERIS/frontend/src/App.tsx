@@ -27,6 +27,7 @@ const ACCEPTED_ATTACHMENT_INPUT = [...ACCEPTED_ATTACHMENT_EXTENSIONS].join(',')
 type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
 type Conversation = { id: string; title: string; assistant_profile_id: string | null; project_id: string | null; model: string | null; is_pinned: boolean; created_at: string; updated_at: string }
+type Project = { id: string; name: string; description: string; metadata: Record<string, unknown>; conversation_count: number; last_activity_at: string | null; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
 type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown> }
@@ -193,6 +194,10 @@ function App() {
   const [models, setModels] = useState<Model[]>([])
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [projectMenu, setProjectMenu] = useState<{ id: string; left: number; top: number } | null>(null)
+  const [projectPicker, setProjectPicker] = useState<{ conversationId: string; value: string } | null>(null)
   const [active, setActive] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [model, setModel] = useState('')
@@ -225,6 +230,7 @@ function App() {
   const [search, setSearch] = useState('')
   const [conversationMenu, setConversationMenu] = useState<{ id: string; left: number; top: number } | null>(null)
   const conversationMenuRef = useRef<HTMLDivElement | null>(null)
+  const projectMenuRef = useRef<HTMLDivElement | null>(null)
   const [connection, setConnection] = useState('checking')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -285,12 +291,17 @@ function App() {
   const percent = usage?.prompt_eval_count ? Math.min(100, usage.prompt_eval_count / effectiveContext * 100) : 0
   const activeProfileName = profiles.find((item) => item.id === profile)?.name ?? 'Default'
   const filtered = [...conversations]
-    .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
+    .filter((item) => (!selectedProjectId || item.project_id === selectedProjectId) && item.title.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
 
   const refreshConversations = useCallback(async () => {
     const result = await api<Conversation[]>('/conversations?limit=100')
     setConversations(result)
+    return result
+  }, [])
+  const refreshProjects = useCallback(async () => {
+    const result = await api<Project[]>('/projects')
+    setProjects(result)
     return result
   }, [])
   const loadMessages = useCallback(async (id: string) => {
@@ -327,6 +338,23 @@ function App() {
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [toolsOpen])
+
+  useEffect(() => {
+    if (!projectMenu) return
+    function closeProjectMenu(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && !projectMenuRef.current?.contains(target)) setProjectMenu(null)
+    }
+    function closeProjectMenuOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setProjectMenu(null)
+    }
+    document.addEventListener('pointerdown', closeProjectMenu)
+    document.addEventListener('keydown', closeProjectMenuOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeProjectMenu)
+      document.removeEventListener('keydown', closeProjectMenuOnEscape)
+    }
+  }, [projectMenu])
 
   useEffect(() => {
     if (!conversationMenu) return
@@ -386,6 +414,7 @@ function App() {
           api<ToolItem[]>('/tools'),
           api<SkillItem[]>('/skills'),
           api<WorkspacePreferences>('/preferences'),
+          api<Project[]>('/projects'),
         ])
         if (!alive) return
         setConnection(results[0] ? 'online' : 'offline')
@@ -395,6 +424,7 @@ function App() {
         setToolItems(results[4])
         setSkillItems(results[5])
         setWorkspacePreferences(results[6])
+        setProjects(results[7])
         setThinking(results[6].thinking ?? false)
         const availableModels = results[1].models ?? []
         const firstModel = availableModels.some((item) => item.name === results[6].model)
@@ -408,6 +438,7 @@ function App() {
           const requestedId = new URLSearchParams(window.location.search).get('conversation')
           const first = results[3].find((item) => item.id === requestedId) ?? results[3][0]
           setActive(first)
+          setSelectedProjectId(first.project_id)
           setModel(first.model ?? firstModel)
           setProfile(first.assistant_profile_id ?? results[2].find((item) => item.is_default)?.id ?? preferredProfile)
           setContextLimit(results[6].context_by_model?.[first.model ?? firstModel] ?? 4096)
@@ -601,7 +632,7 @@ function App() {
     window.history.replaceState({}, '', url.toString())
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setError(''); setPendingAttachments([]); setSelectedExistingAttachmentIds([]); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
+    setError(''); setPendingAttachments([]); setSelectedExistingAttachmentIds([]); setActive(item); setSelectedProjectId(item.project_id); setModel(item.model ?? models[0]?.name ?? '')
     setProfile(item.assistant_profile_id ?? profiles.find((entry) => entry.is_default)?.id ?? '')
     setUsage(null)
     const selectedModel = item.model ?? models[0]?.name ?? ''
@@ -664,6 +695,54 @@ function App() {
     })
   }
 
+
+  function createProject() {
+    setProjectMenu(null)
+    setWorkspaceDialogValue('')
+    setWorkspaceDialog({ title: 'Create project', message: 'Give this project a name. You can add a description later.', input: true, confirmLabel: 'Create project', onConfirm: async (value) => {
+      const name = value.trim()
+      if (!name) return
+      const created = await api<Project>('/projects', { method: 'POST', body: JSON.stringify({ name, description: '' }) })
+      setProjects((items) => [created, ...items])
+      setSelectedProjectId(created.id)
+    } })
+  }
+
+  function renameProject(project: Project) {
+    setProjectMenu(null)
+    setWorkspaceDialogValue(project.name)
+    setWorkspaceDialog({ title: 'Rename project', message: 'Choose a name for this project.', input: true, confirmLabel: 'Save name', onConfirm: async (value) => {
+      const name = value.trim()
+      if (!name) return
+      const updated = await api<Project>('/projects/' + project.id, { method: 'PATCH', body: JSON.stringify({ name }) })
+      setProjects((items) => items.map((item) => item.id === updated.id ? updated : item))
+    } })
+  }
+
+  function deleteProject(project: Project) {
+    setProjectMenu(null)
+    setWorkspaceDialog({ title: 'Delete project?', message: 'Delete "' + project.name + '"? Its conversations will remain in All chats, but project-scoped memories will be deleted.', confirmLabel: 'Delete project', destructive: true, onConfirm: async () => {
+      await api<void>('/projects/' + project.id, { method: 'DELETE' })
+      setProjects((items) => items.filter((item) => item.id !== project.id))
+      setConversations((items) => items.map((item) => item.project_id === project.id ? { ...item, project_id: null } : item))
+      if (selectedProjectId === project.id) setSelectedProjectId(null)
+      if (active?.project_id === project.id) setActive({ ...active, project_id: null })
+    } })
+  }
+
+  async function assignConversationToProject(conversationId: string, projectId: string | null) {
+    try {
+      const updated = await api<Conversation>('/conversations/' + conversationId, { method: 'PATCH', body: JSON.stringify({ project_id: projectId }) })
+      setConversations((items) => items.map((item) => item.id === updated.id ? updated : item))
+      if (active?.id === updated.id) setActive(updated)
+      await refreshProjects()
+      setProjectPicker(null)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update project membership.') }
+  }
+
+  function showProjectMenu(project: Project, left: number, top: number) {
+    setProjectMenu({ id: project.id, left: Math.max(8, Math.min(left, window.innerWidth - 224)), top: Math.max(8, Math.min(top, window.innerHeight - 150)) })
+  }
 
   async function toggleConversationPin(item: Conversation) {
     const nextPinned = !item.is_pinned
@@ -736,13 +815,14 @@ function App() {
       if (!conversation) {
         conversation = await api<Conversation>('/conversations', {
           method: 'POST',
-          body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null }),
+          body: JSON.stringify({ title: 'New conversation', model, assistant_profile_id: profile || null, project_id: selectedProjectId }),
         })
         setActive(conversation)
         const conversationUrl = new URL(window.location.href)
         conversationUrl.searchParams.set('conversation', conversation.id)
         window.history.replaceState({}, '', conversationUrl.toString())
         setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
+        void refreshProjects()
       }
       const uploadedAttachmentIds: string[] = [...chosenExistingIds]
       if (persistUserMessage && queuedAttachments.length) {
@@ -1004,8 +1084,17 @@ function App() {
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
         <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
-        <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat</button>
-        <div className="sidebar-label">YOUR WORKSPACE</div>
+        <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat{selectedProjectId ? ' in project' : ''}</button>
+        <div className="project-navigation">
+          <div className="project-navigation-heading"><span>PROJECTS</span><button type="button" title="Create project" aria-label="Create project" onClick={createProject}>＋</button></div>
+          <button type="button" className={'project-navigation-item all-projects' + (!selectedProjectId ? ' selected' : '')} onClick={() => setSelectedProjectId(null)}><span>▦</span><strong>All chats</strong><small>{conversations.length}</small></button>
+          {projects.map((project) => <div className={'project-navigation-row' + (selectedProjectId === project.id ? ' selected' : '')} key={project.id} onContextMenu={(event) => { event.preventDefault(); showProjectMenu(project, event.clientX, event.clientY) }}>
+            <button type="button" className="project-navigation-item" onClick={() => setSelectedProjectId(project.id)} title={project.description || project.name}><span>▰</span><strong>{project.name}</strong><small>{project.conversation_count}</small></button>
+            <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
+          </div>)}
+          {!projects.length && <div className="projects-empty">Create a project to group related chats.</div>}
+        </div>
+        <div className="sidebar-label">{selectedProjectId ? projects.find((item) => item.id === selectedProjectId)?.name ?? 'PROJECT CHATS' : 'YOUR CONVERSATIONS'}</div>
         <div className="history-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /></div>
         <div className="conversation-list">
           {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.map((item) => (
@@ -1032,14 +1121,34 @@ function App() {
             <button role="menuitem" onClick={() => { setConversationMenu(null); renameChat(item) }}>Rename</button>
             <button role="menuitem" onClick={() => openChatInNewWindow(item)}>Open in new window</button>
             <div className="conversation-menu-divider" />
-            <button role="menuitem" disabled title="Project workflows are part of Phase 3">Move to project <small>Phase 3</small></button>
-            <button role="menuitem" disabled title="Project workflows are part of Phase 3">Remove from project <small>Phase 3</small></button>
+            <button role="menuitem" onClick={() => { setConversationMenu(null); setProjectPicker({ conversationId: item.id, value: item.project_id ?? '' }) }}>Move to project</button>
+            {item.project_id && <button role="menuitem" onClick={() => { setConversationMenu(null); void assignConversationToProject(item.id, null) }}>Remove from project</button>}
             <button role="menuitem" disabled title="A secure lock requires a separate access-control design">Lock chat <small>Planned</small></button>
             <div className="conversation-menu-divider" />
             <button role="menuitem" className="danger" onClick={() => { setConversationMenu(null); deleteChat(item) }}>Delete conversation</button>
           </div>
         })()}
+        {projectMenu && (() => {
+          const project = projects.find((item) => item.id === projectMenu.id)
+          if (!project) return null
+          return <div className="conversation-context-menu project-context-menu" ref={projectMenuRef} style={{ left: projectMenu.left, top: projectMenu.top }} role="menu">
+            <div className="conversation-menu-heading">{project.name}</div>
+            <button role="menuitem" onClick={() => renameProject(project)}>Rename project</button>
+            <button role="menuitem" className="danger" onClick={() => deleteProject(project)}>Delete project</button>
+          </div>
+        })()}
         <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button title="Settings">⚙</button></div></div>
+        {projectPicker && <div className="project-picker-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProjectPicker(null) }}>
+          <div className="project-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="project-picker-title">
+            <h2 id="project-picker-title">Move conversation to project</h2>
+            <p>Choose where this conversation belongs. Selecting All chats removes it from its current project.</p>
+            <select value={projectPicker.value} onChange={(event) => setProjectPicker((current) => current ? { ...current, value: event.target.value } : null)}>
+              <option value="">All chats · no project</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+            <div className="project-picker-actions"><button type="button" onClick={() => setProjectPicker(null)}>Cancel</button><button type="button" className="confirm" onClick={() => void assignConversationToProject(projectPicker.conversationId, projectPicker.value || null)}>Move conversation</button></div>
+          </div>
+        </div>}
       </aside>
 
       <main
