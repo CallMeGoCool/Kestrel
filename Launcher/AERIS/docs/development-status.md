@@ -148,3 +148,17 @@ The first combined user review of Phases 1 and 2 found the core Documents drawer
 - Kept pinned conversation stars visible beside the conversation menu, removed the duplicate star beside the title, and retained pinned-first / recent-first ordering.
 
 **Still pending:** the agreed consolidated build/test pass and manual Windows/visual verification. No tests, production build or runtime checks were run as part of this refinement implementation.
+
+
+## 9. Phase 3 — Projects foundation
+
+**Source implementation snapshot — 29 December 2026:** the first Projects foundation is now implemented on the development branch.
+
+- Added project creation, listing, renaming, deletion and conversation membership APIs.
+- Existing conversations can be moved into a project or removed from one.
+- New conversations created while a project is selected inherit that project.
+- Added project navigation to the sidebar, project-scoped conversation filtering, project management menus and a move-to-project picker.
+- Deleting a project preserves its conversations as ungrouped chats. Project-scoped memories follow the existing database cascade and are deleted with their owning project.
+- Existing project IDs on conversations and project-scoped memory foundations are reused rather than replaced.
+
+**Still in progress:** project-level quick/deep summary aggregation, bounded project-context injection into participating conversations, and end-to-end summary maintenance. These are the core context features of Phase 3 and must be completed before the phase is considered implemented. Consolidated tests and runtime verification remain pending.
