@@ -44,8 +44,8 @@ def create_conversation(
     title: str = "New conversation",
     model: str | None = None,
     assistant_profile_id: str | None = None,
-    project_id: str | None = None,
     path: str | Path | None = None,
+    project_id: str | None = None,
 ) -> dict:
     """Create a conversation with a pending or manual title."""
 
@@ -100,9 +100,9 @@ def update_conversation(
     assistant_profile_id: str | None = None,
     update_model: bool = False,
     update_assistant: bool = False,
+    path: str | Path | None = None,
     project_id: str | None = None,
     update_project: bool = False,
-    path: str | Path | None = None,
 ) -> dict | None:
     """
     Update conversation model and/or assistant independently.
