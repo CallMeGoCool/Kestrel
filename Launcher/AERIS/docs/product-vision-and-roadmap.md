@@ -70,6 +70,9 @@ The following seven phases supersede the older preliminary build sequence in `RE
 
 Primary goal: make the everyday workspace feel cohesive, clean and intentional.
 
+**Implementation snapshot — 28 December 2026:** the first pass is present in source on `feature/aeris-chat-ui-v1`. The Documents drawer, Uploaded/Generated grouping, four-plus-eight pagination, supported upload previews and actions, independently collapsible sidebars/Inspector, grouped top-bar controls, themed confirmation dialogs and shared scrollbar styling have been implemented. The Generated section remains an empty placeholder until Phase 6. This is not yet marked manually verified; consolidated tests and visual review remain pending.
+
+
 Planned work:
 
 - Add a conversation-specific **Documents** panel.
