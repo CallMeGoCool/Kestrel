@@ -185,7 +185,6 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 /* Milestone 4A — native previews for pending PDF and media attachments */
 .pending-attachment{flex-wrap:wrap}
 .pending-attachment{overflow:visible;white-space:normal}
-.pending-attachment-main{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
 .attachment-preview-toggle{flex:0 0 auto;padding:4px 6px;border:1px solid #454b5b;border-radius:5px;background:#252b38;color:#b9b2ee;font-size:8px}
 .attachment-preview-toggle:disabled{opacity:.4}
 .pending-attachment-preview-panel{flex:1 0 100%;min-width:0;padding-top:5px}
