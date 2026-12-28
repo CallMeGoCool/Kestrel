@@ -26,6 +26,18 @@ class DatabaseTests(unittest.TestCase):
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertTrue({'conversations','messages','conversation_summaries','memories','memory_sources','media','assistant_profiles','settings'} <= tables)
 
+    def test_conversations_have_persistent_pin_state_and_default_unpinned_migration(self):
+        conversation = create_conversation(title="Pin me", path=self.db)
+        self.assertFalse(conversation["is_pinned"])
+        with connect(self.db) as conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversations)")}
+            self.assertIn("is_pinned", columns)
+            conn.execute("UPDATE conversations SET is_pinned = 1 WHERE id = ?", (conversation["id"],))
+        from app.chat.conversations import get_conversation
+        self.assertTrue(get_conversation(conversation["id"], path=self.db)["is_pinned"])
+        initialize_database(self.db)
+        self.assertTrue(get_conversation(conversation["id"], path=self.db)["is_pinned"])
+
     def test_delete_is_scoped_and_preserves_independent_memory_and_shared_media(self):
         owned = self.files / "owned.png"; owned.write_bytes(b"owned")
         shared = self.files / "shared.png"; shared.write_bytes(b"shared")
