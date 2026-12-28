@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.models import router as models_router
 from app.api.profiles import router as profiles_router
 from app.api.conversations import router as conversations_router
+from app.api.projects import router as projects_router
 from app.api.chat import router as chat_router, provider as chat_provider
 from app.api.inspection import router as inspection_router
 from app.api.memory import router as memory_router
@@ -77,6 +78,7 @@ for api_router in (
     models_router,
     chat_router,
     conversations_router,
+    projects_router,
     inspection_router,
     memory_router,
     search_router,
