@@ -102,7 +102,11 @@ The planned test pass should cover the full Milestones 1–4 experience together
 - Do not add dependencies casually; inspect the shared Python environment and justify additions.
 - Keep provider-specific behaviour behind capability-aware adapters. Never assume every model supports vision, tools, structured output or the same generation parameters.
 
-## 6. What comes next
+## 6. Phase 2 — Conversation management
+
+**Implementation snapshot — 28 December 2026:** conversation pin state is persisted in SQLite, pinned conversations sort before unpinned conversations, and the sidebar now offers a unified ellipsis/right-click menu. Opening a conversation in a separate window uses a URL query deep link, and the application restores that conversation when the URL is opened. Project menu actions remain disabled until Phase 3 provides the Projects workflow. Chat locking remains deferred until a real access-control boundary and threat model are defined; a frontend-only lock would not protect local data. These changes are implemented in source and are pending the planned consolidated verification.
+
+## 7. What comes next
 
 The next development programme is described in [Product vision and roadmap](product-vision-and-roadmap.md). It covers the workspace redesign, conversation management, Projects, Memory 2.0, Settings and capability controls, deterministic file creation, and the longer-term standalone Windows application direction.
 
