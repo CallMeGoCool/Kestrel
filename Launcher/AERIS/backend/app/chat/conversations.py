@@ -163,13 +163,38 @@ def list_conversations(
             """
             SELECT *
             FROM conversations
-            ORDER BY updated_at DESC, rowid DESC
+            ORDER BY is_pinned DESC, updated_at DESC, rowid DESC
             LIMIT ? OFFSET ?
             """,
             (limit, offset),
         ).fetchall()
 
     return [_conversation_to_dict(row) for row in rows]
+
+
+def set_conversation_pinned(
+    conversation_id: str,
+    is_pinned: bool,
+    path: str | Path | None = None,
+) -> dict | None:
+    """Persist a conversation's pinned state and return the updated record."""
+    with connect(path) as conn:
+        cursor = conn.execute(
+            """
+            UPDATE conversations
+            SET is_pinned = ?,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE id = ?
+            """,
+            (1 if is_pinned else 0, conversation_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = conn.execute(
+            "SELECT * FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+    return _conversation_to_dict(row)
 
 
 def rename_conversation(
