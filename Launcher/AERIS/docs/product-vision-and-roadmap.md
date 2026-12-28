@@ -108,7 +108,7 @@ Planned work:
 
 Primary goal: make a Project a useful group of related conversations, not merely a folder label.
 
-The database already has project-related foundations, but the full Projects API and UI workflow are not yet complete.
+**Implementation snapshot — 29 December 2026:** project CRUD and membership workflows, sidebar project navigation, project-scoped chat creation, project quick/deep summary aggregation, bounded project-context injection, and project-memory retrieval are implemented in source. Consolidated tests/build and manual verification remain pending.
 
 Planned direction:
 
