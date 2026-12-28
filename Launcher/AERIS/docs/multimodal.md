@@ -39,7 +39,7 @@ The frontend validates before upload:
 - Maximum 25 MB per file.
 - Maximum 4 images per message.
 - Non-empty files only.
-- The accepted extensions: PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, XML, HTML, PNG, JPG/JPEG and WEBP.
+- The accepted extensions: PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, XML, HTML, PNG, JPG/JPEG, WEBP, MP4, MOV, MKV, WEBM, WAV, MP3, M4A, FLAC, OGG, OPUS and AAC.
 - Duplicate selections are ignored.
 - Unsupported extensions and limit violations are shown in the chat error banner.
 - Each pending item displays its file type, filename and size and can be removed before sending.
@@ -195,6 +195,7 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 - Duplicate selections are ignored.
 - Pending chips show file type, name and size and can be removed before sending.
 - Per-file upload progress, uploaded/failed states and retry-safe retention of successful upload IDs are implemented.
+- Image thumbnails, inline PDF previews, and native audio/video playback previews are available before sending.
 - Existing backend validation and conversation ownership checks remain authoritative.
 
 **Still pending:**
