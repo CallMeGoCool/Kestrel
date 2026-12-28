@@ -18,7 +18,7 @@ const ACCEPTED_ATTACHMENT_EXTENSIONS = new Set([
 const ACCEPTED_ATTACHMENT_INPUT = [...ACCEPTED_ATTACHMENT_EXTENSIONS].join(',')
 type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
-type Conversation = { id: string; title: string; assistant_profile_id: string | null; model: string | null; created_at: string; updated_at: string }
+type Conversation = { id: string; title: string; assistant_profile_id: string | null; project_id: string | null; model: string | null; is_pinned: boolean; created_at: string; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
 type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown> }
@@ -216,6 +216,8 @@ function App() {
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [search, setSearch] = useState('')
+  const [conversationMenu, setConversationMenu] = useState<{ id: string; left: number; top: number } | null>(null)
+  const conversationMenuRef = useRef<HTMLDivElement | null>(null)
   const [connection, setConnection] = useState('checking')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -256,7 +258,9 @@ function App() {
   const effectiveContext = modelMax ? Math.min(contextLimit, modelMax) : contextLimit
   const percent = usage?.prompt_eval_count ? Math.min(100, usage.prompt_eval_count / effectiveContext * 100) : 0
   const activeProfileName = profiles.find((item) => item.id === profile)?.name ?? 'Default'
-  const filtered = conversations.filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
+  const filtered = [...conversations]
+    .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
 
   const refreshConversations = useCallback(async () => {
     const result = await api<Conversation[]>('/conversations?limit=100')
@@ -297,6 +301,23 @@ function App() {
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [toolsOpen])
+
+  useEffect(() => {
+    if (!conversationMenu) return
+    function closeConversationMenu(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && !conversationMenuRef.current?.contains(target)) setConversationMenu(null)
+    }
+    function closeConversationMenuOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setConversationMenu(null)
+    }
+    document.addEventListener('pointerdown', closeConversationMenu)
+    document.addEventListener('keydown', closeConversationMenuOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeConversationMenu)
+      document.removeEventListener('keydown', closeConversationMenuOnEscape)
+    }
+  }, [conversationMenu])
 
   useEffect(() => {
     if (!documentsOpen && !workspaceDialog) return
@@ -358,7 +379,8 @@ function App() {
         setProfile(preferredProfile)
         setContextLimit(results[6].context_by_model?.[firstModel] ?? 4096)
         if (results[3].length) {
-          const first = results[3][0]
+          const requestedId = new URLSearchParams(window.location.search).get('conversation')
+          const first = results[3].find((item) => item.id === requestedId) ?? results[3][0]
           setActive(first)
           setModel(first.model ?? firstModel)
           setProfile(first.assistant_profile_id ?? results[2].find((item) => item.is_default)?.id ?? preferredProfile)
@@ -530,6 +552,10 @@ function App() {
   }
 
   async function newChat() {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('conversation')
+    window.history.replaceState({}, '', url.toString())
+    setConversationMenu(null)
     abortRef.current?.abort()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
@@ -540,6 +566,10 @@ function App() {
   }
   async function openChat(item: Conversation) {
     if (busy) return
+    setConversationMenu(null)
+    const url = new URL(window.location.href)
+    url.searchParams.set('conversation', item.id)
+    window.history.replaceState({}, '', url.toString())
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
     setError(''); setPendingAttachments([]); setSelectedExistingAttachmentIds([]); setActive(item); setModel(item.model ?? models[0]?.name ?? '')
@@ -605,6 +635,31 @@ function App() {
     })
   }
 
+
+  async function toggleConversationPin(item: Conversation) {
+    const nextPinned = !item.is_pinned
+    try {
+      await api<Conversation>('/conversations/' + item.id + '/pin', {
+        method: 'PATCH', body: JSON.stringify({ is_pinned: nextPinned }),
+      })
+      await refreshConversations()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not update pinned conversation.')
+    }
+  }
+  function showConversationMenu(item: Conversation, left: number, top: number) {
+    setConversationMenu({
+      id: item.id,
+      left: Math.max(8, Math.min(left, window.innerWidth - 224)),
+      top: Math.max(8, Math.min(top, window.innerHeight - 300)),
+    })
+  }
+  function openChatInNewWindow(item: Conversation) {
+    const url = new URL(window.location.href)
+    url.searchParams.set('conversation', item.id)
+    window.open(url.toString(), '_blank', 'noopener,noreferrer')
+    setConversationMenu(null)
+  }
 
   async function send(contentOverride?: string, persistUserMessage = true) {
     const queuedAttachments = persistUserMessage ? pendingAttachments : []
@@ -938,12 +993,36 @@ function App() {
         <div className="history-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /></div>
         <div className="conversation-list">
           {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.map((item) => (
-            <div className={'conversation-item ' + (active?.id === item.id ? 'selected' : '')} key={item.id}>
-              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}><span className="conversation-glyph">◷</span><span>{item.title}</span></button>
-              <div className="conversation-actions"><button title="Rename" onClick={() => void renameChat(item)}>···</button><button title="Delete" onClick={() => void deleteChat(item)}>×</button></div>
+            <div
+              className={'conversation-item ' + (active?.id === item.id ? 'selected' : '') + (item.is_pinned ? ' pinned' : '')}
+              key={item.id}
+              onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}
+            >
+              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}>
+                <span className="conversation-glyph">{item.is_pinned ? '★' : '◷'}</span><span>{item.title}</span>
+              </button>
+              <div className="conversation-actions">
+                <button className={'conversation-pin' + (item.is_pinned ? ' active' : '')} title={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} onClick={() => void toggleConversationPin(item)}>{item.is_pinned ? '★' : '☆'}</button>
+                <button title="Conversation menu" aria-label={'Menu for ' + item.title} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showConversationMenu(item, rect.right - 210, rect.bottom + 5) }}>···</button>
+              </div>
             </div>
           ))}
         </div>
+        {conversationMenu && (() => {
+          const item = conversations.find((entry) => entry.id === conversationMenu.id)
+          if (!item) return null
+          return <div className="conversation-context-menu" ref={conversationMenuRef} style={{ left: conversationMenu.left, top: conversationMenu.top }} role="menu">
+            <div className="conversation-menu-heading">{item.title}</div>
+            <button role="menuitem" onClick={() => { setConversationMenu(null); renameChat(item) }}>Rename</button>
+            <button role="menuitem" onClick={() => openChatInNewWindow(item)}>Open in new window</button>
+            <div className="conversation-menu-divider" />
+            <button role="menuitem" disabled title="Project workflows are part of Phase 3">Move to project <small>Phase 3</small></button>
+            <button role="menuitem" disabled title="Project workflows are part of Phase 3">Remove from project <small>Phase 3</small></button>
+            <button role="menuitem" disabled title="A secure lock requires a separate access-control design">Lock chat <small>Planned</small></button>
+            <div className="conversation-menu-divider" />
+            <button role="menuitem" className="danger" onClick={() => { setConversationMenu(null); deleteChat(item) }}>Delete conversation</button>
+          </div>
+        })()}
         <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button title="Settings">⚙</button></div></div>
       </aside>
 
