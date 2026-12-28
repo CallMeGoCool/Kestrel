@@ -209,3 +209,33 @@ def delete_upload(
         conn.execute("DELETE FROM media WHERE id = ?", (file_id,))
     stored_path.unlink(missing_ok=True)
     return True
+
+
+def rename_upload(
+    file_id: str,
+    filename: str,
+    *,
+    path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Rename an upload's display name without changing its stored bytes or type."""
+    safe_name, suffix = _safe_name(filename)
+    with connect(path) as conn:
+        row = conn.execute(
+            "SELECT * FROM media WHERE id = ? AND kind = 'upload'",
+            (file_id,),
+        ).fetchone()
+        if row is None:
+            raise FileUploadError("Attachment not found.")
+        current_suffix = Path(row["original_name"] or "").suffix.lower()
+        if suffix != current_suffix:
+            raise FileUploadError("A document rename cannot change its file extension.")
+        conn.execute(
+            "UPDATE media SET original_name = ? WHERE id = ? AND kind = 'upload'",
+            (safe_name, file_id),
+        )
+        updated = conn.execute(
+            "SELECT * FROM media WHERE id = ? AND kind = 'upload'",
+            (file_id,),
+        ).fetchone()
+    return _serialize(updated)
+
