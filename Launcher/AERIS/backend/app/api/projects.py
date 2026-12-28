@@ -4,6 +4,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from app.projects import create_project, delete_project, get_project, list_projects, update_project
+from app.project_summaries import get_project_summaries
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -69,6 +70,14 @@ def update_one_project(project_id: str, payload: ProjectUpdate):
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return project
+
+
+@router.get("/{project_id}/summary")
+def inspect_project_summary(project_id: str):
+    project = get_project(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return {"project_id": project_id, "summaries": get_project_summaries(project_id)}
 
 
 @router.delete("/{project_id}", status_code=204)
