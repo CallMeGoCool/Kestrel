@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from app.chat.conversations import get_conversation
@@ -16,6 +16,7 @@ from app.services.file_storage import (
     get_upload,
     list_uploads,
     save_upload,
+    rename_upload,
 )
 
 router = APIRouter(prefix="/files", tags=["Files"])
@@ -58,20 +59,55 @@ def get_conversation_files(conversation_id: str):
 
 @router.get("/{conversation_id}/{file_id}/preview")
 def preview_conversation_file(conversation_id: str, file_id: str):
-    """Return a bounded extracted-text preview for Office documents."""
+    """Return safe inline previews for supported attachments."""
     item = get_upload(file_id)
     if item is None or item["conversation_id"] != conversation_id:
         raise HTTPException(status_code=404, detail="Attachment not found.")
-    suffix = Path(item.get("original_name") or "").suffix.lower()
-    if suffix not in {".docx", ".pptx", ".xlsx"}:
-        raise HTTPException(status_code=415, detail="Text preview is available for DOCX, PPTX and XLSX files.")
+    path = Path(item["storage_path"]).resolve()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Attachment file is missing from AERIS storage.")
+    filename = item.get("original_name") or path.name
+    suffix = Path(filename).suffix.lower()
+    if suffix in {".docx", ".pptx", ".xlsx"}:
+        try:
+            text = extract_document_text(path)
+        except AttachmentProcessingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"Could not preview this document: {exc}") from exc
+        return {"id": file_id, "filename": filename, "text": text[:60_000]}
+    if suffix in {".txt", ".md", ".csv", ".json", ".xml", ".html"}:
+        try:
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            raise HTTPException(status_code=422, detail=f"Could not preview this document: {exc}") from exc
+        return {"id": file_id, "filename": filename, "text": text[:60_000]}
+    preview_types = {
+        ".pdf", ".png", ".jpg", ".jpeg", ".webp",
+        ".mp4", ".mov", ".mkv", ".webm",
+        ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac",
+    }
+    if suffix not in preview_types:
+        raise HTTPException(status_code=415, detail="Preview is not supported for this file type.")
+    return FileResponse(
+        path,
+        media_type=item.get("mime_type") or "application/octet-stream",
+        headers={
+            "Content-Disposition": "inline; filename*=UTF-8''" + quote(filename),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.patch("/{conversation_id}/{file_id}")
+def rename_conversation_file(conversation_id: str, file_id: str, payload: dict = Body(...)):
+    item = get_upload(file_id)
+    if item is None or item["conversation_id"] != conversation_id:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
     try:
-        text = extract_document_text(item["storage_path"])
-    except AttachmentProcessingError as exc:
+        return rename_upload(file_id, str(payload.get("name", "")))
+    except FileUploadError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (OSError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail=f"Could not preview this document: {exc}") from exc
-    return {"id": file_id, "filename": item.get("original_name"), "text": text[:60_000]}
 
 
 @router.get("/{conversation_id}/{file_id}/download")
