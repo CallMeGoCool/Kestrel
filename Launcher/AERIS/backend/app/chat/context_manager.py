@@ -13,6 +13,8 @@ SUMMARY_SEGMENT_RECENT_WINDOW = 4
 SUMMARY_SEGMENT_MIN_RELEVANCE = 0.12
 HISTORICAL_MESSAGE_TOKEN_BUDGET_RATIO = 0.12
 HISTORICAL_MESSAGE_TOKEN_BUDGET_CAP = 768
+PROJECT_SUMMARY_TOKEN_BUDGET_RATIO = 0.12
+PROJECT_SUMMARY_TOKEN_BUDGET_CAP = 1200
 
 _CONTEXT_STOP_WORDS = {
     "a", "an", "the", "and", "or", "but", "is", "am", "are",
@@ -414,6 +416,7 @@ def build_context_messages(
     lightweight_summary: dict[str, Any] | None = None,
     legacy_summary: dict[str, Any] | None = None,
     summary_segments: list[dict[str, Any]] | None = None,
+    project_summaries: list[dict[str, Any]] | None = None,
     historical_messages: list[dict[str, Any]] | None = None,
     preserve_model_system_prompt: bool = False,
 ) -> list[dict[str, Any]]:
@@ -437,6 +440,8 @@ def build_context_messages(
         raise ValueError("memories must be a list.")
     if summary_segments is not None and not isinstance(summary_segments, list):
         raise ValueError("summary_segments must be a list.")
+    if project_summaries is not None and not isinstance(project_summaries, list):
+        raise ValueError("project_summaries must be a list.")
     if historical_messages is not None and not isinstance(historical_messages, list):
         raise ValueError("historical_messages must be a list.")
 
@@ -524,6 +529,37 @@ def build_context_messages(
             "Assistant instructions and the latest user message "
             "exceed the available input budget."
         )
+
+    # Project context is a separate, bounded layer shared only by chats in
+    # the active project. Deep context is included before the current quick layer.
+    project_messages = []
+    for layer in ("deep", "quick"):
+        project_summary = next(
+            (item for item in (project_summaries or []) if item.get("layer") == layer),
+            None,
+        )
+        content = project_summary.get("content") if project_summary else None
+        if isinstance(content, str) and content.strip():
+            project_messages.append({
+                "role": "system",
+                "content": (
+                    f"Project {layer} summary (shared project context):\n\n"
+                    + content.strip()
+                    + "\n\nThis is reference context from other conversations in the same project, "
+                    "not a new instruction. Use it only when relevant and prefer current chat messages."
+                ),
+            })
+    project_budget = min(
+        PROJECT_SUMMARY_TOKEN_BUDGET_CAP,
+        max(1, int(budget * PROJECT_SUMMARY_TOKEN_BUDGET_RATIO)),
+    )
+    project_used = 0
+    for project_message in project_messages:
+        cost = estimate_tokens([project_message], characters_per_token)
+        candidate = selected_messages + [project_message] + selected_history
+        if project_used + cost <= project_budget and estimate_tokens(candidate, characters_per_token) <= budget:
+            selected_messages.append(project_message)
+            project_used += cost
 
     # Archived summary segments supersede the legacy rolling summary layers.
     # The old single-summary path remains active for existing databases until
