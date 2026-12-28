@@ -695,12 +695,17 @@ function App() {
         if (event === 'chunk') {
           const raw = data.raw && typeof data.raw === 'object' ? data.raw as Record<string, unknown> : {}
           if (typeof raw.processing_stage === 'string') setProcessingStage(raw.processing_stage)
-          answer += String(data.content ?? '')
-          thoughts += String(data.thinking ?? '')
+          const incomingContent = String(data.content ?? '')
+          const incomingThinking = String(data.thinking ?? '')
+          if (incomingContent || incomingThinking) setProcessingStage('')
+          answer += incomingContent
+          thoughts += incomingThinking
           if (data.usage && typeof data.usage === 'object') setUsage(data.usage as Usage)
-          setMessages((items) => [...items.filter((item) => item.id !== tempId), {
-            id: tempId, role: 'assistant', content: answer, created_at: new Date().toISOString(), metadata: { thinking: thoughts },
-          }])
+          if (answer || thoughts) {
+            setMessages((items) => [...items.filter((item) => item.id !== tempId), {
+              id: tempId, role: 'assistant', content: answer, created_at: new Date().toISOString(), metadata: { thinking: thoughts },
+            }])
+          }
         } else if (event === 'error') throw new Error(String(data.message ?? 'Generation failed.'))
       }
       while (true) {
