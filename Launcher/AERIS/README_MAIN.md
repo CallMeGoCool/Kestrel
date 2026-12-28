@@ -846,13 +846,26 @@ This section is deliberately explicit so that plans are not mistaken for complet
 
 ### 14.2 Current implementation state
 
-The backend now includes the generic Ollama model registry, persistent conversations, assistant profiles, streaming chat, balanced context construction, layered summarisation and Memory V1 maintenance/retrieval. Memory extraction now follows the latest successful summary checkpoint (including lightweight summaries), and maintenance jobs schedule a follow-up when messages arrive during an active job. The expanded backend suite passed 252 tests in GitHub Actions (run #84, 2026-12-22); a real local Ollama smoke test remains outstanding. An AERIS-owned web search service is exposed through `/api/search` and the chat quick-toggle. The workspace tool registry gates chat search, which injects search snippets and URLs into model context as untrusted evidence. Full page retrieval and a citation-verification pipeline remain outstanding.
+The current AERIS branch contains a substantially integrated local-first chat workspace. The backend includes the provider-facing Ollama model registry, persistent conversations and messages, assistant profiles, streaming chat, context budgeting, quick/deep summary segments, bounded historical retrieval, Memory V1 maintenance/retrieval, workspace preferences, tool and skill activation, AERIS-owned web search, file upload/processing APIs, and ComfyUI/Image Studio integration with GPU coordination.
 
-The frontend has moved beyond the original Vite scaffold into the first integrated chat workspace implementation, including a Web Search quick toggle and a combined Tools & Skills panel. It includes conversation history and management, dynamic model discovery, Universal Chat and assistant-profile selection, per-conversation model/assistant switching without deleting or recreating message history, streaming chat, thinking and context-window controls, and a context/summary/memory inspector. The context meter displays Ollama's prompt-token usage from the last completed request against the selected runtime context setting.
+The frontend includes the integrated chat workspace, conversation navigation, dynamic model and assistant selection, per-conversation configuration, streaming responses, context/summary/memory inspection, tools and skills controls, attachment selection and previews, and the Image Studio panel. The attachment pipeline now includes document extraction, image/vision routing, scanned-PDF visual handling, video frame sampling, optional local audio transcription, cross-attachment context, extracted Office previews and lexical document-chunk selection.
 
-The tools control is currently a UI placeholder: the backend tool registry and per-conversation tool activation are not implemented yet. Attachments and rich Markdown rendering are also still pending. The frontend build and browser-level integration checks must pass before this UI milestone is considered verified.
+These statements describe source implementation, not universal runtime verification. The latest combined Milestone 4 attachment changes have not had a fresh consolidated build/test run or full manual verification on the target Windows installation. Optional FFmpeg, faster-whisper, PDFium and vision-model paths require local dependency/model checks. See `docs/development-status.md` and `docs/multimodal.md` for the current status and limitations.
 
-### 14.3 Recommended build sequence
+The earlier preliminary milestone sequence below is retained as historical project context. The remaining-work programme is now documented in `docs/product-vision-and-roadmap.md` and consists of:
+1. Workspace UI overhaul and conversation-scoped Documents panel.
+2. Conversation management and contextual chat menus.
+3. Projects with two-tier project summaries and scoped context.
+4. Memory 2.0 with evidence-aware user management.
+5. Settings centre and backend-enforced capability controls.
+6. File Creation using a structured AERIS Document Blueprint and deterministic renderers.
+7. Standalone Windows integration, packaging and consolidated verification.
+
+### 14.3 Historical build sequence (superseded for remaining work)
+
+The sequence below records the earlier foundational build plan. It is retained for historical context and must not be mistaken for the current remaining-work roadmap.
+
+### 14.3 Historical build sequence (superseded for remaining work)
 
 **Milestone 1 — Universal model registry**
 - Implement generic Ollama adapter.
