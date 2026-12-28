@@ -204,7 +204,6 @@ function App() {
   const [uploadedExpanded, setUploadedExpanded] = useState(true)
   const [generatedExpanded, setGeneratedExpanded] = useState(true)
   const [uploadedVisibleCount, setUploadedVisibleCount] = useState(4)
-  const [generatedVisibleCount, setGeneratedVisibleCount] = useState(4)
   const [documentPreview, setDocumentPreview] = useState<DocumentPreview | null>(null)
   const [documentPreviewLoading, setDocumentPreviewLoading] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -567,7 +566,6 @@ function App() {
       title: 'Rename conversation',
       message: 'Choose a clear name for this conversation.',
       input: true,
-      initialValue: item.title,
       confirmLabel: 'Save name',
       onConfirm: async (value) => {
         if (!value.trim()) return
@@ -812,6 +810,8 @@ function App() {
   }
 
   function renameDocument(item: ExistingAttachment) {
+    if (!active) return
+    const conversationId = active.id
     const currentName = item.original_name
     const extension = fileExtension(currentName)
     const stem = currentName.slice(0, currentName.length - extension.length)
@@ -820,13 +820,12 @@ function App() {
       title: 'Rename document',
       message: 'The file extension is kept unchanged so the document type cannot accidentally change.',
       input: true,
-      initialValue: stem,
       confirmLabel: 'Save name',
       onConfirm: async (value) => {
         const nextName = value.trim() + extension
-        if (!value.trim() || nextName === currentName || !active) return
+        if (!value.trim() || nextName === currentName) return
         try {
-          const updated = await api<ExistingAttachment>('/files/' + active.id + '/' + item.id, {
+          const updated = await api<ExistingAttachment>('/files/' + conversationId + '/' + item.id, {
             method: 'PATCH',
             body: JSON.stringify({ name: nextName }),
           })
