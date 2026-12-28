@@ -23,7 +23,7 @@ type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; con
 type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
 type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown> }
 type DocumentPreview = { item: ExistingAttachment; kind: 'text' | 'image' | 'pdf' | 'video' | 'audio'; text?: string; src?: string }
-type WorkspaceDialog = { title: string; message: string; input?: boolean; initialValue?: string; confirmLabel: string; destructive?: boolean; onConfirm: (value: string) => Promise<void> }
+type WorkspaceDialog = { title: string; message: string; input?: boolean; confirmLabel: string; destructive?: boolean; onConfirm: (value: string) => Promise<void> }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type WebSource = { title: string; url: string; snippet?: string }
