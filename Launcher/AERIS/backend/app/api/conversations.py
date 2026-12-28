@@ -33,6 +33,7 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=200)
     model: str | None = None
     assistant_profile_id: str | None = None
+    project_id: str | None = None
 
 
 class ConversationUpdate(BaseModel):
@@ -40,6 +41,7 @@ class ConversationUpdate(BaseModel):
 
     model: str | None = None
     assistant_profile_id: str | None = None
+    project_id: str | None = None
 
 
 class ConversationRename(BaseModel):
@@ -157,8 +159,15 @@ def update_one_conversation(
             assistant_profile_id=changes.get("assistant_profile_id"),
             update_model="model" in changes,
             update_assistant="assistant_profile_id" in changes,
+            project_id=changes.get("project_id"),
+            update_project="project_id" in changes,
         )
 
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=404 if str(exc) == "Project not found." else 422,
+            detail=str(exc),
+        ) from exc
     except sqlite3.IntegrityError as exc:
         raise HTTPException(
             status_code=400,
