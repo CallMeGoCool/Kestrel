@@ -120,8 +120,8 @@ This is vision-based page interpretation, not a standalone OCR engine. It can in
 
 These are ZIP-based Office Open XML files. AERIS reads relevant XML parts and extracts text runs:
 
-- DOCX: document paragraphs, headers and footers. Table rows and cells are now retained as separate pipe-delimited rows with a table/size label.
-- PPTX: slide text, ordered by slide number.
+- DOCX: document paragraphs, headers and footers. Table rows and cells are retained as separate pipe-delimited rows with a table/size label.
+- PPTX: slide text, ordered by slide number, with native slide-table rows/cells retained in slide object order.
 
 This is structured text extraction, not a full-fidelity Word/PowerPoint renderer. Formatting, embedded media, complex merged cells, speaker notes and visual layout semantics are not comprehensively preserved.
 
