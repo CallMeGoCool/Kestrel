@@ -309,12 +309,12 @@ def enqueue_project_summary_refreshes(*, path=None) -> int:
                     conversation["id"], model, priority=20, path=path
                 )
                 queued += 1
+                break
             except Exception:
                 logger.exception(
                     "Could not queue project summary refresh for %s",
                     project["id"],
                 )
-            break
     return queued
 
 
