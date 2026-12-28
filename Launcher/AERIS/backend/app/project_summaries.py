@@ -115,7 +115,7 @@ async def summarize_project(
             key=lambda item: int(item.get("through_sequence") or 0),
         )[-3:]
         source_ids.extend(
-            f"{conversation['id']}:{segment['id']}" for segment in latest
+            f"{conversation['id']}:{conversation['title']}:{segment['id']}" for segment in latest
         )
         section_lines = [
             f"Conversation: {conversation['title']}",
