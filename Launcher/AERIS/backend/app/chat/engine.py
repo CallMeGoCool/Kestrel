@@ -26,6 +26,7 @@ from app.chat.context_manager import (
 from app.chat.profiles import get_profile, get_default_profile
 from app.chat.summaries import get_summary
 from app.chat.summary_segments import list_summary_segments
+from app.project_summaries import get_project_summaries
 from app.chat.history_retrieval import retrieve_historical_messages
 from app.memory.jobs import enqueue_conversation_maintenance
 from app.memory.retrieval import retrieve_memories
@@ -726,6 +727,12 @@ async def stream_chat(
             path=path,
         )
 
+        project_summaries = (
+            get_project_summaries(conversation["project_id"], path=path)
+            if conversation.get("project_id")
+            else []
+        )
+
         # 8. Discover model context capacity.
         model_context_length = await provider.get_context_length(
             selected_model,
@@ -788,6 +795,7 @@ async def stream_chat(
             lightweight_summary=lightweight_summary,
             legacy_summary=legacy_summary,
             summary_segments=summary_segments,
+            project_summaries=project_summaries,
             historical_messages=historical_messages,
             characters_per_token=context_characters_per_token,
             preserve_model_system_prompt=preserve_native_prompt,
