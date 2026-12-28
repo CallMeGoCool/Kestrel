@@ -582,6 +582,7 @@ async def stream_chat(
             requested_attachment_ids = _latest_attachment_ids(conversation_id, path)
         reuse_existing_batch = bool(requested_attachment_ids) and not provided_attachment_ids
         if requested_attachment_ids:
+            yield ChatChunk(raw={"processing_stage": "Checking selected attachments…"})
             if len(requested_attachment_ids) > 8 or len(set(requested_attachment_ids)) != len(requested_attachment_ids):
                 raise ValueError("Attach up to 8 distinct files per message.")
             for attachment_id in requested_attachment_ids:
@@ -589,9 +590,11 @@ async def stream_chat(
                 if item is None or item.get("conversation_id") != conversation_id:
                     raise LookupError("One of the selected attachments is unavailable in this conversation.")
                 attachment_items.append(item)
+            yield ChatChunk(raw={"processing_stage": "Extracting document text and preparing media…"})
             document_context, image_payloads = await asyncio.to_thread(
                 prepare_chat_attachments, attachment_items, user_content
             )
+            yield ChatChunk(raw={"processing_stage": "Building model context…"})
             assistant_profile["system_prompt"] = (
                 str(assistant_profile.get("system_prompt", "")).strip()
                 + "\n\n"
