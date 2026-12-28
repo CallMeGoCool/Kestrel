@@ -45,7 +45,7 @@ The frontend validates before upload:
 - Each pending item displays its file type, filename and size and can be removed before sending.
 - Image attachments show local thumbnail previews using temporary browser object URLs, which are revoked when the preview component is removed.
 - Pending PDFs can be opened in an inline browser preview; audio and video attachments have native playback previews. Their temporary object URLs are revoked when the attachment chip unmounts.
-- Each file upload reports byte-level progress in its attachment chip. Successfully uploaded files are marked as uploaded and their IDs are retained for retries; failed or interrupted uploads remain queued and can be retried without re-uploading earlier successful files.
+- Each file upload reports percentage progress in its attachment chip. Successfully uploaded files are marked as uploaded and their IDs are retained for retries; failed or interrupted uploads remain queued and can be retried without re-uploading earlier successful files.
 - Attachments cannot be combined with the separate Image mode action in the same send operation.
 
 These browser checks improve feedback but are not a security boundary. The backend remains authoritative for file type, signature, size, ownership and storage validation. Drag-and-drop and picker behaviour still require a manual browser test on the target laptop.
