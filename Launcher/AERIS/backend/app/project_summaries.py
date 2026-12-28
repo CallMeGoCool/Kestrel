@@ -124,7 +124,7 @@ async def summarize_project(
                 source_sections.append(
                     f"Conversation: {conversation['title']}\n"
                     f"Conversation ID: {conversation['id']}\n"
-                    f"QUICK/LEGACY SUMMARY:\n{legacy_content[:2200]}"
+                    f"{str(legacy_source.get('layer') or 'legacy').upper()} SUMMARY:\n{legacy_content[:2200]}"
                 )
             continue
         quick_segments = [item for item in segments if item.get("tier") == "quick"]
