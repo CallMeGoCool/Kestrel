@@ -8,6 +8,7 @@ from typing import Any
 
 from app.chat.summarization import generate_summary
 from app.chat.summary_segments import list_summary_segments
+from app.chat.summaries import get_summary
 from app.database import connect
 from app.models.base import ModelProvider
 from app.projects import get_project
@@ -109,6 +110,22 @@ async def summarize_project(
     for conversation in conversations:
         segments = list_summary_segments(conversation["id"], path=path)
         if not segments:
+            # Older conversations may still have the legacy lightweight/deep
+            # summary rows and no range-based segment records yet.
+            legacy_source = (
+                get_summary(conversation["id"], path=path, layer="lightweight")
+                or get_summary(conversation["id"], path=path, layer="deep")
+                or get_summary(conversation["id"], path=path, layer="legacy")
+            )
+            legacy_content = str(legacy_source.get("content") or "").strip() if legacy_source else ""
+            if legacy_content:
+                legacy_id = legacy_source.get("id") or hashlib.sha256(legacy_content.encode("utf-8")).hexdigest()
+                source_ids.append(f"{conversation['id']}:{conversation['title']}:{legacy_id}")
+                source_sections.append(
+                    f"Conversation: {conversation['title']}\n"
+                    f"Conversation ID: {conversation['id']}\n"
+                    f"QUICK/LEGACY SUMMARY:\n{legacy_content[:2200]}"
+                )
             continue
         quick_segments = [item for item in segments if item.get("tier") == "quick"]
         source_segments = quick_segments or [
