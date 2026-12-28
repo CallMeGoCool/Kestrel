@@ -45,7 +45,9 @@ The frontend validates before upload:
 - Each pending item displays its file type, filename and size and can be removed before sending.
 - Image attachments show local thumbnail previews using temporary browser object URLs, which are revoked when the preview component is removed.
 - Pending PDFs can be opened in an inline browser preview; audio and video attachments have native playback previews. Their temporary object URLs are revoked when the attachment chip unmounts.
+- Previously uploaded DOCX, PPTX and XLSX files expose an extracted-content preview in the conversation attachment list. This is a readable text preview, not a pixel-faithful Office renderer; source filenames, slide/sheet boundaries and extracted table rows are retained where available.
 - Each file upload reports percentage progress in its attachment chip. Successfully uploaded files are marked as uploaded and their IDs are retained for retries; failed or interrupted uploads remain queued and can be retried without re-uploading earlier successful files.
+- During chat submission, the backend streams coarse processing stages to the UI: attachment validation, document/media extraction and model-context preparation. These are stage indicators, not a per-file extraction percentage.
 - Attachments cannot be combined with the separate Image mode action in the same send operation.
 
 These browser checks improve feedback but are not a security boundary. The backend remains authoritative for file type, signature, size, ownership and storage validation. Drag-and-drop and picker behaviour still require a manual browser test on the target laptop.
@@ -114,14 +116,14 @@ This is vision-based page interpretation, not a standalone OCR engine. It can in
 
 These are ZIP-based Office Open XML files. AERIS reads relevant XML parts and extracts text runs:
 
-- DOCX: document body, headers and footers.
+- DOCX: document paragraphs, headers and footers. Table rows and cells are now retained as separate pipe-delimited rows with a table/size label.
 - PPTX: slide text, ordered by slide number.
 
-This is basic text extraction, not a full-fidelity Word/PowerPoint renderer. Formatting, embedded media, complex tables, speaker notes and layout semantics are not comprehensively preserved.
+This is structured text extraction, not a full-fidelity Word/PowerPoint renderer. Formatting, embedded media, complex merged cells, speaker notes and visual layout semantics are not comprehensively preserved.
 
 ### XLSX
 
-The current parser reads worksheet XML and shared strings and emits cell references with values, for example `A1=Revenue`. It does not execute formulas, recalculate workbooks, or preserve all workbook formatting, named ranges, charts and pivot-table semantics.
+The current parser reads worksheet XML and shared strings and emits cell references with values, for example `A1=Revenue`, grouped by sheet and row. This preserves the grid's row/cell relationships better than a flat text dump and supports the extracted-content preview. It does not execute formulas, recalculate workbooks, resolve every workbook style/date format, or preserve charts and pivot-table semantics.
 
 ### Text and structured formats
 
@@ -135,16 +137,15 @@ The current upload allowlist and processor do not include arbitrary source-code 
 
 ## 5. Document context selection
 
-The processor uses bounded extraction and a lightweight relevance selector:
+The processor uses bounded extraction and a BM25-style lexical relevance selector:
 
-- Text is split into chunks, with an overlap for long paragraphs.
-- Chunks are scored by overlap with words in the current user query.
+- Text is split into overlapping chunks while retaining page/section/table labels.
+- Chunks are ranked using term frequency, inverse document frequency and length normalization.
+- Exact query-phrase matches and heading/page/table markers receive small boosts.
 - Selected chunks are restored to source order.
-- The combined document context is capped at 8,000 characters.
+- The combined document context is capped at 8,000 characters per request and divided across selected files.
 
-This is a lexical heuristic, not semantic search. It can miss relevant passages that use different terminology, and it is not sufficient for reliable question answering across very large documents.
-
-A future document-retrieval layer should consider page-aware chunks, semantic embeddings or another retrieval strategy, source metadata, and explicit citations back to pages/sections.
+This is stronger local lexical retrieval, not semantic embeddings. It can still miss relevant passages that use different terminology or paraphrases, and should not be treated as a persistent large-document RAG index. Semantic retrieval remains a later enhancement if it can be added without requiring surprise model downloads or excessive local resources.
 
 ## 6. Image understanding
 
@@ -201,9 +202,9 @@ Milestone 4 should extend the existing pipeline rather than replace it.
 - Existing backend validation and conversation ownership checks remain authoritative.
 
 **Still pending:**
-- Manual browser verification of picker, drag/drop, rejection states, upload progress and send behaviour.
-- Office document previews and processing-stage progress after upload.
-- Explicit selection of previously uploaded files from the active conversation, including mixed batches of existing and newly uploaded files (up to eight total). Selected IDs are passed through the existing conversation-ownership validation; image/video capability checks also apply to previously uploaded media.
+- Manual browser verification of picker, drag/drop, rejection states, upload progress, Office extracted-content previews and send behaviour.
+- Rich visual Office rendering is not implemented; previews show extracted content only.
+- Processing-stage messages are coarse status updates, not granular extraction percentages.
 - Decide whether and how to support source-code files.
 
 Do not mark 4A fully verified until the user has exercised these flows on the local installation.
@@ -213,9 +214,9 @@ Do not mark 4A fully verified until the user has exercised these flows on the lo
 - Scanned-page detection and bounded page rendering for Ollama vision are now implemented.
 - Standalone OCR and explicit page rendering for diagrams on pages that already contain text remain future work.
 - Improve PDF layout/table extraction and page-level source references.
-- Improve DOCX tables and XLSX semantics.
-- Add retrieval for large documents rather than a single lexical 8,000-character excerpt.
-- Add robust processing limits, cancellation and clear error reporting.
+- Improve DOCX merged-cell fidelity and XLSX formulas, styles, dates and workbook relationships.
+- Consider local semantic retrieval for large documents; current BM25-style ranking remains lexical.
+- Add cancellation within long-running extraction/transcription operations and finer-grained per-file progress.
 
 ### 4C — Multimodal routing and conversation integration
 
@@ -240,7 +241,7 @@ Milestone 4D adds MP4/MOV/MKV/WEBM frame sampling through FFmpeg and standalone 
 
 Milestone 4E supplies multiple selected documents together under separate filename labels and adds explicit cross-source comparison/attribution instructions. This is bounded prompt-level reasoning, not a semantic document index or persistent multi-file RAG system.
 
-These changes are source-committed and covered by automated tests, but have not yet been built or manually tested on the user's Windows installation. Keep this distinction visible when reporting progress.
+These changes are source-committed. The latest Office preview, BM25 retrieval, and processing-stage UI increments have not yet been included in a fresh build/test run and have not been manually tested on the user's Windows installation. Keep this distinction visible when reporting progress.
 
 ## 10. Security and trust
 
