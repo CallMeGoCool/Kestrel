@@ -4,7 +4,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from app.projects import create_project, delete_project, get_project, list_projects, update_project
-from app.project_summaries import get_project_summaries
+from app.project_summaries import clear_project_summaries, get_project_summaries
+from app.memory.jobs import enqueue_conversation_maintenance
+from app.projects import list_project_conversations
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -69,6 +71,19 @@ def update_one_project(project_id: str, payload: ProjectUpdate):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
+    members = list_project_conversations(project_id)
+    queued = False
+    for member in members:
+        if not member.get("model"):
+            continue
+        try:
+            enqueue_conversation_maintenance(member["id"], member["model"], priority=10)
+            queued = True
+            break
+        except Exception:
+            continue
+    if not queued:
+        clear_project_summaries(project_id)
     return project
 
 
