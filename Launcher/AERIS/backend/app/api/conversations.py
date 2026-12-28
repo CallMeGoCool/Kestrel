@@ -309,6 +309,7 @@ def prepare_conversation_message_retry(conversation_id: str, message_id: str):
 def remove_conversation(conversation_id: str):
     """Permanently delete a conversation."""
 
+    previous = get_conversation(conversation_id)
     deleted = delete_conversation(conversation_id)
 
     if not deleted:
@@ -316,5 +317,21 @@ def remove_conversation(conversation_id: str):
             status_code=404,
             detail="Conversation not found.",
         )
+
+    project_id = previous.get("project_id") if previous else None
+    if project_id:
+        members = list_project_conversations(project_id)
+        queued = False
+        for member in members:
+            if not member.get("model"):
+                continue
+            try:
+                enqueue_conversation_maintenance(member["id"], member["model"], priority=5)
+                queued = True
+                break
+            except Exception:
+                continue
+        if not queued:
+            clear_project_summaries(project_id)
 
     return None
