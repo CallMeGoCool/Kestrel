@@ -20,8 +20,19 @@ from app.services.comfyui_workflows import build_flux2_klein_workflow, build_flu
 from app.models.ollama import show_model
 from app.services.gpu_resource_manager import gpu_resources, GPUResourceError
 from app.chat.conversations import add_message, get_conversation
+from app.database import get_setting
 
 logger = logging.getLogger(__name__)
+
+
+def _require_comfyui_enabled() -> None:
+    """Enforce the persisted ComfyUI capability at the backend boundary."""
+    enabled = get_setting("aeris.tools.enabled", {"web_search": False, "comfyui": False})
+    if not isinstance(enabled, dict) or not enabled.get("comfyui", False):
+        raise HTTPException(
+            status_code=403,
+            detail="ComfyUI is disabled. Enable it in Settings → Capabilities to use Image Studio.",
+        )
 
 router = APIRouter(prefix="/tools/comfyui", tags=["ComfyUI"])
 
@@ -216,6 +227,7 @@ async def comfyui_models():
 @router.post("/workflow/flux2-klein")
 async def create_flux2_klein_workflow(payload: Flux2KleinWorkflowRequest):
     """Validate selected installed components and build a FLUX.2 Klein API graph."""
+    _require_comfyui_enabled()
     models = await _get_model_catalog()
     architecture = models["architectures"]["flux2_klein_gguf"]
     if not architecture["ready"]:
@@ -339,6 +351,7 @@ def _extract_prepared_prompt(response_data: dict) -> str:
 @router.post("/prepare-prompt")
 async def prepare_prompt(payload: PromptPreparationRequest):
     """Use Ollama to turn a rough image idea into a descriptive generation prompt."""
+    _require_comfyui_enabled()
     ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
     logger.info("Image prompt refinement requested for Ollama model %s", payload.model)
     try:
@@ -364,6 +377,7 @@ async def prepare_prompt(payload: PromptPreparationRequest):
 
 @router.post("/start")
 async def start_comfyui():
+    _require_comfyui_enabled()
     try:
         return await manager.start()
     except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
@@ -381,6 +395,7 @@ async def stop_comfyui():
 
 @router.post("/generate")
 async def generate_with_comfyui(payload: WorkflowRequest):
+    _require_comfyui_enabled()
     try:
         current = await manager.status()
         if current["status"] not in {"ready", "busy"}:
@@ -531,6 +546,7 @@ async def _enqueue_managed_workflow(workflow: dict, timeout: int = 900, metadata
 @router.post("/ai-edit")
 async def create_ai_edit(payload: AIEditRequest):
     """Use a verified vision-capable Ollama model, then queue a FLUX.2 Klein img2img edit."""
+    _require_comfyui_enabled()
     image_bytes = _decode_image_payload(payload)
     try:
         await _ensure_comfyui_ready()
@@ -676,6 +692,7 @@ def _extract_chat_image_intent(response_data: dict) -> dict:
 @router.post("/chat-generate")
 async def generate_image_from_chat(payload: ChatImageRequest):
     """Route an opted-in chat message through Qwen3.5; only actual image requests reach ComfyUI."""
+    _require_comfyui_enabled()
     conversation = get_conversation(payload.conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
