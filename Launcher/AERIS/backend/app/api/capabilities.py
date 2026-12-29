@@ -24,6 +24,23 @@ class CapabilityUpdate(BaseModel):
     enabled: bool
 
 
+def is_capability_enabled(capability_id: str) -> bool:
+    if capability_id not in CATALOG:
+        return False
+    return _read_enabled()[capability_id]
+
+
+def require_capability(capability_id: str) -> None:
+    """Raise at the backend boundary when a requested capability is not enabled."""
+    if capability_id not in CATALOG:
+        raise HTTPException(status_code=404, detail="Capability not found.")
+    if not is_capability_enabled(capability_id):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{CATALOG[capability_id]['name']} is disabled. Enable it in Settings → Capabilities.",
+        )
+
+
 def _read_enabled() -> dict[str, bool]:
     stored = get_setting("aeris.capabilities.enabled", {})
     stored = stored if isinstance(stored, dict) else {}
