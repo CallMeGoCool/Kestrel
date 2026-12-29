@@ -137,3 +137,97 @@ def remove_conversation_file(conversation_id: str, file_id: str):
     except FileUploadError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return None
+
+
+# Generated documents are kept separate from immutable chat uploads.
+from pydantic import BaseModel, ConfigDict, Field
+from app.api.capabilities import require_capability
+from app.services.document_creation import (
+    DocumentCreationError,
+    delete_generated_document,
+    get_generated_document,
+    list_generated_documents,
+    rename_generated_document,
+    save_generated_document,
+)
+
+
+class GeneratedDocumentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    blueprint: dict
+    format: str = Field(min_length=2, max_length=8)
+
+
+class GeneratedDocumentRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+
+
+@router.get("/{conversation_id}/generated")
+def get_generated_conversation_files(conversation_id: str):
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return list_generated_documents(conversation_id)
+
+
+@router.post("/{conversation_id}/generated", status_code=201)
+def create_generated_conversation_file(conversation_id: str, payload: GeneratedDocumentCreate):
+    require_capability("file_creation")
+    if get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    try:
+        return save_generated_document(conversation_id, payload.blueprint, payload.format)
+    except DocumentCreationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/{conversation_id}/generated/{file_id}/preview")
+def preview_generated_conversation_file(conversation_id: str, file_id: str):
+    item = get_generated_document(conversation_id, file_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Generated document not found.")
+    path = Path(item["storage_path"]).resolve()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Generated document is missing from AERIS storage.")
+    return FileResponse(
+        path,
+        media_type=item.get("mime_type") or "application/octet-stream",
+        headers={
+            "Content-Disposition": "inline; filename*=UTF-8''" + quote(item.get("original_name") or path.name),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{conversation_id}/generated/{file_id}/download")
+def download_generated_conversation_file(conversation_id: str, file_id: str):
+    item = get_generated_document(conversation_id, file_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Generated document not found.")
+    path = Path(item["storage_path"]).resolve()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Generated document is missing from AERIS storage.")
+    return FileResponse(
+        path,
+        media_type=item.get("mime_type") or "application/octet-stream",
+        filename=item.get("original_name") or path.name,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.patch("/{conversation_id}/generated/{file_id}")
+def rename_generated_conversation_file(conversation_id: str, file_id: str, payload: GeneratedDocumentRename):
+    try:
+        return rename_generated_document(conversation_id, file_id, payload.name)
+    except DocumentCreationError as exc:
+        raise HTTPException(status_code=404 if "not found" in str(exc).lower() else 422, detail=str(exc)) from exc
+
+
+@router.delete("/{conversation_id}/generated/{file_id}", status_code=204)
+def remove_generated_conversation_file(conversation_id: str, file_id: str):
+    try:
+        if not delete_generated_document(conversation_id, file_id):
+            raise HTTPException(status_code=404, detail="Generated document not found.")
+    except DocumentCreationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return None
