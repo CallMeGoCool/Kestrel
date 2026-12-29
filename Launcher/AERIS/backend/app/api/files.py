@@ -190,6 +190,13 @@ def preview_generated_conversation_file(conversation_id: str, file_id: str):
     path = Path(item["storage_path"]).resolve()
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Generated document is missing from AERIS storage.")
+    suffix = Path(item.get("original_name") or path.name).suffix.lower()
+    if suffix in {".docx", ".xlsx"}:
+        try:
+            text = extract_document_text(path)
+        except AttachmentProcessingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"id": file_id, "filename": item.get("original_name") or path.name, "text": text[:60000]}
     return FileResponse(
         path,
         media_type=item.get("mime_type") or "application/octet-stream",
