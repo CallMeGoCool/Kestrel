@@ -120,21 +120,21 @@ function fileExtension(filename: string) {
 
 function isExplicitDocumentCreationRequest(prompt: string) {
   const value = prompt.trim().toLowerCase()
-  if (!value || /^(how|what|why|when|where)\\b/.test(value)) return false
-  if (/\\b(?:don't|do not|never|stop)\\b.{0,50}\\b(?:create|make|generate)\\b/.test(value)) return false
-  return /\\b(?:create|make|generate|produce|export|save|prepare)\\b.{0,100}\\b(?:file|document|docx|pdf|txt|text file|markdown|\\bmd\\b|csv|html|spreadsheet|workbook|xlsx|presentation)\\b/.test(value)
+  if (!value || /^(how|what|why|when|where)\b/.test(value)) return false
+  if (/\b(?:don't|do not|never|stop)\b.{0,50}\b(?:create|make|generate)\b/.test(value)) return false
+  return /\b(?:create|make|generate|produce|export|save|prepare)\b.{0,100}\b(?:file|document|docx|pdf|txt|text file|markdown|\bmd\b|csv|html|spreadsheet|workbook|xlsx|presentation)\b/.test(value)
 }
 
 function documentFormatsFromPrompt(prompt: string) {
   const value = prompt.toLowerCase()
   const formats = [
-    { format: 'txt', pattern: /\\b(?:txt|text file|plain text)\\b|\\.txt\\b/ },
-    { format: 'md', pattern: /\\b(?:markdown|md file)\\b|\\.md\\b/ },
-    { format: 'pdf', pattern: /\\bpdf\\b|\\.pdf\\b/ },
-    { format: 'docx', pattern: /\\b(?:docx|word document)\\b|\\.docx\\b/ },
-    { format: 'xlsx', pattern: /\\b(?:xlsx|excel workbook|spreadsheet)\\b|\\.xlsx\\b/ },
-    { format: 'csv', pattern: /\\bcsv\\b|\\.csv\\b/ },
-    { format: 'html', pattern: /\\bhtml\\b|\\.html\\b/ },
+    { format: 'txt', pattern: /\b(?:txt|text file|plain text)\b|\.txt\b/ },
+    { format: 'md', pattern: /\b(?:markdown|md file)\b|\.md\b/ },
+    { format: 'pdf', pattern: /\bpdf\b|\.pdf\b/ },
+    { format: 'docx', pattern: /\b(?:docx|word document)\b|\.docx\b/ },
+    { format: 'xlsx', pattern: /\b(?:xlsx|excel workbook|spreadsheet)\b|\.xlsx\b/ },
+    { format: 'csv', pattern: /\bcsv\b|\.csv\b/ },
+    { format: 'html', pattern: /\bhtml\b|\.html\b/ },
   ].filter((item) => item.pattern.test(value)).map((item) => item.format)
   return formats.length ? formats : ['docx']
 }
