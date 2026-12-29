@@ -144,7 +144,7 @@ function documentBlueprintPreview(blueprint: Record<string, unknown> | null) {
     if (kind === 'page_break') return '[Page break]'
     return ''
   }).filter(Boolean)
-  return parts.join('\\n\\n').slice(0, 12000)
+  return parts.join('\n\n').slice(0, 12000)
 }
 
 function PendingAttachmentChip({ item, disabled, onRemove }: {
