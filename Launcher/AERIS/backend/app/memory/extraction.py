@@ -161,7 +161,10 @@ def parse_memory_extraction_output(output: str) -> list[dict[str, Any]]:
     try:
         payload = json.loads(text[start:end + 1])
     except json.JSONDecodeError as exc:
-        raise ValueError("Memory extraction returned invalid JSON.") from exc
+        raise ValueError(
+            f"Memory extraction returned invalid JSON at line {exc.lineno}, "
+            f"column {exc.colno}."
+        ) from exc
 
     if not isinstance(payload, dict):
         raise ValueError("Memory extraction root must be an object.")
@@ -218,14 +221,62 @@ async def extract_memory_candidates(
         context_length=context_length,
     )
 
-    output = []
-    async for chunk in provider.chat(request):
-        if chunk.content:
-            output.append(chunk.content)
-        if chunk.done:
-            break
+    async def collect_response(chat_request: ChatRequest) -> str:
+        chunks = []
+        async for chunk in provider.chat(chat_request):
+            if chunk.content:
+                chunks.append(chunk.content)
+            if chunk.done:
+                break
+        return "".join(chunks)
 
-    candidates = parse_memory_extraction_output("".join(output))
+    response_text = await collect_response(request)
+    try:
+        candidates = parse_memory_extraction_output(response_text)
+    except ValueError as exc:
+        # Small local models occasionally emit almost-valid JSON. Retry once
+        # with a repair-only prompt rather than failing the whole maintenance
+        # batch and leaving its extraction cursor behind.
+        if "invalid JSON" not in str(exc):
+            raise
+        logger.warning(
+            "Memory extraction returned malformed JSON for model %s "
+            "(%d characters); requesting one format-only repair.",
+            model,
+            len(response_text),
+        )
+        repair_request = ChatRequest(
+            model=model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Repair the supplied response into syntactically valid JSON. "
+                        "Preserve its meaning and all candidate values; do not add, "
+                        "remove or infer information. Return only the corrected JSON "
+                        "object, with no Markdown fences or explanation."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        "The previous memory extraction response was not valid JSON. "
+                        "Correct only its JSON syntax:\\n\\n"
+                        + response_text[:16_000]
+                    ),
+                },
+            ],
+            options={
+                "temperature": 0.0,
+                "num_predict": min(1024, max(256, context_length // 4)),
+            },
+            stream=True,
+            think=False,
+            context_length=context_length,
+            keep_alive="5m",
+        )
+        repaired_text = await collect_response(repair_request)
+        candidates = parse_memory_extraction_output(repaired_text)
 
     stats = {
         "extracted": len(candidates),
