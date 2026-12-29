@@ -93,6 +93,7 @@ export default function SettingsPanel(props: Props) {
   }
 
   const capability = capabilities.find((item) => item.id === 'file_creation')
+  const imageStudio = props.toolItems.find((item) => item.id === 'image_studio')
 
   return <div className="settings-backdrop">
     <section className="settings-window" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -143,8 +144,12 @@ export default function SettingsPanel(props: Props) {
               <div className="settings-setting-row"><div><strong>File Creation</strong><p>{capability?.description ?? 'Allow AERIS to create downloadable documents using its deterministic renderer.'}</p><small className="settings-note">Creates downloadable documents through AERIS’s local document renderer.</small></div><Toggle checked={capability?.enabled ?? false} disabled={!capability || capabilityBusy} onChange={(value) => void toggleCapability('file_creation', value)} label="Allow File Creation" /></div>
             </section>
             <section className="settings-card">
+              <div className="settings-card-heading"><strong>Image Studio</strong><small>One switch controls the entire image-generation subsystem.</small></div>
+              <div className="settings-setting-row"><div><strong>Enable Image Studio</strong><p>{imageStudio?.description ?? 'Allow AERIS to access its ComfyUI-backed image-generation subsystem.'}</p><small className="settings-note">{imageStudio?.enabled ? 'AERIS may access ComfyUI while Image Studio is enabled.' : 'When disabled, Image Studio disappears and AERIS does not probe, start or call ComfyUI.'}</small></div><Toggle checked={imageStudio?.enabled ?? false} disabled={!imageStudio || !imageStudio.implemented || props.toolBusy} onChange={(value) => props.onToggleTool('image_studio', value)} label="Enable Image Studio" /></div>
+            </section>
+            <section className="settings-card">
               <div className="settings-card-heading"><strong>Tools</strong><small>Tools are callable integrations. Turning one off prevents its protected operations.</small></div>
-              {props.toolItems.map((item) => <div className="settings-setting-row" key={item.id}><div><strong>{item.name}</strong><p>{item.description}</p><small className="settings-note">{item.implemented ? 'Available' : 'Not available in this build'}</small></div><Toggle checked={item.enabled} disabled={!item.implemented || props.toolBusy} onChange={(value) => props.onToggleTool(item.id, value)} label={'Enable ' + item.name} /></div>)}
+              {props.toolItems.filter((item) => item.id !== 'image_studio').map((item) => <div className="settings-setting-row" key={item.id}><div><strong>{item.name}</strong><p>{item.description}</p><small className="settings-note">{item.implemented ? 'Available' : 'Not available in this build'}</small></div><Toggle checked={item.enabled} disabled={!item.implemented || props.toolBusy} onChange={(value) => props.onToggleTool(item.id, value)} label={'Enable ' + item.name} /></div>)}
             </section>
             <section className="settings-card">
               <div className="settings-card-heading"><strong>Local skills</strong><small>Skills provide reusable instructions and workflows to the assistant.</small></div>
