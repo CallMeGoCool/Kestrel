@@ -1,0 +1,119 @@
+"""Tests for deterministic document blueprints and generated-file lifecycle."""
+import importlib.util
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app.chat.conversations import create_conversation
+from app.database import initialize_database
+from app.api.capabilities import CapabilityUpdate, update_capability
+from app.api.files import GeneratedDocumentCreate, create_generated_conversation_file
+from app.services import document_creation
+from app.services.document_creation import (
+    DocumentCreationError,
+    delete_generated_document,
+    list_generated_documents,
+    render_blueprint,
+    rename_generated_document,
+    save_generated_document,
+    validate_blueprint,
+)
+
+
+BLUEPRINT = {
+    "version": 1,
+    "title": "Quarterly Report",
+    "metadata": {"author": "AERIS"},
+    "blocks": [
+        {"type": "heading", "level": 1, "text": "Overview"},
+        {"type": "paragraph", "text": "Revenue increased."},
+        {"type": "list", "ordered": False, "items": ["North", "South"]},
+        {"type": "table", "headers": ["Region", "Revenue"], "rows": [["North", "120"], ["South", "95"]]},
+    ],
+}
+
+
+class DocumentCreationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.db = self.root / "aeris.sqlite3"
+        self.data = self.root / "data"
+        self.previous_db = os.environ.get("AERIS_DB_PATH")
+        os.environ["AERIS_DB_PATH"] = str(self.db)
+        initialize_database(self.db)
+        self.conversation = create_conversation(path=self.db)
+        self.data_patch = patch.object(document_creation, "DATA_ROOT", self.data)
+        self.data_patch.start()
+
+    def tearDown(self):
+        self.data_patch.stop()
+        if self.previous_db is None:
+            os.environ.pop("AERIS_DB_PATH", None)
+        else:
+            os.environ["AERIS_DB_PATH"] = self.previous_db
+        self.temp.cleanup()
+
+    def test_blueprint_validation_rejects_invalid_shapes(self):
+        with self.assertRaises(DocumentCreationError):
+            validate_blueprint({"version": 2, "title": "No", "blocks": [{"type": "paragraph", "text": "x"}]})
+        with self.assertRaises(DocumentCreationError):
+            validate_blueprint({"version": 1, "title": "No", "blocks": [{"type": "unknown"}]})
+        with self.assertRaises(DocumentCreationError):
+            validate_blueprint({"version": 1, "title": "No", "blocks": [{"type": "table", "headers": ["A"], "rows": [["A", "B"]]}]})
+
+    def test_markdown_text_html_and_csv_are_deterministic(self):
+        for fmt, expected_mime, expected_suffix in (
+            ("md", "text/markdown; charset=utf-8", ".md"),
+            ("txt", "text/plain; charset=utf-8", ".txt"),
+            ("html", "text/html; charset=utf-8", ".html"),
+        ):
+            first = render_blueprint(BLUEPRINT, fmt)
+            second = render_blueprint(BLUEPRINT, fmt)
+            self.assertEqual(first, second)
+            self.assertEqual(first[1:], (expected_mime, expected_suffix))
+            self.assertIn(b"Quarterly Report", first[0])
+        content, mime, suffix = render_blueprint(BLUEPRINT, "csv")
+        self.assertTrue(content.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(mime, "text/csv; charset=utf-8")
+        self.assertEqual(suffix, ".csv")
+
+    def test_generated_document_persists_blueprint_and_supports_lifecycle(self):
+        item = save_generated_document(self.conversation["id"], BLUEPRINT, "md")
+        self.assertEqual(item["kind"], "generated")
+        self.assertEqual(item["metadata"]["blueprint"]["title"], "Quarterly Report")
+        self.assertEqual(len(list_generated_documents(self.conversation["id"])), 1)
+        stored = document_creation.get_generated_document(self.conversation["id"], item["id"])
+        self.assertTrue(Path(stored["storage_path"]).is_file())
+        renamed = rename_generated_document(self.conversation["id"], item["id"], "Final Report.md")
+        self.assertEqual(renamed["original_name"], "Final-Report.md")
+        self.assertTrue(delete_generated_document(self.conversation["id"], item["id"]))
+        self.assertEqual(list_generated_documents(self.conversation["id"]), [])
+
+    def test_generation_api_enforces_file_creation_permission(self):
+        payload = GeneratedDocumentCreate(blueprint=BLUEPRINT, format="md")
+        with self.assertRaises(HTTPException) as raised:
+            create_generated_conversation_file(self.conversation["id"], payload)
+        self.assertEqual(raised.exception.status_code, 403)
+        update_capability("file_creation", CapabilityUpdate(enabled=True))
+        item = create_generated_conversation_file(self.conversation["id"], payload)
+        self.assertEqual(item["kind"], "generated")
+
+    def test_optional_renderers_create_valid_container_files_when_installed(self):
+        for fmt, module, signature in (
+            ("docx", "docx", b"PK"),
+            ("xlsx", "openpyxl", b"PK"),
+            ("pdf", "reportlab", b"%PDF-"),
+        ):
+            if importlib.util.find_spec(module) is None:
+                continue
+            content, _, _ = render_blueprint(BLUEPRINT, fmt)
+            self.assertTrue(content.startswith(signature))
+
+
+if __name__ == "__main__":
+    unittest.main()
