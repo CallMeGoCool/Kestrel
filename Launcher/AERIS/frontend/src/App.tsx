@@ -1469,7 +1469,7 @@ function App() {
               <header><div><strong>Create a document</strong><small>Selected model: {model || 'No model selected'}</small></div><button type="button" onClick={() => setDocumentCreatorOpen(false)} aria-label="Close document creator">×</button></header>
               <div className="document-creator-body">
                 <label htmlFor="document-creator-prompt">What should AERIS create?</label>
-                <textarea id="document-creator-prompt" value={documentPrompt} onChange={(event) => { setDocumentPrompt(event.target.value); setDocumentBlueprint(null) }} placeholder="Describe the document, its purpose, audience, sections, and any details it should include…" rows={5} />
+                <textarea id="document-creator-prompt" value={documentPrompt} onChange={(event) => { setDocumentPrompt(event.target.value); setDocumentBlueprint(null); setDocumentFormats(['docx']) }} placeholder="Describe the document, its purpose, audience, sections, and any details it should include…" rows={5} />
                 {documentBlueprint && <>
                   <div className="document-blueprint-ready">
                     <strong>Document content prepared</strong>
