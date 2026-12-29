@@ -1024,7 +1024,7 @@ function App() {
         : extension === '.pdf' ? 'pdf'
           : VIDEO_ATTACHMENT_EXTENSIONS.has(extension) ? 'video'
             : AUDIO_ATTACHMENT_EXTENSIONS.has(extension) ? 'audio' : 'text'
-    if (item.kind === 'generated' && !['.pdf', '.html', '.md', '.txt', '.csv'].includes(extension)) {
+    if (item.kind === 'generated' && !['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx'].includes(extension)) {
       setError('Preview is not available for this generated format. Use Download instead.')
       return
     }
@@ -1038,7 +1038,8 @@ function App() {
           try { const body = await response.json(); detail = body.detail ?? detail } catch { /* non-JSON response */ }
           throw new Error(detail)
         }
-        const text = item.kind === 'generated'
+        const generatedOffice = item.kind === 'generated' && ['.docx', '.xlsx'].includes(extension)
+        const text = item.kind === 'generated' && !generatedOffice
           ? await response.text()
           : ((await response.json()) as { filename: string; text: string }).text
         setDocumentPreview({ item, kind, text })
@@ -1399,7 +1400,7 @@ function App() {
                         <span className="document-item-copy"><strong>{item.original_name}</strong><small>{formatFileSize(item.size_bytes)} · {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Generated'}</small></span>
                       </button>
                       <div className="document-item-actions">
-                        {['.pdf', '.html', '.md', '.txt', '.csv'].includes(fileExtension(item.original_name)) && <button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button>}
+                        {['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx'].includes(fileExtension(item.original_name)) && <button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button>}
                         <a href={active ? API + '/api/files/' + active.id + '/generated/' + item.id + '/download' : '#'} download={item.original_name}>Download</a>
                         <button type="button" onClick={() => renameDocument(item)}>Rename</button>
                         <button type="button" className="document-delete" onClick={() => deleteDocument(item)}>Delete</button>
