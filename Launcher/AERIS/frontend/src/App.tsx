@@ -438,10 +438,14 @@ function App() {
   }, [documentsOpen, workspaceDialog, documentPreview, documentCreatorOpen])
 
   useEffect(() => {
+    if (!imageStudioEnabled) {
+      setChatImageJobs([])
+      return
+    }
     void refreshChatImageJobs()
     const timer = window.setInterval(() => void refreshChatImageJobs(), 3000)
     return () => window.clearInterval(timer)
-  }, [refreshChatImageJobs])
+  }, [refreshChatImageJobs, imageStudioEnabled])
 
   const refreshInspector = useCallback(async (id: string, projectId: string | null = null) => {
     try {
