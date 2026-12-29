@@ -1407,7 +1407,7 @@ function App() {
                     </article>)}
                 {generatedFiles.length > 0 && <button type="button" className="documents-show-more" onClick={() => void openDocumentCreator()}>＋ Create another document</button>}
               </div>}
-            </section>>
+            </section>
           </div>
           {documentCreatorOpen && <div className="document-creator-overlay">
             <section className="document-creator-dialog" role="dialog" aria-modal="true" aria-label="Create document">
