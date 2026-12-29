@@ -239,3 +239,13 @@ Current limitations and pending work:
 - **Backend CI:** GitHub Actions run #1010 passed **410 tests, 3 skipped**, including the model-powered blueprint endpoint with a stub provider. Frontend production build/type-check and Windows runtime verification remain pending. Do not treat this source snapshot as release-ready.
 
 **Image Studio capability design decision:** Image Studio will be the single user-facing master switch for the entire ComfyUI-backed image-generation subsystem. When disabled, the Image Studio UI disappears and AERIS must not start, call or otherwise interact with ComfyUI. When enabled, AERIS may access ComfyUI and later own its launch/shutdown lifecycle. A separate user-facing ComfyUI switch is not desired; the existing settings/tool representation will be consolidated during the relevant capability refinement.
+
+
+**Image Studio master switch refinement — 29 December 2026:**
+
+- Replaced the public ComfyUI toggle with a single **Image Studio** toggle in Settings → Capabilities. Existing installations with the legacy `comfyui` preference are migrated on read; saving the new setting retires the old public key.
+- Image Studio's top-bar entry and composer image-mode control disappear when the master switch is OFF.
+- The Tools popover no longer exposes ComfyUI as a separate tool.
+- Every ComfyUI API route, including status and job polling, is protected by the Image Studio permission. Disabled AERIS requests are rejected before route handlers can probe the ComfyUI service.
+- AERIS startup skips ComfyUI job recovery and GPU/service status reconciliation when Image Studio is disabled. Frontend polling is also disabled.
+- Backend CI run #1021 passed **411 tests, 3 skipped**, including coverage for the single public Image Studio switch and legacy setting migration.
