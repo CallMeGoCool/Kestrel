@@ -127,17 +127,17 @@ function documentBlueprintPreview(blueprint: Record<string, unknown>) {
       return typeof block.text === 'string' ? block.text : ''
     }
     if (kind === 'list') {
-      return Array.isArray(block.items) ? block.items.filter((item): item is string => typeof item === 'string').map((item) => '• ' + item).join('\\n') : ''
+      return Array.isArray(block.items) ? block.items.filter((item): item is string => typeof item === 'string').map((item) => '• ' + item).join('\n') : ''
     }
     if (kind === 'table') {
       const headers = Array.isArray(block.headers) ? block.headers.map(String) : []
       const rows = Array.isArray(block.rows) ? block.rows.map((row) => Array.isArray(row) ? row.map(String).join(' | ') : '') : []
-      return [headers.join(' | '), ...rows].join('\\n')
+      return [headers.join(' | '), ...rows].join('\n')
     }
     if (kind === 'chart') {
       const title = typeof block.title === 'string' && block.title ? block.title : 'Chart'
       const categories = Array.isArray(block.categories) ? block.categories.map(String) : []
-      return '[Chart: ' + title + ']\\n' + categories.join(' · ')
+      return '[Chart: ' + title + ']\n' + categories.join(' · ')
     }
     if (kind === 'divider') return '────────────────────────'
     if (kind === 'page_break') return '[Page break]'
