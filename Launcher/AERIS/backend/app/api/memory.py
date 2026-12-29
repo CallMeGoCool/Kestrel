@@ -15,6 +15,7 @@ from app.memory.jobs import (
     list_maintenance_jobs,
     retry_failed_maintenance_job,
 )
+from app.memory.service import delete_memory, list_memory_sources, update_memory
 
 
 router = APIRouter(
@@ -30,9 +31,22 @@ class CandidateReviewPayload(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class MemoryUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str | None = Field(default=None, max_length=1000)
+    category: str | None = Field(default=None, max_length=80)
+    importance: float | None = Field(default=None, ge=0, le=1)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    status: Literal["active", "archived", "outdated"] | None = None
+    expires_at: str | None = Field(default=None, max_length=40)
+    metadata: dict | None = None
+
+
 @router.get("/candidates")
 async def get_candidates(
     status: str | None = "pending",
+    conversation_id: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
 ):
     """List extracted candidates awaiting review or already processed."""
@@ -44,6 +58,14 @@ async def get_candidates(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if conversation_id is not None:
+        if get_conversation(conversation_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        candidates = [
+            candidate for candidate in candidates
+            if candidate.get("source_conversation_id") == conversation_id
+        ]
 
     return {
         "count": len(candidates),
@@ -130,3 +152,63 @@ async def inspect_conversation_maintenance(conversation_id: str):
         "state": state,
         "jobs": jobs,
     }
+
+
+
+@router.patch("/{memory_id}")
+async def update_memory_record(
+    memory_id: str,
+    payload: MemoryUpdatePayload,
+    conversation_id: str = Query(min_length=1),
+):
+    """Edit an accessible memory while preserving its scope and provenance."""
+
+    conversation = get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one memory field must be updated.")
+
+    try:
+        memory = update_memory(
+            memory_id,
+            updates,
+            conversation_id=conversation_id,
+            project_id=conversation.get("project_id"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if memory is None:
+        raise HTTPException(status_code=404, detail="Memory not found or not accessible.")
+
+    sources = list_memory_sources(
+        memory_id,
+        conversation_id=conversation_id,
+        project_id=conversation.get("project_id"),
+    )
+    return {"memory": {**memory, "sources": sources}}
+
+
+@router.delete("/{memory_id}")
+async def delete_memory_record(
+    memory_id: str,
+    conversation_id: str = Query(min_length=1),
+):
+    """Permanently delete an accessible memory and its provenance records."""
+
+    conversation = get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    deleted = delete_memory(
+        memory_id,
+        conversation_id=conversation_id,
+        project_id=conversation.get("project_id"),
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Memory not found or not accessible.")
+
+    return {"deleted": True, "memory_id": memory_id}
