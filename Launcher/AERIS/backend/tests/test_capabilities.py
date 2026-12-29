@@ -15,6 +15,7 @@ from app.api.capabilities import (
     require_capability,
 )
 from app.api.comfyui import _require_comfyui_enabled
+from app.api.tools import ToolActivation, list_tools, update_tool_activation
 from app.database import set_setting
 
 
@@ -64,13 +65,29 @@ class CapabilityApiTests(unittest.TestCase):
             update_capability("unknown", CapabilityUpdate(enabled=True))
         self.assertEqual(raised.exception.status_code, 404)
 
+    def test_image_studio_is_the_only_public_image_generation_toggle(self):
+        tools = list_tools()
+        ids = {item["id"] for item in tools}
+        self.assertIn("image_studio", ids)
+        self.assertNotIn("comfyui", ids)
+        self.assertFalse(next(item for item in tools if item["id"] == "image_studio")["enabled"])
+
+        # Existing installations with the legacy key retain their choice.
+        set_setting("aeris.tools.enabled", {"web_search": False, "comfyui": True})
+        self.assertTrue(next(item for item in list_tools() if item["id"] == "image_studio")["enabled"])
+
+        update_tool_activation("image_studio", ToolActivation(enabled=False))
+        stored = __import__("app.database", fromlist=["get_setting"]).get_setting("aeris.tools.enabled", {})
+        self.assertFalse(stored["image_studio"])
+        self.assertNotIn("comfyui", stored)
+
     def test_comfyui_generation_is_blocked_when_capability_is_disabled(self):
         with self.assertRaises(HTTPException) as raised:
             _require_comfyui_enabled()
         self.assertEqual(raised.exception.status_code, 403)
 
     def test_comfyui_generation_is_allowed_when_capability_is_enabled(self):
-        set_setting("aeris.tools.enabled", {"web_search": False, "comfyui": True})
+        set_setting("aeris.tools.enabled", {"web_search": False, "image_studio": True})
         _require_comfyui_enabled()
 
 
