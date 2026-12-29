@@ -485,6 +485,8 @@ function App() {
     let alive = true
     if (!active?.id) {
       setAvailableAttachments([])
+      setGeneratedFiles([])
+      setDocumentCreatorOpen(false)
       setSelectedExistingAttachmentIds([])
       return () => { alive = false }
     }
@@ -1386,11 +1388,58 @@ function App() {
             </section>
             <section className="documents-group">
               <button type="button" className="documents-group-toggle" onClick={() => setGeneratedExpanded((value) => !value)} aria-expanded={generatedExpanded}>
-                <span><strong>Generated</strong><small>Files created by AERIS</small></span><span className="documents-group-count">0</span><span className="documents-chevron">{generatedExpanded ? '−' : '+'}</span>
+                <span><strong>Generated</strong><small>Files created by AERIS</small></span><span className="documents-group-count">{generatedFiles.length}</span><span className="documents-chevron">{generatedExpanded ? '−' : '+'}</span>
               </button>
-              {generatedExpanded && <div className="documents-empty"><span>✧</span><strong>No generated files yet</strong><p>Generated artifacts will appear here when the File Creation engine arrives in Phase 6.</p></div>}
-            </section>
+              {generatedExpanded && <div className="documents-items">
+                {!active ? <div className="documents-empty">Start or open a conversation to create documents.</div>
+                  : !generatedFiles.length ? <div className="documents-empty"><span>✧</span><strong>No generated files yet</strong><p>Ask AERIS to prepare a document, then choose an export format.</p><button type="button" className="documents-show-more" onClick={() => void openDocumentCreator()}>＋ Create document</button></div>
+                    : generatedFiles.map((item) => <article className="document-item" key={item.id}>
+                      <button type="button" className="document-item-main" onClick={() => void openDocumentPreview(item)} title={'Preview ' + item.original_name}>
+                        <span className="document-type-icon">{fileExtension(item.original_name).slice(1).toUpperCase() || 'FILE'}</span>
+                        <span className="document-item-copy"><strong>{item.original_name}</strong><small>{formatFileSize(item.size_bytes)} · {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Generated'}</small></span>
+                      </button>
+                      <div className="document-item-actions">
+                        {['.pdf', '.html', '.md', '.txt', '.csv'].includes(fileExtension(item.original_name)) && <button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button>}
+                        <a href={active ? API + '/api/files/' + active.id + '/generated/' + item.id + '/download' : '#'} download={item.original_name}>Download</a>
+                        <button type="button" onClick={() => renameDocument(item)}>Rename</button>
+                        <button type="button" className="document-delete" onClick={() => deleteDocument(item)}>Delete</button>
+                      </div>
+                    </article>)}
+                {generatedFiles.length > 0 && <button type="button" className="documents-show-more" onClick={() => void openDocumentCreator()}>＋ Create another document</button>}
+              </div>}
+            </section>>
           </div>
+          {documentCreatorOpen && <div className="document-creator-overlay">
+            <section className="document-creator-dialog" role="dialog" aria-modal="true" aria-label="Create document">
+              <header><div><strong>Create a document</strong><small>Selected model: {model || 'No model selected'}</small></div><button type="button" onClick={() => setDocumentCreatorOpen(false)} aria-label="Close document creator">×</button></header>
+              <div className="document-creator-body">
+                <label htmlFor="document-creator-prompt">What should AERIS create?</label>
+                <textarea id="document-creator-prompt" value={documentPrompt} onChange={(event) => { setDocumentPrompt(event.target.value); setDocumentBlueprint(null) }} placeholder="Describe the document, its purpose, audience, sections, and any details it should include…" rows={5} />
+                {documentBlueprint && <div className="document-blueprint-ready">
+                  <strong>Document content prepared</strong>
+                  <span>{String(documentBlueprint.title ?? 'Untitled document')} · {Array.isArray(documentBlueprint.blocks) ? documentBlueprint.blocks.length : 0} content blocks</span>
+                  <small>Choose one or more export formats. The same content blueprint will be used for every format.</small>
+                </div>}
+                {documentBlueprint && <div className="document-format-picker">
+                  <strong>Export formats</strong>
+                  <div>
+                    {(['pdf', 'docx', 'xlsx', 'md', 'txt', 'html', 'csv'] as const).map((format) => <label key={format}>
+                      <input type="checkbox" checked={documentFormats.includes(format)} onChange={(event) => setDocumentFormats((items) => event.target.checked ? [...items, format] : items.filter((item) => item !== format))} />
+                      {format.toUpperCase()}
+                    </label>)}
+                  </div>
+                  <small>CSV is available when the document contains exactly one table and no other content blocks.</small>
+                </div>}
+                {documentCreatorError && <div className="document-creator-error">{documentCreatorError}</div>}
+              </div>
+              <footer>
+                <button type="button" onClick={() => setDocumentCreatorOpen(false)} disabled={documentCreatorBusy}>Cancel</button>
+                {!documentBlueprint
+                  ? <button type="button" className="primary" onClick={() => void prepareDocumentBlueprint()} disabled={documentCreatorBusy || !documentPrompt.trim()}>{documentCreatorBusy ? 'Preparing…' : 'Prepare content'}</button>
+                  : <><button type="button" onClick={() => void prepareDocumentBlueprint()} disabled={documentCreatorBusy || !documentPrompt.trim()}>Regenerate</button><button type="button" className="primary" onClick={() => void renderGeneratedDocuments()} disabled={documentCreatorBusy || !documentFormats.length}>{documentCreatorBusy ? 'Creating…' : 'Create ' + documentFormats.length + ' file' + (documentFormats.length === 1 ? '' : 's')}</button></>}
+              </footer>
+            </section>
+          </div>}
           {documentPreviewLoading && <div className="document-preview-loading">Preparing preview…</div>}
           {documentPreview && <div className="document-preview-overlay">
             <div className="document-preview-dialog" role="dialog" aria-modal="true" aria-label={'Preview ' + documentPreview.item.original_name}>
