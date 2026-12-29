@@ -171,6 +171,9 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
             conversation_context="We are discussing generative AI.",
         )
         with ExitStack() as stack:
+            # These tests cover intent routing; the capability boundary has
+            # dedicated enabled/disabled tests in test_capabilities.py.
+            stack.enter_context(patch.object(comfyui, "_require_comfyui_enabled"))
             stack.enter_context(patch.object(comfyui, "get_conversation", return_value={"id": payload.conversation_id}))
             stack.enter_context(patch.object(comfyui.gpu_resources, "ollama_slot", return_value=FakeSlot()))
             stack.enter_context(patch.object(comfyui.httpx, "AsyncClient", return_value=FakeClient()))
@@ -219,6 +222,9 @@ class ComfyUIWorkflowRouteTests(unittest.TestCase):
         saved_user = {"id": "user-message", "role": "user", "content": payload.prompt}
         saved_assistant = {"id": "assistant-message", "role": "assistant", "content": "Here's the image."}
         with ExitStack() as stack:
+            # These tests cover intent routing; the capability boundary has
+            # dedicated enabled/disabled tests in test_capabilities.py.
+            stack.enter_context(patch.object(comfyui, "_require_comfyui_enabled"))
             stack.enter_context(patch.object(comfyui, "get_conversation", return_value={"id": payload.conversation_id}))
             stack.enter_context(patch.object(comfyui.gpu_resources, "ollama_slot", return_value=FakeSlot()))
             stack.enter_context(patch.object(comfyui.httpx, "AsyncClient", return_value=FakeClient()))
