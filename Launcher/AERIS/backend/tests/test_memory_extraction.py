@@ -119,7 +119,7 @@ class MemoryExtractionTests(unittest.IsolatedAsyncioTestCase):
             path=self.db,
         )
 
-        self.assertTrue(provider.request.think)
+        self.assertFalse(provider.request.think)
         self.assertEqual(stats["extracted"], 1)
         self.assertEqual(stats["validated"], 1)
         self.assertEqual(
