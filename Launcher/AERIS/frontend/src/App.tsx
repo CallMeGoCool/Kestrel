@@ -655,6 +655,9 @@ function App() {
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
     setActive(null); setMessages([]); setUsage(null); setDraft(''); setPendingAttachments([]); setAvailableAttachments([]); setSelectedExistingAttachmentIds([]); setError(''); setBusy(false)
+    const defaultModel = workspacePreferences.model ?? models[0]?.name ?? ''
+    setModel(defaultModel)
+    setContextLimit(workspacePreferences.context_by_model[defaultModel] ?? 4096)
     setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
     setSummary(null); setMemories([]); setProjectSummaries([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
