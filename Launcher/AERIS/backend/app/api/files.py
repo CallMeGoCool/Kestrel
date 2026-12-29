@@ -1,6 +1,7 @@
 """Chat attachment upload and retrieval endpoints."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -272,7 +273,7 @@ async def prepare_generated_document_blueprint(conversation_id: str, payload: Ge
         "Do not invent citations, sources, personal facts, measurements or commitments. Mark missing details clearly rather than guessing. "
         "Do not include binary data, HTML, CSS, Markdown wrappers, or file-generation instructions in the JSON. "
         "Use concise, descriptive headings and substantive content. "
-        + (("\\n\\nAssistant profile guidance: " + system_prompt[:3000]) if system_prompt else "")
+        + (("\n\nAssistant profile guidance: " + system_prompt[:3000]) if system_prompt else "")
     )
     messages = [{"role": "system", "content": system}]
     if context:
