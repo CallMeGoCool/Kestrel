@@ -151,7 +151,7 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(memories), 1)
         self.assertEqual(state["last_memory_sequence"], deep["through_sequence"])
         self.assertFalse(provider.requests[0].think)
-        self.assertTrue(provider.requests[1].think)
+        self.assertFalse(provider.requests[1].think)
 
     async def test_extraction_failure_does_not_advance_memory_cursor(self):
         self.seed_deep_and_lightweight_summaries()
