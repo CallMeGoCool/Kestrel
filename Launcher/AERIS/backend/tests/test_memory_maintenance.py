@@ -149,7 +149,7 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(deep["content"], "Consolidated deep historical summary.")
         self.assertIsNone(lightweight)
         self.assertEqual(len(memories), 1)
-        self.assertEqual(state["last_memory_sequence"], deep["through_sequence"])
+        self.assertEqual(state["last_memory_sequence"], self.history[-1]["sequence_number"])
         self.assertFalse(provider.requests[0].think)
         self.assertFalse(provider.requests[1].think)
 
@@ -299,7 +299,7 @@ class MemoryMaintenanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(memories), 1)
         self.assertEqual(
             state["last_memory_sequence"],
-            lightweight["through_sequence"],
+            self.history[-1]["sequence_number"],
         )
 
 
