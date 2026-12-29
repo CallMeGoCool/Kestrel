@@ -16,6 +16,40 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.memory-panel-heading,
+.memory-list-heading,
+.memory-record-top {
+  flex-wrap: wrap;
+}
+
+.memory-list-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 90px;
+}
+
+.memory-status-tabs {
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+
+.memory-status-tabs button {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.memory-record-top > .memory-record-tags {
+  min-width: 0;
+  flex: 1 1 120px;
+}
+
+.memory-score {
+  flex: 0 1 auto;
+  white-space: normal;
+  text-align: right;
 }
 
 .memory-panel-heading p,
