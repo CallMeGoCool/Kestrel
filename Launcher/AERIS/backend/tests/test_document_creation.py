@@ -31,11 +31,14 @@ BLUEPRINT = {
     "version": 1,
     "title": "Quarterly Report",
     "metadata": {"author": "AERIS"},
+    "style": {"font_family": "Arial", "font_size": 10, "color": "#20242B", "accent_color": "#3B63C4", "page_size": "A4", "orientation": "portrait", "margins": {"top": 18, "right": 18, "bottom": 18, "left": 18}},
     "blocks": [
         {"type": "heading", "level": 1, "text": "Overview"},
-        {"type": "paragraph", "text": "Revenue increased."},
+        {"type": "paragraph", "text": "Revenue increased.", "style": {"font_size": 12, "bold": True, "color": "#223344"}},
+        {"type": "quote", "text": "Results are preliminary."},
         {"type": "list", "ordered": False, "items": ["North", "South"]},
         {"type": "table", "headers": ["Region", "Revenue"], "rows": [["North", "120"], ["South", "95"]]},
+        {"type": "chart", "chart_type": "bar", "title": "Regional Revenue", "categories": ["North", "South"], "series": [{"name": "Revenue", "values": [120, 95]}]},
     ],
 }
 
@@ -68,6 +71,10 @@ class DocumentCreationTests(unittest.TestCase):
             validate_blueprint({"version": 1, "title": "No", "blocks": [{"type": "unknown"}]})
         with self.assertRaises(DocumentCreationError):
             validate_blueprint({"version": 1, "title": "No", "blocks": [{"type": "table", "headers": ["A"], "rows": [["A", "B"]]}]})
+        with self.assertRaises(DocumentCreationError):
+            validate_blueprint({"version": 1, "title": "No", "style": {"font_size": 100}, "blocks": [{"type": "paragraph", "text": "x"}]})
+        with self.assertRaises(DocumentCreationError):
+            validate_blueprint({"version": 1, "title": "No", "blocks": [{"type": "chart", "chart_type": "pie", "categories": ["A"], "series": [{"name": "x", "values": [-1]}]}]})
 
     def test_markdown_text_html_and_csv_are_deterministic(self):
         for fmt, expected_mime, expected_suffix in (
@@ -80,6 +87,10 @@ class DocumentCreationTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(first[1:], (expected_mime, expected_suffix))
             self.assertIn(b"Quarterly Report", first[0])
+        markdown, _, _ = render_blueprint(BLUEPRINT, "md")
+        self.assertIn(b"Regional Revenue", markdown)
+        html_output, _, _ = render_blueprint(BLUEPRINT, "html")
+        self.assertIn(b"data:image/png;base64", html_output)
         csv_blueprint = {"version": 1, "title": "Regions", "blocks": [{"type": "table", "headers": ["Region", "Revenue"], "rows": [["North", "120"], ["South", "95"]]}]}
         content, mime, suffix = render_blueprint(csv_blueprint, "csv")
         self.assertTrue(content.startswith(b"\xef\xbb\xbf"))
