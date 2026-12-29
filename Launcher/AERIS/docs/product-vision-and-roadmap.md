@@ -229,11 +229,11 @@ The blueprint is preserved so a user can later render another format or revise t
 
 #### 6.6 First implementation milestone
 
-The first source implementation now includes a versioned JSON blueprint with paragraphs, headings, quotes, code blocks, lists, tables, dividers and page breaks; deterministic Markdown, TXT, HTML, CSV, DOCX, XLSX and PDF renderers; conversation-scoped generated-file storage; and generated-file list/create/preview/download/rename/delete endpoints. The selected conversation model can prepare a validated blueprint using a bounded recent conversation snapshot. The Documents → Generated UI now provides a content-preparation and format-selection workflow.
+The first source implementation now includes a versioned JSON blueprint with paragraphs, headings, quotes, code blocks, lists, tables, dividers and page breaks; deterministic Markdown, TXT, HTML, CSV, DOCX, XLSX and PDF renderers; conversation-scoped generated-file storage; and generated-file list/create/preview/download/rename/delete endpoints. The selected conversation model can prepare a validated blueprint using a bounded recent conversation snapshot. The Documents → Generated UI now provides a content-preparation and format-selection workflow. Generated DOCX/XLSX files can be previewed through the existing bounded Office text extractor.
 
 The first renderers use basic formatting. The full typography, page-layout, colour, asset-reference and chart schema remains to be implemented. DOCX, XLSX and PDF use optional dependencies installed from `backend/requirements-file-creation.txt`. CSV is intentionally restricted to a single table plus optional headings. The renderer does not silently pretend CSV can represent a full document.
 
-The model-preparation and rendering endpoints both enforce the persisted File Creation capability, which remains OFF by default. Backend CI, frontend production build/type-check and Windows end-user verification remain pending for this first implementation milestone.
+The model-preparation and rendering endpoints both enforce the persisted File Creation capability, which remains OFF by default. GitHub Actions backend run #1010 passed 410 tests with 3 skipped. Frontend production build/type-check and Windows end-user verification remain pending for this first implementation milestone.
 
 #### 6.7 Image Studio and ComfyUI activation rule
 
