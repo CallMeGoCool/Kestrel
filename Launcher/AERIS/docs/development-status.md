@@ -211,3 +211,31 @@ Implemented in source:
 **Automated verification:** the Phase 5 backend CI run passed **404 tests, 3 skipped**. This includes the new default-off File Creation permission, persistence, invalid capability ID, backend guard and ComfyUI enforcement coverage. Frontend production build/type-check, Windows runtime verification and consolidated end-user review remain pending.
 
 **Boundary note:** enabling File Creation records permission only; the deterministic document blueprint, renderer and generation endpoint are Phase 6 work. Phase 6 must call the backend capability guard before producing any artifact.
+
+
+
+## 12. Phase 6 — File Creation (first implementation milestone)
+
+**Source implementation snapshot — 29 December 2026:** the first deterministic document-creation vertical slice is now present on the development branch. It is an initial implementation, not the complete typography/layout/chart scope described in the product roadmap.
+
+Implemented in source:
+
+- Added a version 1 AERIS Document Blueprint validator with bounded block count and text size, strict block schemas, table-width checks and supported content blocks: paragraphs, headings, quotes, code, lists, tables, dividers and page breaks.
+- Added deterministic renderers for Markdown, TXT, HTML, CSV, DOCX, XLSX and PDF. CSV requires exactly one table and optional headings; it does not claim to preserve document layout.
+- Added optional renderer dependencies in `backend/requirements-file-creation.txt` (ReportLab, python-docx and openpyxl), separate from the core runtime requirements.
+- Added conversation-scoped generated-file persistence using the existing `media` table with `kind='generated'`; original uploads remain distinct.
+- Added generated-file list, create, preview, download, rename and delete API endpoints. Generated-file listings omit the stored blueprint payload to avoid returning large document bodies on every refresh.
+- Enforced the persisted File Creation permission at both blueprint-preparation and render endpoints. The permission remains OFF by default.
+- Added a model-powered blueprint-preparation endpoint. It uses the active conversation's selected model and bounded recent conversation context, requests structured JSON, validates the response and does not persist a synthetic chat turn.
+- Connected the Documents → Generated section to generated artifacts and added a document-creation dialog where the user describes the document, asks the model to prepare its content, then selects one or more output formats from the same blueprint.
+- Added backend tests for blueprint validation, deterministic text renderers, CSV constraints, generated-file lifecycle, permission enforcement and route registration.
+
+Current limitations and pending work:
+
+- The first blueprint schema does not yet implement the full typography, page-layout, rich styling, asset-reference or chart specification. These will be added in subsequent Phase 6 passes.
+- DOCX/XLSX/PDF rendering uses the optional dependencies above. If they are not installed in the AERIS Python environment, the corresponding export returns a clear error rather than creating an incomplete file.
+- Generated Office files currently receive basic document/table formatting; chart blocks and richer visual styling are not yet supported.
+- The current document creator prepares content from the selected model and recent conversation context but does not yet provide a full in-place blueprint editor or a chat-message artifact card.
+- Backend CI, frontend production build/type-check and Windows runtime verification are pending for this first milestone. Do not treat this source snapshot as release-ready.
+
+**Image Studio capability design decision:** Image Studio will be the single user-facing master switch for the entire ComfyUI-backed image-generation subsystem. When disabled, the Image Studio UI disappears and AERIS must not start, call or otherwise interact with ComfyUI. When enabled, AERIS may access ComfyUI and later own its launch/shutdown lifecycle. A separate user-facing ComfyUI switch is not desired; the existing settings/tool representation will be consolidated during the relevant capability refinement.
