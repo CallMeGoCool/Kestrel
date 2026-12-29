@@ -125,15 +125,17 @@ Planned direction:
 
 Primary goal: improve durable, useful memory while retaining the evidence and maintenance foundations already present in Memory V1.
 
+**Implementation snapshot — 29 December 2026:** the existing evidence-backed pipeline now has user-facing management in the Inspector. Users can review active, archived and outdated memories; edit content/category/expiry; restore or archive/outdate entries; permanently delete memories; inspect source provenance; and approve/reject pending extraction candidates. Extraction runs with thinking disabled and startup maintenance backfills older and short chats independently of summary availability. The backend suite passes 398 tests with 3 skipped; frontend build and user manual verification remain pending.
+
 Planned direction:
 
-- Revisit extraction so useful memory maintenance can run with thinking disabled (`think=False`) where supported, reducing cost and latency without removing validation.
-- Extract durable user preferences, stable context and recurring requirements from both recent and older conversation material.
+- Keep the thinking-disabled extraction path and continue tuning its latency/resource profile without removing evidence validation.
+- Continue monitoring backfill coverage for older and recent conversations, including large histories and projects.
 - Keep extraction separate from automatic promotion: a candidate should not become permanent merely because a model proposed it.
 - Retain evidence/provenance, confidence, importance, freshness, duplicate and contradiction checks.
 - Support universal, project and conversation scopes with clear retrieval boundaries.
 - Detect stale or superseded information and avoid resurrecting deleted facts.
-- Add user-facing memory review and management in Settings: inspect, edit, delete and archive memories; show source/provenance, scope and relevant freshness/expiry information.
+- Integrate the Inspector memory manager into the Phase 5 Settings centre while retaining the same scoped APIs and provenance rules.
 - Ensure deletion handles related candidates/index entries and derived summaries where necessary, without silently deleting unrelated source conversations.
 
 The existing memory subsystem is a foundation to extend, not something to discard and rebuild without evidence.
