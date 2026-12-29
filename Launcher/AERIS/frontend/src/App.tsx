@@ -681,7 +681,8 @@ function App() {
     shouldAutoScrollRef.current = true
     const target = Math.max(0, container.scrollHeight - container.clientHeight)
     programmaticScrollTargetRef.current = target
-    container.scrollTo({ top: target, behavior: 'smooth' })
+    container.scrollTop = target
+    lastMessageScrollTopRef.current = container.scrollTop
     if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
     setTopbarHidden(false)
     setShowScrollLatest(false)
@@ -742,6 +743,9 @@ function App() {
   }
 
   async function newChat() {
+    setTopbarHidden(false)
+    lastMessageScrollTopRef.current = 0
+    programmaticScrollTargetRef.current = null
     const url = new URL(window.location.href)
     url.searchParams.delete('conversation')
     window.history.replaceState({}, '', url.toString())
@@ -759,6 +763,9 @@ function App() {
   }
   async function openChat(item: Conversation) {
     if (busy) return
+    setTopbarHidden(false)
+    lastMessageScrollTopRef.current = 0
+    programmaticScrollTargetRef.current = null
     setConversationMenu(null)
     const url = new URL(window.location.href)
     url.searchParams.set('conversation', item.id)
