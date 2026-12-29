@@ -12,6 +12,7 @@ from app.api.capabilities import (
     CapabilityUpdate,
     list_capabilities,
     update_capability,
+    require_capability,
 )
 from app.api.comfyui import _require_comfyui_enabled
 from app.database import set_setting
@@ -49,6 +50,14 @@ class CapabilityApiTests(unittest.TestCase):
 
         update_capability("file_creation", CapabilityUpdate(enabled=False))
         self.assertFalse(list_capabilities()[0]["enabled"])
+
+    def test_file_creation_backend_guard_uses_persisted_permission(self):
+        with self.assertRaises(HTTPException) as raised:
+            require_capability("file_creation")
+        self.assertEqual(raised.exception.status_code, 403)
+
+        update_capability("file_creation", CapabilityUpdate(enabled=True))
+        require_capability("file_creation")
 
     def test_unknown_capability_is_rejected(self):
         with self.assertRaises(HTTPException) as raised:
