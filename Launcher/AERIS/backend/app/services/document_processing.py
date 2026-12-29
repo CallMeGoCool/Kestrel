@@ -42,10 +42,13 @@ class AttachmentProcessingError(ValueError):
 
 
 def _safe_upload_path(storage_path: str | Path) -> Path:
-    root = (DATA_ROOT / "files" / "uploads").resolve()
+    roots = (
+        (DATA_ROOT / "files" / "uploads").resolve(),
+        (DATA_ROOT / "files" / "generated").resolve(),
+    )
     candidate = Path(storage_path).resolve()
-    if root not in candidate.parents or not candidate.is_file():
-        raise AttachmentProcessingError("The attachment is missing from AERIS storage.")
+    if not any(root in candidate.parents for root in roots) or not candidate.is_file():
+        raise AttachmentProcessingError("The attachment is missing from AERIS-managed storage.")
     return candidate
 
 
