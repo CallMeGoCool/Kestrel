@@ -117,7 +117,8 @@ function fileExtension(filename: string) {
   const dot = filename.lastIndexOf('.')
   return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
 }
-function documentBlueprintPreview(blueprint: Record<string, unknown>) {
+function documentBlueprintPreview(blueprint: Record<string, unknown> | null) {
+  if (!blueprint) return ''
   const blocks = Array.isArray(blueprint.blocks) ? blueprint.blocks : []
   const parts = blocks.map((value) => {
     if (!value || typeof value !== 'object') return ''
@@ -1453,12 +1454,14 @@ function App() {
               <div className="document-creator-body">
                 <label htmlFor="document-creator-prompt">What should AERIS create?</label>
                 <textarea id="document-creator-prompt" value={documentPrompt} onChange={(event) => { setDocumentPrompt(event.target.value); setDocumentBlueprint(null) }} placeholder="Describe the document, its purpose, audience, sections, and any details it should include…" rows={5} />
-                {documentBlueprint && <div className="document-blueprint-ready">
-                  <strong>Document content prepared</strong>
-                  <span>{String(documentBlueprint.title ?? 'Untitled document')} · {Array.isArray(documentBlueprint.blocks) ? documentBlueprint.blocks.length : 0} content blocks</span>
-                  <small>Choose one or more export formats. The same content blueprint will be used for every format.</small>
-                </div>
-                <pre className="document-blueprint-preview">{documentBlueprintPreview(documentBlueprint)}</pre>}
+                {documentBlueprint && <>
+                  <div className="document-blueprint-ready">
+                    <strong>Document content prepared</strong>
+                    <span>{String(documentBlueprint.title ?? 'Untitled document')} · {Array.isArray(documentBlueprint.blocks) ? documentBlueprint.blocks.length : 0} content blocks</span>
+                    <small>Choose one or more export formats. The same content blueprint will be used for every format.</small>
+                  </div>
+                  <pre className="document-blueprint-preview">{documentBlueprintPreview(documentBlueprint)}</pre>
+                </>}
                 {documentBlueprint && <div className="document-format-picker">
                   <strong>Export formats</strong>
                   <div>
