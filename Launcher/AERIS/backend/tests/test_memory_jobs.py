@@ -212,9 +212,12 @@ class MemoryJobTests(unittest.TestCase):
 
         queued = enqueue_existing_conversations(path=self.db)
 
-        self.assertEqual(len(queued), 1)
-        self.assertEqual(queued[0]["conversation_id"], self.first["id"])
-        self.assertEqual(queued[0]["model"], "test-model")
+        self.assertEqual(len(queued), 2)
+        self.assertEqual(
+            {job["conversation_id"] for job in queued},
+            {self.first["id"], self.second["id"]},
+        )
+        self.assertTrue(all(job["model"] == "test-model" for job in queued))
 
     def test_startup_sweep_queues_unextracted_deep_summary(self):
         messages = [
