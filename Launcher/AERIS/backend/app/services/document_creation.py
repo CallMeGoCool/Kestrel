@@ -6,6 +6,7 @@ import html
 import io
 import json
 import math
+import os
 import re
 import uuid
 from pathlib import Path
@@ -205,6 +206,62 @@ def _inline_style(style: dict[str, Any]) -> str:
 
 
 def _pdf_font_name(family: str, *, bold: bool = False, italic: bool = False) -> str:
+    """Resolve a safe system font to an embedded PDF font, with built-in fallbacks."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    key = family.strip().lower()
+    windows_fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    variants = {
+        "arial": ("arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"),
+        "calibri": ("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
+        "segoe ui": ("segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"),
+        "times new roman": ("times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"),
+        "courier new": ("cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf"),
+    }
+    linux_variants = {
+        "arial": ("LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf", "LiberationSans-BoldItalic.ttf"),
+        "calibri": ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf"),
+        "segoe ui": ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf"),
+        "times new roman": ("LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf", "LiberationSerif-Italic.ttf", "LiberationSerif-BoldItalic.ttf"),
+        "courier new": ("LiberationMono-Regular.ttf", "LiberationMono-Bold.ttf", "LiberationMono-Italic.ttf", "LiberationMono-BoldItalic.ttf"),
+    }
+    win_names = variants.get(key)
+    linux_names = linux_variants.get(key, linux_variants["arial"])
+    candidates = []
+    if win_names:
+        candidates.append(tuple(windows_fonts / name for name in win_names))
+    candidates.append(tuple(Path("/usr/share/fonts/truetype/liberation2") / name for name in linux_names))
+    candidates.append(tuple(Path("/usr/share/fonts/truetype/dejavu") / name for name in linux_variants["segoe ui"]))
+    for paths in candidates:
+        regular, bold_path, italic_path, bold_italic_path = paths
+        if not regular.is_file():
+            continue
+        base_name = "AerisPDF" + re.sub(r"[^A-Za-z0-9]", "", family)[:32]
+        registered = set(pdfmetrics.getRegisteredFontNames())
+        try:
+            font_paths = {
+                "normal": regular,
+                "bold": bold_path if bold_path.is_file() else regular,
+                "italic": italic_path if italic_path.is_file() else regular,
+                "boldItalic": bold_italic_path if bold_italic_path.is_file() else (bold_path if bold_path.is_file() else regular),
+            }
+            for variant, font_path in font_paths.items():
+                font_name = base_name + variant
+                if font_name not in registered:
+                    pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+            pdfmetrics.registerFontFamily(
+                base_name,
+                normal=base_name + "normal",
+                bold=base_name + "bold",
+                italic=base_name + "italic",
+                boldItalic=base_name + "boldItalic",
+            )
+            variant = "boldItalic" if bold and italic else "bold" if bold else "italic" if italic else "normal"
+            return base_name + variant
+        except Exception:
+            continue
+
     base = family if family in {"Helvetica", "Times-Roman", "Courier"} else "Helvetica"
     if base == "Times-Roman":
         return "Times-BoldItalic" if bold and italic else "Times-Bold" if bold else "Times-Italic" if italic else "Times-Roman"
