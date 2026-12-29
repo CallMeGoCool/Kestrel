@@ -180,8 +180,22 @@ def enqueue_existing_conversations(
                 else 0
             )
 
+            latest_message_sequence = conn.execute(
+                """
+                SELECT COALESCE(MAX(sequence_number), 0) AS latest_sequence
+                FROM messages
+                WHERE conversation_id = ?
+                  AND role IN ('user', 'assistant')
+                """,
+                (conversation_id,),
+            ).fetchone()["latest_sequence"]
+            latest_message_sequence = int(latest_message_sequence or 0)
+
             summary_due = pending_messages >= min_unprocessed_messages
-            extraction_due = summary_sequence > memory_sequence
+            # Memory backfill is independent of summary availability. This
+            # includes short and older conversations that have never generated
+            # a summary segment.
+            extraction_due = latest_message_sequence > memory_sequence
             if not summary_due and not extraction_due:
                 continue
 
