@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import './App.css'
 import MessageRenderer from './MessageRenderer'
 import ComfyUIPanel from './ComfyUIPanel'
+import MemoryPanel from './MemoryPanel'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 const MAX_PENDING_ATTACHMENTS = 8
@@ -248,7 +249,6 @@ function App() {
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
   const [summary, setSummary] = useState<unknown>(null)
   const [projectSummaries, setProjectSummaries] = useState<ProjectSummary[]>([])
-  const [memories, setMemories] = useState<Record<string, unknown>[]>([])
   const [loading, setLoading] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const messageScrollRef = useRef<HTMLElement | null>(null)
@@ -397,15 +397,13 @@ function App() {
     try {
       const results = await Promise.all([
         api<{ summary?: unknown }>('/inspect/' + id + '/summary'),
-        api<{ memories: Record<string, unknown>[] }>('/inspect/' + id + '/memories'),
         projectId
           ? api<{ summaries: ProjectSummary[] }>('/projects/' + projectId + '/summary').catch(() => ({ summaries: [] as ProjectSummary[] }))
           : Promise.resolve({ summaries: [] as ProjectSummary[] }),
       ])
       setSummary(results[0].summary ?? null)
-      setMemories(results[1].memories ?? [])
-      setProjectSummaries(results[2].summaries ?? [])
-    } catch { setSummary(null); setMemories([]); setProjectSummaries([]) }
+      setProjectSummaries(results[1].summaries ?? [])
+    } catch { setSummary(null); setProjectSummaries([]) }
   }, [])
 
   useEffect(() => {
@@ -1297,7 +1295,7 @@ function App() {
         <div className="inspector-content">
           {tab === 'context' && <><div className="inspector-section-title">ACTIVE CONFIGURATION</div><div className="detail-row"><span>Assistant</span><strong>{activeProfileName}</strong></div><div className="detail-row"><span>Model</span><strong title={model}>{model || '—'}</strong></div><div className="detail-row"><span>Thinking</span><strong>{thinking ? 'Enabled' : 'Disabled'}</strong></div><div className="detail-row"><span>Context limit</span><strong>{effectiveContext.toLocaleString()} tokens</strong></div><div className="inspector-divider" /><div className="inspector-section-title">LAST GENERATION</div><div className="detail-row"><span>Prompt tokens</span><strong>{usage?.prompt_eval_count?.toLocaleString() ?? '—'}</strong></div><div className="detail-row"><span>Output tokens</span><strong>{usage?.eval_count?.toLocaleString() ?? '—'}</strong></div><div className="detail-row"><span>Model load</span><strong>{duration(usage?.load_duration)}</strong></div><div className="detail-row"><span>Total time</span><strong>{duration(usage?.total_duration)}</strong></div></>}
           {tab === 'summary' && <><div className="inspector-section-title">CONVERSATION SUMMARY</div>{summary ? <pre className="inspector-pre">{typeof summary === 'string' ? summary : JSON.stringify(summary, null, 2)}</pre> : <div className="inspector-empty"><span>◫</span><strong>No summary available yet</strong><p>As the conversation grows, AERIS creates and consolidates summaries in the background.</p></div>}{active?.project_id && <><div className="inspector-divider" /><div className="inspector-section-title">PROJECT CONTEXT</div>{projectSummaries.length ? projectSummaries.map((item) => <section className="project-summary-card" key={item.layer}><div><strong>{item.layer === 'quick' ? 'Quick summary' : 'Deep summary'}</strong><small>{item.updated_at ? new Date(item.updated_at).toLocaleString() : 'Project context'}</small></div><pre className="inspector-pre">{item.content}</pre></section>) : <div className="inspector-empty"><span>▰</span><strong>Project summary is building</strong><p>As conversations in this project are summarised, AERIS will consolidate their shared context here.</p></div>}</>}</>}
-          {tab === 'memory' && <><div className="inspector-section-title">ACCESSIBLE MEMORIES · {memories.length}</div>{memories.length ? memories.map((item, index) => <div className="memory-card" key={String(item.id ?? index)}><span>{String(item.category ?? 'MEMORY')}</span><p>{String(item.content ?? '')}</p><small>{String(item.scope_type ?? 'scoped')}</small></div>) : <div className="inspector-empty"><span>◈</span><strong>No memories to show</strong><p>Relevant validated memories will appear here when available.</p></div>}</>}
+          {tab === 'memory' && <MemoryPanel conversationId={active?.id ?? null} />}
         </div>
         <div className="inspector-footer"><div className="footer-status"><i className={connection === 'online' ? 'online' : ''} /><span>Backend {connection === 'online' ? 'connected' : connection}</span></div><span>AERIS · V1</span></div>
       </aside>
