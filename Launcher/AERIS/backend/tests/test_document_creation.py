@@ -74,6 +74,8 @@ class DocumentCreationTests(unittest.TestCase):
         with self.assertRaises(DocumentCreationError):
             validate_blueprint({"version": 1, "title": "No", "style": {"font_size": 100}, "blocks": [{"type": "paragraph", "text": "x"}]})
         with self.assertRaises(DocumentCreationError):
+            validate_blueprint({"version": 1, "title": "No", "style": {"font_family": "Arial; background:url(x)"}, "blocks": [{"type": "paragraph", "text": "x"}]})
+        with self.assertRaises(DocumentCreationError):
             validate_blueprint({"version": 1, "title": "No", "blocks": [{"type": "chart", "chart_type": "pie", "categories": ["A"], "series": [{"name": "x", "values": [-1]}]}]})
 
     def test_markdown_text_html_and_csv_are_deterministic(self):
