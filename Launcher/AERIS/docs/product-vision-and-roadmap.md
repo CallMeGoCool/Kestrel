@@ -237,7 +237,7 @@ The model-preparation and rendering endpoints both enforce the persisted File Cr
 
 #### 6.7 Image Studio and ComfyUI activation rule
 
-Image Studio is the single user-facing switch for the image-generation subsystem. There must not be a second ComfyUI toggle. Disabling Image Studio hides its UI and means AERIS does not start, call or otherwise interact with ComfyUI. Enabling Image Studio permits AERIS to access ComfyUI; a later lifecycle integration will let AERIS launch and stop the service it owns. ComfyUI is an implementation dependency, not a separately managed user-facing feature.
+Image Studio is the single user-facing switch for the image-generation subsystem. There must not be a second ComfyUI toggle. This rule is now implemented in source: the public tool registry exposes Image Studio rather than ComfyUI, the Settings panel owns the single toggle, the top-bar and composer image controls disappear when disabled, all ComfyUI routes are permission-gated, and AERIS skips ComfyUI startup probing/reconciliation while disabled. Existing installations with the legacy `comfyui` setting are read compatibly and migrate to the new `image_studio` key when saved. Enabling Image Studio permits AERIS to access ComfyUI; a later lifecycle integration will let AERIS launch and stop the service it owns. ComfyUI is an implementation dependency, not a separately managed user-facing feature. Backend CI run #1021 passed 411 tests with 3 skipped.
 
 ### Phase 7 — Standalone integration, packaging and consolidated verification
 
