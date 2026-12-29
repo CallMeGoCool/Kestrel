@@ -261,7 +261,7 @@ async def extract_memory_candidates(
                     "role": "user",
                     "content": (
                         "The previous memory extraction response was not valid JSON. "
-                        "Correct only its JSON syntax:\\n\\n"
+                        "Correct only its JSON syntax:\n\n"
                         + response_text[:16_000]
                     ),
                 },
