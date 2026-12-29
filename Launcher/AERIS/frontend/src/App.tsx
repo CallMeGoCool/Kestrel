@@ -117,6 +117,27 @@ function fileExtension(filename: string) {
   const dot = filename.lastIndexOf('.')
   return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
 }
+
+function isExplicitDocumentCreationRequest(prompt: string) {
+  const value = prompt.trim().toLowerCase()
+  if (!value || /^(how|what|why|when|where)\\b/.test(value)) return false
+  if (/\\b(?:don't|do not|never|stop)\\b.{0,50}\\b(?:create|make|generate)\\b/.test(value)) return false
+  return /\\b(?:create|make|generate|produce|export|save|prepare)\\b.{0,100}\\b(?:file|document|docx|pdf|txt|text file|markdown|\\bmd\\b|csv|html|spreadsheet|workbook|xlsx|presentation)\\b/.test(value)
+}
+
+function documentFormatsFromPrompt(prompt: string) {
+  const value = prompt.toLowerCase()
+  const formats = [
+    { format: 'txt', pattern: /\\b(?:txt|text file|plain text)\\b|\\.txt\\b/ },
+    { format: 'md', pattern: /\\b(?:markdown|md file)\\b|\\.md\\b/ },
+    { format: 'pdf', pattern: /\\bpdf\\b|\\.pdf\\b/ },
+    { format: 'docx', pattern: /\\b(?:docx|word document)\\b|\\.docx\\b/ },
+    { format: 'xlsx', pattern: /\\b(?:xlsx|excel workbook|spreadsheet)\\b|\\.xlsx\\b/ },
+    { format: 'csv', pattern: /\\bcsv\\b|\\.csv\\b/ },
+    { format: 'html', pattern: /\\bhtml\\b|\\.html\\b/ },
+  ].filter((item) => item.pattern.test(value)).map((item) => item.format)
+  return formats.length ? formats : ['docx']
+}
 function documentBlueprintSupportsCsv(blueprint: Record<string, unknown> | null) {
   if (!blueprint || !Array.isArray(blueprint.blocks)) return false
   const blocks = blueprint.blocks.filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === 'object')
@@ -925,6 +946,17 @@ function App() {
     const chosenExistingIds = persistUserMessage ? selectedExistingAttachmentIds : []
     const content = typedContent || (queuedAttachments.length || chosenExistingIds.length ? 'Please review the attached file(s).' : '')
     if ((!content && !queuedAttachments.length && !chosenExistingIds.length) || busy || !model) return
+    if (
+      persistUserMessage
+      && typedContent
+      && !queuedAttachments.length
+      && !chosenExistingIds.length
+      && !imageMode
+      && isExplicitDocumentCreationRequest(typedContent)
+    ) {
+      await startDocumentCreationFromPrompt(typedContent)
+      return
+    }
     if (persistUserMessage && imageMode && !imageStudioEnabled) {
       setError('Image Studio is disabled. Enable it in Settings → Capabilities first.')
       return
@@ -1193,6 +1225,63 @@ function App() {
         }
       },
     })
+  }
+
+  async function startDocumentCreationFromPrompt(prompt: string) {
+    try {
+      const capabilities = await api<{ id: string; enabled: boolean }[]>('/capabilities')
+      if (!capabilities.some((item) => item.id === 'file_creation' && item.enabled)) {
+        setError('File Creation is disabled. Enable it in Settings → Capabilities to create documents.')
+        setSettingsOpen(true)
+        return
+      }
+
+      let conversation = active
+      if (!conversation) {
+        conversation = await api<Conversation>('/conversations', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: 'Document · ' + prompt.trim().slice(0, 54),
+            model,
+            assistant_profile_id: profile || null,
+            project_id: selectedProjectId,
+          }),
+        })
+        setActive(conversation)
+        setMessages([])
+        setUsage(null)
+        setSummary(null)
+        setProjectSummaries([])
+        setTab('context')
+        const url = new URL(window.location.href)
+        url.searchParams.set('conversation', conversation.id)
+        window.history.replaceState({}, '', url.toString())
+        setConversations((items) => [conversation as Conversation, ...items.filter((item) => item.id !== conversation?.id)])
+        void refreshProjects()
+      }
+
+      setDraft('')
+      setError('')
+      setDocumentPrompt(prompt)
+      setDocumentBlueprint(null)
+      setDocumentFormats(documentFormatsFromPrompt(prompt))
+      setDocumentCreatorError('')
+      setDocumentCreatorOpen(true)
+      setDocumentCreatorBusy(true)
+      try {
+        const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + conversation.id + '/generated/blueprint', {
+          method: 'POST',
+          body: JSON.stringify({ prompt }),
+        })
+        setDocumentBlueprint(result.blueprint)
+      } catch (reason) {
+        setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not prepare the document.')
+      } finally {
+        setDocumentCreatorBusy(false)
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not start document creation.')
+    }
   }
 
   async function openDocumentCreator() {
