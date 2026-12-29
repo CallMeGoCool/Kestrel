@@ -176,50 +176,126 @@ def validate_blueprint(value: Any) -> dict[str, Any]:
     style.setdefault("margins", {"top": 18.0, "right": 18.0, "bottom": 18.0, "left": 18.0})
     return {"version": 1, "title": title.strip(), "metadata": metadata, "style": style, "blocks": clean}
 
+def _chart_table_rows(block: dict[str, Any]) -> tuple[list[str], list[list[str]]]:
+    headers = ["Category"] + [item["name"] for item in block["series"]]
+    rows = [
+        [category] + [str(item["values"][index]) for item in block["series"]]
+        for index, category in enumerate(block["categories"])
+    ]
+    return headers, rows
+
+
+def _inline_style(style: dict[str, Any]) -> str:
+    rules = []
+    if style.get("font_family"):
+        rules.append("font-family:" + style["font_family"])
+    if style.get("font_size"):
+        rules.append("font-size:" + str(style["font_size"]) + "pt")
+    if style.get("color"):
+        rules.append("color:" + style["color"])
+    if style.get("background_color"):
+        rules.append("background-color:" + style["background_color"])
+    if style.get("bold"):
+        rules.append("font-weight:700")
+    if style.get("italic"):
+        rules.append("font-style:italic")
+    if style.get("alignment"):
+        rules.append("text-align:" + style["alignment"])
+    return ";".join(rules)
+
+
 def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, str, str]:
     doc = validate_blueprint(value)
     fmt = output_format.lower().lstrip(".")
     if fmt not in SUPPORTED_FORMATS:
         raise DocumentCreationError("Unsupported output format.")
+    style = doc["style"]
+
     if fmt == "md":
         out = [f"# {doc['title']}", ""]
         for block in doc["blocks"]:
             kind = block["type"]
-            if kind == "heading": out += ["#" * block["level"] + " " + block["text"], ""]
-            elif kind in {"paragraph", "quote", "code"}: out += [block["text"], ""]
-            elif kind == "list": out += [f"{i}. {item}" if block["ordered"] else f"- {item}" for i, item in enumerate(block["items"], 1)] + [""]
+            if kind == "heading":
+                out += ["#" * block["level"] + " " + block["text"], ""]
+            elif kind in {"paragraph", "quote", "code"}:
+                out += [block["text"], ""]
+            elif kind == "list":
+                out += [f"{i}. {item}" if block["ordered"] else f"- {item}" for i, item in enumerate(block["items"], 1)] + [""]
             elif kind == "table":
                 out += ["| " + " | ".join(block["headers"]) + " |", "| " + " | ".join("---" for _ in block["headers"]) + " |"]
                 out += ["| " + " | ".join(row) + " |" for row in block["rows"]] + [""]
-            elif kind == "divider": out += ["---", ""]
-            elif kind == "page_break": out += ["<!-- page break -->", ""]
+            elif kind == "chart":
+                headers, rows = _chart_table_rows(block)
+                out += [f"**{block['title'] or 'Chart data'}**", "", "| " + " | ".join(headers) + " |", "| " + " | ".join("---" for _ in headers) + " |"]
+                out += ["| " + " | ".join(row) + " |" for row in rows] + [""]
+            elif kind == "divider":
+                out += ["---", ""]
+            elif kind == "page_break":
+                out += ["<!-- page break -->", ""]
         return ("\n".join(out).rstrip() + "\n").encode("utf-8"), "text/markdown; charset=utf-8", ".md"
+
     if fmt == "txt":
         out = [doc["title"], "=" * len(doc["title"]), ""]
         for block in doc["blocks"]:
-            if block["type"] in {"paragraph", "heading", "quote", "code"}: out += [block["text"], ""]
-            elif block["type"] == "list": out += ["- " + x for x in block["items"]] + [""]
-            elif block["type"] == "table": out += [" | ".join(block["headers"])] + [" | ".join(row) for row in block["rows"]] + [""]
-            else: out += ["-" * 40, ""]
+            kind = block["type"]
+            if kind in {"paragraph", "heading", "quote", "code"}:
+                out += [block["text"], ""]
+            elif kind == "list":
+                out += ["- " + x for x in block["items"]] + [""]
+            elif kind == "table":
+                out += [" | ".join(block["headers"])] + [" | ".join(row) for row in block["rows"]] + [""]
+            elif kind == "chart":
+                headers, rows = _chart_table_rows(block)
+                out += [block["title"] or "Chart data", " | ".join(headers)] + [" | ".join(row) for row in rows] + [""]
+            else:
+                out += ["-" * 40, ""]
         return ("\n".join(out).rstrip() + "\n").encode("utf-8"), "text/plain; charset=utf-8", ".txt"
+
     if fmt == "html":
-        out = ["<!doctype html><html><head><meta charset=\"utf-8\"><title>" + html.escape(doc["title"]) + "</title></head><body><h1>" + html.escape(doc["title"]) + "</h1>"]
+        font_family = html.escape(style["font_family"], quote=True)
+        css = (
+            "body{font-family:" + font_family + ";font-size:" + str(style["font_size"]) + "pt;color:" + style["color"] + ";"
+            "max-width:900px;margin:40px auto;padding:0 24px;line-height:1.6}"
+            "h1,h2,h3{color:" + style["accent_color"] + "}"
+            "table{border-collapse:collapse;width:100%;margin:1em 0}"
+            "th,td{border:1px solid #CCD2DA;padding:8px;text-align:left}"
+            "th{background:" + style["accent_color"] + ";color:white}"
+            "blockquote{border-left:3px solid " + style["accent_color"] + ";padding-left:1em}"
+            "pre{white-space:pre-wrap;background:#F4F5F7;padding:1em;border-radius:8px}"
+            ".page-break{break-before:page}"
+        )
+        out = ["<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + html.escape(doc["title"]) + "</title><style>" + css + "</style></head><body><h1>" + html.escape(doc["title"]) + "</h1>"]
         for block in doc["blocks"]:
             kind = block["type"]
-            if kind == "heading": out.append(f"<h{block['level']}>" + html.escape(block["text"]) + f"</h{block['level']}>")
-            elif kind == "paragraph": out.append("<p>" + html.escape(block["text"]) + "</p>")
-            elif kind == "quote": out.append("<blockquote>" + html.escape(block["text"]) + "</blockquote>")
-            elif kind == "code": out.append("<pre><code>" + html.escape(block["text"]) + "</code></pre>")
+            inline = _inline_style(block.get("style", {}))
+            attr = ' style="' + html.escape(inline, quote=True) + '"' if inline else ""
+            if kind == "heading":
+                out.append(f"<h{block['level']}{attr}>" + html.escape(block["text"]) + f"</h{block['level']}>")
+            elif kind == "paragraph":
+                out.append("<p" + attr + ">" + html.escape(block["text"]).replace("\n", "<br>") + "</p>")
+            elif kind == "quote":
+                out.append("<blockquote" + attr + ">" + html.escape(block["text"]).replace("\n", "<br>") + "</blockquote>")
+            elif kind == "code":
+                out.append("<pre" + attr + "><code>" + html.escape(block["text"]) + "</code></pre>")
             elif kind == "list":
                 tag = "ol" if block["ordered"] else "ul"
-                out.append("<" + tag + ">" + "".join("<li>" + html.escape(x) + "</li>" for x in block["items"]) + "</" + tag + ">")
+                out.append("<" + tag + attr + ">" + "".join("<li>" + html.escape(x) + "</li>" for x in block["items"]) + "</" + tag + ">")
             elif kind == "table":
                 out.append("<table><thead><tr>" + "".join("<th>" + html.escape(x) + "</th>" for x in block["headers"]) + "</tr></thead><tbody>")
                 out += ["<tr>" + "".join("<td>" + html.escape(x) + "</td>" for x in row) + "</tr>" for row in block["rows"]]
                 out.append("</tbody></table>")
-            elif kind == "divider": out.append("<hr>")
-            elif kind == "page_break": out.append("<div style=\"break-before:page\"></div>")
+            elif kind == "chart":
+                from app.services.chart_rendering import render_chart_png
+                import base64
+                png = render_chart_png(block, style["accent_color"])
+                encoded = base64.b64encode(png).decode("ascii")
+                out.append("<figure><img alt=\"" + html.escape(block["title"] or "Chart", quote=True) + "\" style=\"max-width:100%;height:auto\" src=\"data:image/png;base64," + encoded + "\"><figcaption>" + html.escape(block["title"] or "Chart") + "</figcaption></figure>")
+            elif kind == "divider":
+                out.append("<hr>")
+            elif kind == "page_break":
+                out.append('<div class="page-break"></div>')
         return ("\n".join(out + ["</body></html>"])).encode("utf-8"), "text/html; charset=utf-8", ".html"
+
     if fmt == "csv":
         tables = [b for b in doc["blocks"] if b["type"] == "table"]
         if len(tables) != 1 or any(b["type"] not in {"table", "heading"} for b in doc["blocks"]):
@@ -229,96 +305,215 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
         writer.writerow(tables[0]["headers"])
         writer.writerows(tables[0]["rows"])
         return stream.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8", ".csv"
+
     if fmt == "docx":
         try:
             from docx import Document
-            from docx.shared import Pt
+            from docx.shared import Inches, Pt, RGBColor
         except ImportError as exc:
             raise DocumentCreationError("DOCX export requires python-docx; install requirements-file-creation.txt.") from exc
         document = Document()
-        document.add_heading(doc["title"], 0)
+        section = document.sections[0]
+        section.top_margin = Inches(style["margins"]["top"] / 25.4)
+        section.right_margin = Inches(style["margins"]["right"] / 25.4)
+        section.bottom_margin = Inches(style["margins"]["bottom"] / 25.4)
+        section.left_margin = Inches(style["margins"]["left"] / 25.4)
+        if style["orientation"] == "landscape":
+            from docx.enum.section import WD_ORIENT
+            section.orientation = WD_ORIENT.LANDSCAPE
+            section.page_width, section.page_height = section.page_height, section.page_width
+        normal = document.styles["Normal"]
+        normal.font.name = style["font_family"]
+        normal.font.size = Pt(style["font_size"])
+        normal.font.color.rgb = RGBColor.from_string(style["color"].lstrip("#"))
+
+        def apply_docx_style(paragraph, block_style):
+            merged = {**style, **block_style}
+            from docx.enum.text import WD_ALIGN_PARAGRAPH
+            alignment = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT, "justify": WD_ALIGN_PARAGRAPH.JUSTIFY}
+            if merged.get("alignment"):
+                paragraph.alignment = alignment[merged["alignment"]]
+            for run in paragraph.runs:
+                run.font.name = merged.get("font_family", style["font_family"])
+                run.font.size = Pt(merged.get("font_size", style["font_size"]))
+                run.font.color.rgb = RGBColor.from_string(merged.get("color", style["color"]).lstrip("#"))
+                if "bold" in merged:
+                    run.bold = merged["bold"]
+                if "italic" in merged:
+                    run.italic = merged["italic"]
+
+        title_paragraph = document.add_heading(doc["title"], 0)
+        apply_docx_style(title_paragraph, {})
         for block in doc["blocks"]:
             kind = block["type"]
-            if kind == "heading": document.add_heading(block["text"], level=block["level"])
-            elif kind == "paragraph": document.add_paragraph(block["text"])
-            elif kind == "quote": document.add_paragraph(block["text"], style="Quote")
+            block_style = block.get("style", {})
+            if kind == "heading":
+                paragraph = document.add_heading(block["text"], level=block["level"])
+                apply_docx_style(paragraph, block_style)
+            elif kind == "paragraph":
+                paragraph = document.add_paragraph(block["text"])
+                apply_docx_style(paragraph, block_style)
+            elif kind == "quote":
+                paragraph = document.add_paragraph(block["text"], style="Quote")
+                apply_docx_style(paragraph, block_style)
             elif kind == "code":
-                run = document.add_paragraph().add_run(block["text"])
+                paragraph = document.add_paragraph()
+                run = paragraph.add_run(block["text"])
                 run.font.name = "Consolas"
-                run.font.size = Pt(9)
+                run.font.size = Pt(block_style.get("font_size", 9))
+                apply_docx_style(paragraph, block_style)
             elif kind == "list":
-                for item in block["items"]: document.add_paragraph(item, style="List Number" if block["ordered"] else "List Bullet")
+                for item in block["items"]:
+                    paragraph = document.add_paragraph(item, style="List Number" if block["ordered"] else "List Bullet")
+                    apply_docx_style(paragraph, block_style)
             elif kind == "table":
                 table = document.add_table(rows=1, cols=len(block["headers"]))
                 table.style = "Light Shading Accent 1"
-                for cell, text in zip(table.rows[0].cells, block["headers"]): cell.text = text
+                for cell, text in zip(table.rows[0].cells, block["headers"]):
+                    cell.text = text
                 for row in block["rows"]:
                     cells = table.add_row().cells
-                    for cell, text in zip(cells, row): cell.text = text
-            elif kind == "divider": document.add_paragraph("─" * 40)
-            elif kind == "page_break": document.add_page_break()
+                    for cell, text in zip(cells, row):
+                        cell.text = text
+                for row in table.rows:
+                    for cell in row.cells:
+                        for paragraph in cell.paragraphs:
+                            apply_docx_style(paragraph, block_style)
+            elif kind == "chart":
+                from app.services.chart_rendering import render_chart_png
+                paragraph = document.add_paragraph(block["title"] or "Chart")
+                apply_docx_style(paragraph, block_style)
+                document.add_picture(io.BytesIO(render_chart_png(block, style["accent_color"])), width=Inches(6.0))
+            elif kind == "divider":
+                document.add_paragraph("─" * 40)
+            elif kind == "page_break":
+                document.add_page_break()
         buffer = io.BytesIO()
         document.save(buffer)
         return buffer.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"
+
     if fmt == "xlsx":
         try:
             from openpyxl import Workbook
             from openpyxl.styles import Font, PatternFill
+            from openpyxl.chart import BarChart, LineChart, PieChart, Reference
         except ImportError as exc:
             raise DocumentCreationError("XLSX export requires openpyxl; install requirements-file-creation.txt.") from exc
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = "Document"
         sheet.append([doc["title"]])
-        sheet["A1"].font = Font(bold=True, size=16)
+        sheet["A1"].font = Font(name=style["font_family"], bold=True, size=16, color=style["accent_color"].lstrip("#"))
         for block in doc["blocks"]:
-            if block["type"] == "table":
+            kind = block["type"]
+            if kind == "table":
                 sheet.append([])
                 sheet.append(block["headers"])
                 for cell in sheet[sheet.max_row]:
-                    cell.font = Font(bold=True, color="FFFFFF")
-                    cell.fill = PatternFill("solid", fgColor="344054")
-                for row in block["rows"]: sheet.append(row)
-            elif block["type"] in {"paragraph", "heading", "quote", "code"}: sheet.append([block["text"]])
-            elif block["type"] == "list":
-                for item in block["items"]: sheet.append([item])
+                    cell.font = Font(name=style["font_family"], bold=True, color="FFFFFF")
+                    cell.fill = PatternFill("solid", fgColor=style["accent_color"].lstrip("#"))
+                for row in block["rows"]:
+                    sheet.append(row)
+            elif kind == "chart":
+                sheet.append([])
+                start_row = sheet.max_row + 1
+                headers, rows = _chart_table_rows(block)
+                sheet.append(headers)
+                for row in rows:
+                    sheet.append([row[0]] + [float(value) for value in row[1:]])
+                if block["chart_type"] == "bar":
+                    chart = BarChart()
+                    chart.type = "col"
+                elif block["chart_type"] == "line":
+                    chart = LineChart()
+                else:
+                    chart = PieChart()
+                data = Reference(sheet, min_col=2, max_col=len(headers), min_row=start_row, max_row=start_row + len(rows))
+                cats = Reference(sheet, min_col=1, min_row=start_row + 1, max_row=start_row + len(rows))
+                chart.add_data(data, titles_from_data=True)
+                chart.set_categories(cats)
+                chart.title = block["title"] or "Chart"
+                chart.height = 8
+                chart.width = 16
+                sheet.add_chart(chart, "A" + str(sheet.max_row + 2))
+            elif kind in {"paragraph", "heading", "quote", "code"}:
+                sheet.append([block["text"]])
+            elif kind == "list":
+                for item in block["items"]:
+                    sheet.append([item])
+            elif kind in {"divider", "page_break"}:
+                sheet.append([])
         for column in sheet.columns:
             letter = column[0].column_letter
-            sheet.column_dimensions[letter].width = min(60, max(12, max(len(str(c.value or "")) for c in column) + 2))
+            width = min(60, max(12, max(len(str(c.value or "")) for c in column) + 2))
+            sheet.column_dimensions[letter].width = width
         buffer = io.BytesIO()
         workbook.save(buffer)
         return buffer.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"
+
     if fmt == "pdf":
         try:
             from reportlab.lib import colors
-            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.pagesizes import A4, letter, landscape
             from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
             from reportlab.lib.units import mm
-            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Preformatted
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Preformatted, Image, HRFlowable
         except ImportError as exc:
             raise DocumentCreationError("PDF export requires reportlab; install requirements-file-creation.txt.") from exc
+        page = A4 if style["page_size"] == "A4" else letter
+        if style["orientation"] == "landscape":
+            page = landscape(page)
         buffer = io.BytesIO()
-        pdf = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18*mm, leftMargin=18*mm, topMargin=18*mm, bottomMargin=18*mm)
+        pdf = SimpleDocTemplate(buffer, pagesize=page, rightMargin=style["margins"]["right"] * mm, leftMargin=style["margins"]["left"] * mm, topMargin=style["margins"]["top"] * mm, bottomMargin=style["margins"]["bottom"] * mm)
         styles = getSampleStyleSheet()
         styles.add(ParagraphStyle(name="AerisCode", parent=styles["Code"], fontName="Courier", fontSize=8, leading=10))
         styles.add(ParagraphStyle(name="AerisQuote", parent=styles["BodyText"], leftIndent=12, textColor=colors.HexColor("#475467")))
+        styles["BodyText"].fontSize = style["font_size"]
+        styles["BodyText"].leading = style["font_size"] * 1.45
+        styles["BodyText"].textColor = colors.HexColor(style["color"])
+        styles["Heading1"].textColor = colors.HexColor(style["accent_color"])
+        styles["Heading2"].textColor = colors.HexColor(style["accent_color"])
+        styles["Heading3"].textColor = colors.HexColor(style["accent_color"])
         story = [Paragraph(html.escape(doc["title"]), styles["Title"]), Spacer(1, 8)]
         for block in doc["blocks"]:
             kind = block["type"]
-            if kind == "heading": story.append(Paragraph(html.escape(block["text"]), styles["Heading" + str(min(block["level"], 3))]))
-            elif kind == "paragraph": story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), styles["BodyText"]))
-            elif kind == "quote": story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), styles["AerisQuote"]))
-            elif kind == "code": story.append(Preformatted(block["text"], styles["AerisCode"]))
+            block_style = block.get("style", {})
+            paragraph_style = ParagraphStyle(
+                name="AerisBlock" + str(len(story)),
+                parent=styles["BodyText"],
+                fontSize=block_style.get("font_size", style["font_size"]),
+                textColor=colors.HexColor(block_style.get("color", style["color"])),
+                alignment={"left": 0, "center": 1, "right": 2, "justify": 4}.get(block_style.get("alignment", "left"), 0),
+                fontName="Helvetica-Bold" if block_style.get("bold") else "Helvetica-Oblique" if block_style.get("italic") else "Helvetica",
+            )
+            if kind == "heading":
+                story.append(Paragraph(html.escape(block["text"]), styles["Heading" + str(min(block["level"], 3))]))
+            elif kind == "paragraph":
+                story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), paragraph_style))
+            elif kind == "quote":
+                story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), styles["AerisQuote"]))
+            elif kind == "code":
+                story.append(Preformatted(block["text"], styles["AerisCode"]))
             elif kind == "list":
-                story.extend(Paragraph(("&#8226; " if not block["ordered"] else str(i) + ". ") + html.escape(item), styles["BodyText"]) for i, item in enumerate(block["items"], 1))
+                story.extend(Paragraph(("&#8226; " if not block["ordered"] else str(i) + ". ") + html.escape(item), paragraph_style) for i, item in enumerate(block["items"], 1))
             elif kind == "table":
-                data = [[Paragraph(html.escape(x), styles["BodyText"]) for x in block["headers"]]]
-                data += [[Paragraph(html.escape(x), styles["BodyText"]) for x in row] for row in block["rows"]]
+                headers = block["headers"]
+                rows = block["rows"]
+                data = [[Paragraph(html.escape(x), styles["BodyText"]) for x in headers]]
+                data += [[Paragraph(html.escape(x), styles["BodyText"]) for x in row] for row in rows]
                 table = Table(data, repeatRows=1)
-                table.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), colors.HexColor("#344054")), ("TEXTCOLOR", (0,0), (-1,0), colors.white), ("GRID", (0,0), (-1,-1), .4, colors.HexColor("#D0D5DD")), ("VALIGN", (0,0), (-1,-1), "TOP"), ("PADDING", (0,0), (-1,-1), 6)]))
+                table.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), colors.HexColor(style["accent_color"])), ("TEXTCOLOR", (0,0), (-1,0), colors.white), ("GRID", (0,0), (-1,-1), .4, colors.HexColor("#D0D5DD")), ("VALIGN", (0,0), (-1,-1), "TOP"), ("PADDING", (0,0), (-1,-1), 6)]))
                 story += [table, Spacer(1, 8)]
-            elif kind == "divider": story.append(Spacer(1, 10))
-            elif kind == "page_break": story.append(PageBreak())
+            elif kind == "chart":
+                from app.services.chart_rendering import render_chart_png
+                if block["title"]:
+                    story.append(Paragraph(html.escape(block["title"]), styles["Heading3"]))
+                story.append(Image(io.BytesIO(render_chart_png(block, style["accent_color"])), width=165*mm, height=92.8*mm))
+                story.append(Spacer(1, 8))
+            elif kind == "divider":
+                story.append(HRFlowable(width="100%", thickness=0.7, color=colors.HexColor("#98A2B3")))
+            elif kind == "page_break":
+                story.append(PageBreak())
         pdf.build(story)
         return buffer.getvalue(), "application/pdf", ".pdf"
     raise DocumentCreationError("Unsupported output format.")
