@@ -1,5 +1,7 @@
 """Tests for deterministic document blueprints and generated-file lifecycle."""
+import asyncio
 import importlib.util
+import json
 import os
 import tempfile
 import unittest
@@ -11,7 +13,8 @@ from fastapi import HTTPException
 from app.chat.conversations import create_conversation
 from app.database import initialize_database
 from app.api.capabilities import CapabilityUpdate, update_capability
-from app.api.files import GeneratedDocumentCreate, create_generated_conversation_file
+from app.api.files import (GeneratedBlueprintRequest, GeneratedDocumentCreate, create_generated_conversation_file, prepare_generated_document_blueprint)
+from app.models.base import ChatChunk
 from app.services import document_creation
 from app.services.document_creation import (
     DocumentCreationError,
@@ -103,6 +106,29 @@ class DocumentCreationTests(unittest.TestCase):
         update_capability("file_creation", CapabilityUpdate(enabled=True))
         item = create_generated_conversation_file(self.conversation["id"], payload)
         self.assertEqual(item["kind"], "generated")
+
+    def test_blueprint_generation_uses_selected_conversation_model(self):
+        conversation = create_conversation(model="test-model", path=self.db)
+        update_capability("file_creation", CapabilityUpdate(enabled=True))
+
+        class StubProvider:
+            request = None
+
+            async def chat(self, request):
+                self.request = request
+                yield ChatChunk(content=json.dumps(BLUEPRINT), done=True)
+
+        stub = StubProvider()
+        with patch("app.api.chat.provider", stub):
+            result = asyncio.run(prepare_generated_document_blueprint(
+                conversation["id"],
+                GeneratedBlueprintRequest(prompt="Create a concise quarterly report."),
+            ))
+        self.assertEqual(result["model"], "test-model")
+        self.assertEqual(result["blueprint"]["title"], "Quarterly Report")
+        self.assertEqual(stub.request.model, "test-model")
+        self.assertFalse(stub.request.stream)
+        self.assertFalse(stub.request.think)
 
     def test_optional_renderers_create_valid_container_files_when_installed(self):
         for fmt, module, signature in (
