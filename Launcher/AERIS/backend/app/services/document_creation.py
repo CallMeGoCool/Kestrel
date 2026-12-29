@@ -28,7 +28,7 @@ def _validate_style(value: Any, *, block_index: int | None = None) -> dict[str, 
     style: dict[str, Any] = {}
     font_family = value.get("font_family")
     if font_family is not None:
-        if not isinstance(font_family, str) or not font_family.strip() or len(font_family) > 80 or any(char in font_family for char in "/\\\\<>"):
+        if not isinstance(font_family, str) or not re.fullmatch(r"[A-Za-z0-9 _-]{1,80}", font_family.strip()):
             raise DocumentCreationError("Font family must be a short system font name.")
         style["font_family"] = font_family.strip()
     font_size = value.get("font_size")
@@ -202,6 +202,14 @@ def _inline_style(style: dict[str, Any]) -> str:
     if style.get("alignment"):
         rules.append("text-align:" + style["alignment"])
     return ";".join(rules)
+
+
+def _pdf_font_name(family: str, *, bold: bool = False, italic: bool = False) -> str:
+    base = family if family in {"Helvetica", "Times-Roman", "Courier"} else "Helvetica"
+    if base == "Times-Roman":
+        return "Times-BoldItalic" if bold and italic else "Times-Bold" if bold else "Times-Italic" if italic else "Times-Roman"
+    suffix = "-BoldOblique" if bold and italic else "-Bold" if bold else "-Oblique" if italic else ""
+    return base + suffix
 
 
 def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, str, str]:
@@ -468,9 +476,14 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
         styles = getSampleStyleSheet()
         styles.add(ParagraphStyle(name="AerisCode", parent=styles["Code"], fontName="Courier", fontSize=8, leading=10))
         styles.add(ParagraphStyle(name="AerisQuote", parent=styles["BodyText"], leftIndent=12, textColor=colors.HexColor("#475467")))
+        pdf_font = _pdf_font_name(style["font_family"])
+        styles["BodyText"].fontName = pdf_font
         styles["BodyText"].fontSize = style["font_size"]
         styles["BodyText"].leading = style["font_size"] * 1.45
         styles["BodyText"].textColor = colors.HexColor(style["color"])
+        styles["Title"].fontName = _pdf_font_name(style["font_family"], bold=True)
+        styles["Title"].textColor = colors.HexColor(style["accent_color"])
+        styles["Heading1"].fontName = _pdf_font_name(style["font_family"], bold=True)
         styles["Heading1"].textColor = colors.HexColor(style["accent_color"])
         styles["Heading2"].textColor = colors.HexColor(style["accent_color"])
         styles["Heading3"].textColor = colors.HexColor(style["accent_color"])
@@ -484,7 +497,7 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
                 fontSize=block_style.get("font_size", style["font_size"]),
                 textColor=colors.HexColor(block_style.get("color", style["color"])),
                 alignment={"left": 0, "center": 1, "right": 2, "justify": 4}.get(block_style.get("alignment", "left"), 0),
-                fontName="Helvetica-Bold" if block_style.get("bold") else "Helvetica-Oblique" if block_style.get("italic") else "Helvetica",
+                fontName=_pdf_font_name(block_style.get("font_family", style["font_family"]), bold=bool(block_style.get("bold")), italic=bool(block_style.get("italic"))),
             )
             if kind == "heading":
                 story.append(Paragraph(html.escape(block["text"]), styles["Heading" + str(min(block["level"], 3))]))
