@@ -33,7 +33,7 @@ type Project = { id: string; name: string; description: string; metadata: Record
 type ProjectSummary = { project_id: string; layer: 'quick' | 'deep'; content: string; metadata: Record<string, unknown>; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
 type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
-type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown> }
+type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown>; kind?: 'upload' | 'generated' }
 type DocumentPreview = { item: ExistingAttachment; kind: 'text' | 'image' | 'pdf' | 'video' | 'audio'; text?: string; src?: string }
 type WorkspaceDialog = { title: string; message: string; input?: boolean; confirmLabel: string; destructive?: boolean; onConfirm: (value: string) => Promise<void> }
 type Usage = { prompt_eval_count?: number; eval_count?: number; total_duration?: number; load_duration?: number }
@@ -211,6 +211,13 @@ function App() {
   const [draft, setDraft] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
   const [availableAttachments, setAvailableAttachments] = useState<ExistingAttachment[]>([])
+  const [generatedFiles, setGeneratedFiles] = useState<ExistingAttachment[]>([])
+  const [documentCreatorOpen, setDocumentCreatorOpen] = useState(false)
+  const [documentPrompt, setDocumentPrompt] = useState('')
+  const [documentBlueprint, setDocumentBlueprint] = useState<Record<string, unknown> | null>(null)
+  const [documentFormats, setDocumentFormats] = useState<string[]>(['docx'])
+  const [documentCreatorBusy, setDocumentCreatorBusy] = useState(false)
+  const [documentCreatorError, setDocumentCreatorError] = useState('')
   const [selectedExistingAttachmentIds, setSelectedExistingAttachmentIds] = useState<string[]>([])
   const [attachmentsLoading, setAttachmentsLoading] = useState(false)
   const [processingStage, setProcessingStage] = useState('')
@@ -483,9 +490,20 @@ function App() {
     }
     setAttachmentsLoading(true)
     setOfficePreview(null)
-    api<ExistingAttachment[]>('/files/' + active.id)
-      .then((items) => { if (alive) setAvailableAttachments(items) })
-      .catch(() => { if (alive) setAvailableAttachments([]) })
+    Promise.all([
+      api<ExistingAttachment[]>('/files/' + active.id),
+      api<ExistingAttachment[]>('/files/' + active.id + '/generated').catch(() => [] as ExistingAttachment[]),
+    ])
+      .then(([uploaded, generated]) => {
+        if (!alive) return
+        setAvailableAttachments(uploaded)
+        setGeneratedFiles(generated.map((item) => ({ ...item, kind: 'generated' as const })))
+      })
+      .catch(() => {
+        if (!alive) return
+        setAvailableAttachments([])
+        setGeneratedFiles([])
+      })
       .finally(() => { if (alive) setAttachmentsLoading(false) })
     return () => { alive = false }
   }, [active?.id])
