@@ -144,7 +144,7 @@ The existing memory subsystem is a foundation to extend, not something to discar
 
 Primary goal: give users a clear place to manage AERIS behaviour.
 
-**Implementation snapshot — 29 December 2026:** the first Settings centre implementation is now present in source. The floating panel has four categories—General, Models & Assistants, Capabilities and Memory—and closes through its top-right X control. It reuses persisted workspace preferences, the Memory 2.0 manager and existing tool/skill activation APIs. File Creation has a dedicated persisted capability permission that defaults OFF. ComfyUI generation endpoints now check the backend's persisted activation state; web-search and skill availability continue to use their existing backend-side checks. The frontend build and consolidated user verification remain pending.
+**Implementation snapshot — 29 December 2026:** the first Settings centre implementation is now present in source. The floating panel has four categories—General, Models & Assistants, Capabilities and Memory—and closes through its top-right X control. It reuses persisted workspace preferences, the Memory 2.0 manager and existing tool/skill activation APIs. File Creation has a dedicated persisted capability permission that defaults OFF. ComfyUI generation endpoints now check the backend's persisted activation state; web-search and skill availability continue to use their existing backend-side checks. The backend suite passes 404 tests with 3 skipped; the frontend build and consolidated user verification remain pending.
 
 Implemented in source:
 
