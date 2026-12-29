@@ -538,7 +538,6 @@ function App() {
       return () => { alive = false }
     }
     setAttachmentsLoading(true)
-    setOfficePreview(null)
     Promise.all([
       api<ExistingAttachment[]>('/files/' + active.id),
       api<ExistingAttachment[]>('/files/' + active.id + '/generated').catch(() => [] as ExistingAttachment[]),
@@ -726,7 +725,7 @@ function App() {
     setModel(defaultModel)
     setContextLimit(workspacePreferences.context_by_model[defaultModel] ?? 4096)
     setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
-    setSummary(null); setMemories([]); setProjectSummaries([]); setTab('context'); setToolsOpen(false)
+    setSummary(null); setProjectSummaries([]); setTab('context'); setToolsOpen(false)
     textareaRef.current?.focus()
   }
   async function openChat(item: Conversation) {
