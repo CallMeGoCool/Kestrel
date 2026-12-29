@@ -369,7 +369,7 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
                 run = paragraph.add_run(block["text"])
                 run.font.name = "Consolas"
                 run.font.size = Pt(block_style.get("font_size", 9))
-                apply_docx_style(paragraph, block_style)
+                apply_docx_style(paragraph, {**block_style, "font_family": block_style.get("font_family", "Consolas"), "font_size": block_style.get("font_size", 9)})
             elif kind == "list":
                 for item in block["items"]:
                     paragraph = document.add_paragraph(item, style="List Number" if block["ordered"] else "List Bullet")
