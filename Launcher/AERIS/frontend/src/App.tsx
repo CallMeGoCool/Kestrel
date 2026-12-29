@@ -1014,12 +1014,18 @@ function App() {
   async function openDocumentPreview(item: ExistingAttachment) {
     if (!active) return
     const extension = fileExtension(item.original_name)
-    const previewUrl = API + '/api/files/' + active.id + '/' + item.id + '/preview'
+    const previewUrl = item.kind === 'generated'
+      ? API + '/api/files/' + active.id + '/generated/' + item.id + '/preview'
+      : API + '/api/files/' + active.id + '/' + item.id + '/preview'
     const kind: DocumentPreview['kind'] =
       IMAGE_ATTACHMENT_EXTENSIONS.has(extension) ? 'image'
         : extension === '.pdf' ? 'pdf'
           : VIDEO_ATTACHMENT_EXTENSIONS.has(extension) ? 'video'
             : AUDIO_ATTACHMENT_EXTENSIONS.has(extension) ? 'audio' : 'text'
+    if (item.kind === 'generated' && !['.pdf', '.html', '.md', '.txt', '.csv'].includes(extension)) {
+      setError('Preview is not available for this generated format. Use Download instead.')
+      return
+    }
     setDocumentPreviewLoading(true)
     setDocumentPreview(null)
     try {
@@ -1030,8 +1036,10 @@ function App() {
           try { const body = await response.json(); detail = body.detail ?? detail } catch { /* non-JSON response */ }
           throw new Error(detail)
         }
-        const result = await response.json() as { filename: string; text: string }
-        setDocumentPreview({ item, kind, text: result.text })
+        const text = item.kind === 'generated'
+          ? await response.text()
+          : ((await response.json()) as { filename: string; text: string }).text
+        setDocumentPreview({ item, kind, text })
       } else {
         setDocumentPreview({ item, kind, src: previewUrl })
       }
@@ -1056,11 +1064,16 @@ function App() {
         const nextName = value.trim() + extension
         if (!value.trim() || nextName === currentName) return
         try {
-          const updated = await api<ExistingAttachment>('/files/' + conversationId + '/' + item.id, {
+          const endpoint = item.kind === 'generated'
+            ? '/files/' + conversationId + '/generated/' + item.id
+            : '/files/' + conversationId + '/' + item.id
+          const updated = await api<ExistingAttachment>(endpoint, {
             method: 'PATCH',
             body: JSON.stringify({ name: nextName }),
           })
-          setAvailableAttachments((items) => items.map((entry) => entry.id === item.id ? updated : entry))
+          const update = (entry: ExistingAttachment) => entry.id === item.id ? { ...updated, kind: item.kind } : entry
+          if (item.kind === 'generated') setGeneratedFiles((items) => items.map(update))
+          else setAvailableAttachments((items) => items.map(update))
           setDocumentPreview((preview) => preview?.item.id === item.id ? { ...preview, item: updated } : preview)
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : 'Could not rename this document.')
@@ -1072,16 +1085,23 @@ function App() {
   function deleteDocument(item: ExistingAttachment) {
     if (!active) return
     const conversationId = active.id
+    const generated = item.kind === 'generated'
     setWorkspaceDialog({
-      title: 'Delete uploaded document?',
+      title: generated ? 'Delete generated document?' : 'Delete uploaded document?',
       message: 'Delete "' + item.original_name + '" from this conversation? This cannot be undone.',
       confirmLabel: 'Delete document',
       destructive: true,
       onConfirm: async () => {
         try {
-          await api<void>('/files/' + conversationId + '/' + item.id, { method: 'DELETE' })
-          setAvailableAttachments((items) => items.filter((entry) => entry.id !== item.id))
-          setSelectedExistingAttachmentIds((ids) => ids.filter((id) => id !== item.id))
+          const endpoint = generated
+            ? '/files/' + conversationId + '/generated/' + item.id
+            : '/files/' + conversationId + '/' + item.id
+          await api<void>(endpoint, { method: 'DELETE' })
+          if (generated) setGeneratedFiles((items) => items.filter((entry) => entry.id !== item.id))
+          else {
+            setAvailableAttachments((items) => items.filter((entry) => entry.id !== item.id))
+            setSelectedExistingAttachmentIds((ids) => ids.filter((id) => id !== item.id))
+          }
           setDocumentPreview((preview) => preview?.item.id === item.id ? null : preview)
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : 'Could not delete this document.')
@@ -1090,6 +1110,61 @@ function App() {
     })
   }
 
+  async function openDocumentCreator() {
+    if (!active) return
+    try {
+      const capabilities = await api<{ id: string; enabled: boolean }[]>('/capabilities')
+      if (!capabilities.some((item) => item.id === 'file_creation' && item.enabled)) {
+        setError('File Creation is disabled. Enable it in Settings → Capabilities to create documents.')
+        setSettingsOpen(true)
+        return
+      }
+      setDocumentPrompt('')
+      setDocumentBlueprint(null)
+      setDocumentFormats(['docx'])
+      setDocumentCreatorError('')
+      setDocumentCreatorOpen(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not check File Creation permission.')
+    }
+  }
+
+  async function prepareDocumentBlueprint() {
+    if (!active || !documentPrompt.trim()) return
+    setDocumentCreatorBusy(true)
+    setDocumentCreatorError('')
+    try {
+      const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + active.id + '/generated/blueprint', {
+        method: 'POST',
+        body: JSON.stringify({ prompt: documentPrompt.trim() }),
+      })
+      setDocumentBlueprint(result.blueprint)
+    } catch (reason) {
+      setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not prepare the document.')
+    } finally { setDocumentCreatorBusy(false) }
+  }
+
+  async function renderGeneratedDocuments() {
+    if (!active || !documentBlueprint || !documentFormats.length) return
+    setDocumentCreatorBusy(true)
+    setDocumentCreatorError('')
+    const created: ExistingAttachment[] = []
+    try {
+      for (const format of documentFormats) {
+        const item = await api<ExistingAttachment>('/files/' + active.id + '/generated', {
+          method: 'POST',
+          body: JSON.stringify({ blueprint: documentBlueprint, format }),
+        })
+        created.push({ ...item, kind: 'generated' })
+      }
+      setGeneratedFiles((items) => [...created, ...items])
+      setDocumentCreatorOpen(false)
+      setGeneratedExpanded(true)
+    } catch (reason) {
+      if (created.length) setGeneratedFiles((items) => [...created, ...items])
+      setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not render the selected document formats.')
+    } finally { setDocumentCreatorBusy(false) }
+  }
 
 
   async function copyMessage(content: string) {
