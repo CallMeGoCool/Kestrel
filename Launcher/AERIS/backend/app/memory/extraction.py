@@ -214,7 +214,7 @@ async def extract_memory_candidates(
             "num_predict": min(1024, max(256, context_length // 4)),
         },
         stream=True,
-        think=True,
+        think=False,
         context_length=context_length,
     )
 
