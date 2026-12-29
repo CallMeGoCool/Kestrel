@@ -16,6 +16,7 @@ from app.api.search import router as search_router
 from app.api.skills import router as skills_router
 from app.api.tools import router as tools_router
 from app.api.preferences import router as preferences_router
+from app.api.capabilities import router as capabilities_router
 from app.api.comfyui import router as comfyui_router
 from app.api.files import router as files_router
 from app.services.comfyui_manager import manager as comfyui_manager
@@ -85,6 +86,7 @@ for api_router in (
     skills_router,
     tools_router,
     preferences_router,
+    capabilities_router,
     comfyui_router,
     files_router,
 ):
