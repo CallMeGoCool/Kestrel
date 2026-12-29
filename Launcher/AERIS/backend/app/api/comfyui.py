@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,15 +26,22 @@ logger = logging.getLogger(__name__)
 
 
 def _require_comfyui_enabled() -> None:
-    """Enforce the persisted ComfyUI capability at the backend boundary."""
-    enabled = get_setting("aeris.tools.enabled", {"web_search": False, "comfyui": False})
-    if not isinstance(enabled, dict) or not enabled.get("comfyui", False):
+    """Enforce the single user-facing Image Studio master switch."""
+    enabled = get_setting("aeris.tools.enabled", {"web_search": False, "image_studio": False})
+    if not isinstance(enabled, dict) or not enabled.get("image_studio", enabled.get("comfyui", False)):
         raise HTTPException(
             status_code=403,
-            detail="ComfyUI is disabled. Enable it in Settings → Capabilities to use Image Studio.",
+            detail="Image Studio is disabled. Enable it in Settings → Capabilities to access image generation.",
         )
 
-router = APIRouter(prefix="/tools/comfyui", tags=["ComfyUI"])
+
+# Every ComfyUI route, including status and job polling, is gated. When Image
+# Studio is off, AERIS must not probe or otherwise contact the ComfyUI service.
+router = APIRouter(
+    prefix="/tools/comfyui",
+    tags=["ComfyUI"],
+    dependencies=[Depends(_require_comfyui_enabled)],
+)
 
 
 class WorkflowRequest(BaseModel):
