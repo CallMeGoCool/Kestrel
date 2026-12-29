@@ -220,9 +220,9 @@ Implemented in source:
 
 Implemented in source:
 
-- Added a version 1 AERIS Document Blueprint validator with bounded block count and text size, strict block schemas, table-width checks and supported content blocks: paragraphs, headings, quotes, code, lists, tables, dividers and page breaks.
-- Added deterministic renderers for Markdown, TXT, HTML, CSV, DOCX, XLSX and PDF. CSV requires exactly one table and optional headings; it does not claim to preserve document layout.
-- Added optional renderer dependencies in `backend/requirements-file-creation.txt` (ReportLab, python-docx and openpyxl), separate from the core runtime requirements.
+- Added a version 1 AERIS Document Blueprint validator with bounded block count and text size, strict block schemas, table-width checks, safe system-font identifiers, colour validation, page settings and supported content blocks: paragraphs, headings, quotes, code, lists, tables, bar/line/pie charts, dividers and page breaks.
+- Added deterministic renderers for Markdown, TXT, HTML, CSV, DOCX, XLSX and PDF. DOCX/PDF/HTML render charts algorithmically from validated data; XLSX creates native spreadsheet charts; Markdown/TXT represent charts as data tables. CSV requires exactly one table and optional headings; it does not claim to preserve document layout.
+- Added optional renderer dependencies in `backend/requirements-file-creation.txt` (ReportLab, python-docx, openpyxl and Pillow), separate from the core runtime requirements.
 - Added conversation-scoped generated-file persistence using the existing `media` table with `kind='generated'`; original uploads remain distinct.
 - Added generated-file list, create, preview, download, rename and delete API endpoints. Generated-file listings omit the stored blueprint payload to avoid returning large document bodies on every refresh. PDF/HTML/text previews use browser-readable responses; generated DOCX/XLSX previews reuse the bounded Office text extractor, which now accepts files from AERIS-managed generated storage as well as upload storage.
 - Enforced the persisted File Creation permission at both blueprint-preparation and render endpoints. The permission remains OFF by default.
@@ -232,11 +232,11 @@ Implemented in source:
 
 Current limitations and pending work:
 
-- The first blueprint schema does not yet implement the full typography, page-layout, rich styling, asset-reference or chart specification. These will be added in subsequent Phase 6 passes.
-- DOCX/XLSX/PDF rendering uses the optional dependencies above. If they are not installed in the AERIS Python environment, the corresponding export returns a clear error rather than creating an incomplete file.
-- Generated Office files currently receive basic document/table formatting; chart blocks and richer visual styling are not yet supported.
+- The blueprint now supports initial document/per-block typography, colour, page size, orientation, margins and validated chart datasets. Advanced section layouts, headers/footers, richer table controls, chart axes/labels/legends and managed asset references remain future refinements.
+- DOCX/XLSX/PDF/HTML chart rendering uses the optional dependencies above. If the required package is not installed in the AERIS Python environment, the corresponding export returns a clear error rather than creating an incomplete file.
+- System font names are used by HTML/DOCX/XLSX; PDF currently maps supported built-in font families and falls back to Helvetica where a compatible system font cannot be resolved.
 - The current document creator prepares content from the selected model and recent conversation context but does not yet provide a full in-place blueprint editor or a chat-message artifact card.
-- **Backend CI:** GitHub Actions run #1010 passed **410 tests, 3 skipped**, including the model-powered blueprint endpoint with a stub provider. Frontend production build/type-check and Windows runtime verification remain pending. Do not treat this source snapshot as release-ready.
+- **Backend CI:** GitHub Actions run #1045 passed **411 tests, 2 skipped**, with optional document-rendering dependencies installed. Coverage includes deterministic chart output and DOCX/XLSX/PDF container creation, alongside the model-powered blueprint endpoint. Frontend production build/type-check and Windows runtime verification remain pending. Do not treat this source snapshot as release-ready.
 
 **Image Studio capability design decision:** Image Studio will be the single user-facing master switch for the entire ComfyUI-backed image-generation subsystem. When disabled, the Image Studio UI disappears and AERIS must not start, call or otherwise interact with ComfyUI. When enabled, AERIS may access ComfyUI and later own its launch/shutdown lifecycle. A separate user-facing ComfyUI switch is not desired; the existing settings/tool representation will be consolidated during the relevant capability refinement.
 
