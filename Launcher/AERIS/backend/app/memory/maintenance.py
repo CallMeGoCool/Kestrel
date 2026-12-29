@@ -9,7 +9,6 @@ from typing import Any
 
 from app.chat.conversations import get_conversation, get_messages
 from app.chat.summarization import summarize_conversation_hierarchical
-from app.chat.summary_segments import get_latest_summary_segment
 from app.project_summaries import summarize_project
 from app.projects import list_projects, list_project_conversations
 from app.chat.context_manager import estimate_tokens
@@ -198,9 +197,9 @@ async def process_conversation_maintenance_job(
                 path=path,
             )
 
-    # Memory extraction follows the newest active segment checkpoint.
-    # Segment consolidation never deletes the source messages or their
-    # historical provenance.
+    # Memory extraction follows the newest persisted source message, not the
+    # summary checkpoint. This lets startup backfill cover older/short chats
+    # that predate summary segments or never reached the summarisation threshold.
     project_summary_updated = False
     project_id = conversation.get("project_id")
     if project_id:
@@ -214,14 +213,17 @@ async def process_conversation_maintenance_job(
                 path=path,
             ) is not None
 
-    latest_segment = get_latest_summary_segment(
-        conversation_id,
-        path=path,
-    )
-    target_sequence = (
-        int(latest_segment.get("through_sequence") or 0)
-        if latest_segment is not None
-        else 0
+    target_sequence = max(
+        (
+            message["sequence_number"]
+            for message in history
+            if (
+                isinstance(message.get("sequence_number"), int)
+                and not isinstance(message.get("sequence_number"), bool)
+                and message.get("role") in {"user", "assistant"}
+            )
+        ),
+        default=0,
     )
 
     stats = {
