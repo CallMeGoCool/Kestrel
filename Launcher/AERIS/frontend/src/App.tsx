@@ -267,6 +267,13 @@ function App() {
   }, [sidebarOpen, inspectorOpen])
 
   useEffect(() => {
+    if (!comfyuiEnabled) {
+      setImageMode(false)
+      setImageStudioOpen(false)
+    }
+  }, [comfyuiEnabled])
+
+  useEffect(() => {
     function syncWorkspaceLayout(event: StorageEvent) {
       if (event.key !== WORKSPACE_LAYOUT_STORAGE_KEY || !event.newValue) return
       try {
