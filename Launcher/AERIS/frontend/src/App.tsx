@@ -3,6 +3,7 @@ import './App.css'
 import MessageRenderer from './MessageRenderer'
 import ComfyUIPanel from './ComfyUIPanel'
 import MemoryPanel from './MemoryPanel'
+import SettingsPanel from './SettingsPanel'
 
 const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 const MAX_PENDING_ATTACHMENTS = 8
@@ -238,6 +239,7 @@ function App() {
   const [error, setError] = useState('')
   const [usage, setUsage] = useState<Usage | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [imageStudioOpen, setImageStudioOpen] = useState(false)
   const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
   const [imageMode, setImageMode] = useState(false)
@@ -245,6 +247,7 @@ function App() {
   const [skillItems, setSkillItems] = useState<SkillItem[]>([])
   const [toolBusy, setToolBusy] = useState(false)
   const webSearch = toolItems.find((item) => item.id === 'web_search')?.enabled ?? false
+  const comfyuiEnabled = toolItems.find((item) => item.id === 'comfyui')?.enabled ?? false
   const enabledCapabilityCount = toolItems.filter((item) => item.enabled).length + skillItems.filter((item) => item.enabled).length
   const [tab, setTab] = useState<'context' | 'summary' | 'memory'>('context')
   const [summary, setSummary] = useState<unknown>(null)
@@ -599,6 +602,23 @@ function App() {
         context_by_model: { ...workspacePreferences.context_by_model, [model]: value },
       })
     }
+  }
+
+  function changeDefaultModel(value: string) {
+    void saveWorkspacePreferences({ model: value || null })
+  }
+
+  function changeDefaultProfile(value: string) {
+    void saveWorkspacePreferences({ assistant_profile_id: value || null })
+  }
+
+  function changeDefaultContextLimit(value: number) {
+    const defaultModel = workspacePreferences.model ?? model
+    if (!defaultModel) return
+    void saveWorkspacePreferences({
+      context_by_model: { ...workspacePreferences.context_by_model, [defaultModel]: value },
+    })
+    if (model === defaultModel) setContextLimit(value)
   }
 
   async function toggleTool(toolId: string, enabled: boolean) {
@@ -1155,7 +1175,7 @@ function App() {
             <button role="menuitem" className="danger" onClick={() => deleteProject(project)}>Delete project</button>
           </div>
         })()}
-        <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button title="Settings">⚙</button></div></div>
+        <div className="sidebar-bottom"><div className="local-note"><span className="shield-icon">◈</span><div><strong>Local by default</strong><small>Your chats stay on this machine.</small></div></div><div className="sidebar-footer"><span className="avatar-small">G</span><span>Personal workspace</span><button type="button" title="Settings" aria-label="Open settings" onClick={() => setSettingsOpen(true)}>⚙</button></div></div>
 
       </aside>
         {projectPicker && <div className="project-picker-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProjectPicker(null) }}>
@@ -1184,7 +1204,7 @@ function App() {
           <div className="config-group config-selectors"><div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div></div><div className="config-group config-toggles">
-          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (availableAttachments.length > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{availableAttachments.length}</span></button><button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button ref={toolsTriggerRef} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button></div>
+          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (availableAttachments.length > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{availableAttachments.length}</span></button><button className="tools-button" disabled={!comfyuiEnabled} title={comfyuiEnabled ? 'Open Image Studio' : 'Enable ComfyUI in Settings → Capabilities'} onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button><button ref={toolsTriggerRef} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button></div>
         </section></div></div>
         {imageStudioOpen && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
         {toolsOpen && <div ref={toolsPopoverRef} className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
@@ -1288,6 +1308,29 @@ function App() {
           <div className="workspace-dialog-actions"><button type="button" className="dialog-cancel" onClick={() => setWorkspaceDialog(null)}>Cancel</button><button type="button" className={workspaceDialog.destructive ? 'dialog-confirm destructive' : 'dialog-confirm'} onClick={() => { const dialog = workspaceDialog; setWorkspaceDialog(null); void dialog.onConfirm(workspaceDialogValue) }}>{workspaceDialog.confirmLabel}</button></div>
         </section>
       </div>}
+      {settingsOpen && <SettingsPanel
+        conversationId={active?.id ?? null}
+        models={models}
+        profiles={profiles}
+        model={workspacePreferences.model ?? model}
+        profile={workspacePreferences.assistant_profile_id ?? profile}
+        contextLimit={workspacePreferences.context_by_model[workspacePreferences.model ?? model] ?? 4096}
+        thinking={workspacePreferences.thinking}
+        sidebarOpen={sidebarOpen}
+        inspectorOpen={inspectorOpen}
+        toolItems={toolItems}
+        skillItems={skillItems}
+        toolBusy={toolBusy}
+        onDefaultModelChange={changeDefaultModel}
+        onDefaultProfileChange={changeDefaultProfile}
+        onContextChange={changeDefaultContextLimit}
+        onThinkingChange={(value) => { setThinking(value); void saveWorkspacePreferences({ thinking: value }) }}
+        onSidebarChange={setSidebarOpen}
+        onInspectorChange={setInspectorOpen}
+        onToggleTool={toggleTool}
+        onToggleSkill={toggleSkill}
+        onClose={() => setSettingsOpen(false)}
+      />}
       <aside className="inspector-panel">
         <div className="inspector-top"><div><span className="inspector-eyebrow">SESSION DETAILS</span><h2>Inspector</h2></div><span className="live-badge"><i /> LIVE</span></div>
         <div className="context-card"><div className="card-heading"><div><span className="card-icon">◔</span><strong>Context window</strong></div><span className="approx-label">LAST REQUEST</span></div><div className="context-numbers"><strong>{usage?.prompt_eval_count ? usage.prompt_eval_count.toLocaleString() : '—'}</strong><span>/ {effectiveContext.toLocaleString()} tokens</span></div><div className="context-track"><div className="context-fill" style={{ width: percent + '%' }} /></div><div className="context-foot"><span>{usage?.prompt_eval_count ? percent.toFixed(1) + '% used' : 'Waiting for token usage'}</span><span>{effectiveContext.toLocaleString()} limit</span></div><p className="context-caption">Ollama reports prompt tokens after generation. AERIS assembles each prompt from recent messages, summaries and relevant memories.</p></div>
