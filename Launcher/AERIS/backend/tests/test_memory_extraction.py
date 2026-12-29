@@ -18,12 +18,15 @@ from app.models.base import ChatChunk, ChatRequest, ModelProvider
 
 class FakeProvider(ModelProvider):
     def __init__(self, output):
-        self.output = output
+        self.outputs = list(output) if isinstance(output, list) else [output]
         self.request = None
+        self.requests = []
 
     async def chat(self, request: ChatRequest):
         self.request = request
-        yield ChatChunk(content=self.output, done=True)
+        self.requests.append(request)
+        output = self.outputs.pop(0)
+        yield ChatChunk(content=output, done=True)
 
     async def check_connection(self):
         return True
@@ -89,6 +92,38 @@ class MemoryExtractionTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(output=output):
                 with self.assertRaises(ValueError):
                     parse_memory_extraction_output(output)
+
+    async def test_malformed_json_gets_one_format_repair_retry(self):
+        message = self.add("user", "I prefer concise answers.")
+        valid_output = json.dumps({
+            "candidates": [{
+                "content": "The user prefers concise answers.",
+                "category": "preference",
+                "scope": "universal",
+                "evidence": [{
+                    "message_id": message["id"],
+                    "kind": "user_statement",
+                    "quote": "I prefer concise answers.",
+                }],
+            }]
+        })
+        provider = FakeProvider(['{"candidates": [}', valid_output])
+
+        stats = await extract_memory_candidates(
+            provider,
+            "test-model",
+            [{
+                "id": message["id"],
+                "role": "user",
+                "content": message["content"],
+            }],
+            path=self.db,
+        )
+
+        self.assertEqual(len(provider.requests), 2)
+        self.assertFalse(provider.requests[1].think)
+        self.assertIn("Repair", provider.requests[1].messages[0]["content"])
+        self.assertEqual(stats["validated"], 1)
 
     async def test_extraction_promotes_exact_user_evidence(self):
         message = self.add("user", "I prefer concise answers.")
