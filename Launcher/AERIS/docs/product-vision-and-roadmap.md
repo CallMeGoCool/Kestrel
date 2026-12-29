@@ -227,6 +227,18 @@ The blueprint is preserved so a user can later render another format or revise t
 - The system must not claim a particular model (including Qwen 3.5) supports a capability until that model/provider combination has been checked.
 - Rendering errors should be surfaced clearly; never report a file as created until the renderer has saved and verified it.
 
+#### 6.6 First implementation milestone
+
+The first source implementation now includes a versioned JSON blueprint with paragraphs, headings, quotes, code blocks, lists, tables, dividers and page breaks; deterministic Markdown, TXT, HTML, CSV, DOCX, XLSX and PDF renderers; conversation-scoped generated-file storage; and generated-file list/create/preview/download/rename/delete endpoints. The selected conversation model can prepare a validated blueprint using a bounded recent conversation snapshot. The Documents → Generated UI now provides a content-preparation and format-selection workflow.
+
+The first renderers use basic formatting. The full typography, page-layout, colour, asset-reference and chart schema remains to be implemented. DOCX, XLSX and PDF use optional dependencies installed from `backend/requirements-file-creation.txt`. CSV is intentionally restricted to a single table plus optional headings. The renderer does not silently pretend CSV can represent a full document.
+
+The model-preparation and rendering endpoints both enforce the persisted File Creation capability, which remains OFF by default. Backend CI, frontend production build/type-check and Windows end-user verification remain pending for this first implementation milestone.
+
+#### 6.7 Image Studio and ComfyUI activation rule
+
+Image Studio is the single user-facing switch for the image-generation subsystem. There must not be a second ComfyUI toggle. Disabling Image Studio hides its UI and means AERIS does not start, call or otherwise interact with ComfyUI. Enabling Image Studio permits AERIS to access ComfyUI; a later lifecycle integration will let AERIS launch and stop the service it owns. ComfyUI is an implementation dependency, not a separately managed user-facing feature.
+
 ### Phase 7 — Standalone integration, packaging and consolidated verification
 
 Primary goal: bring the workspace together as a polished Windows application and verify the complete system.
