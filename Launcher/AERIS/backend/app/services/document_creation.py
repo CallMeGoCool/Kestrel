@@ -196,12 +196,13 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
         pdf = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18*mm, leftMargin=18*mm, topMargin=18*mm, bottomMargin=18*mm)
         styles = getSampleStyleSheet()
         styles.add(ParagraphStyle(name="AerisCode", parent=styles["Code"], fontName="Courier", fontSize=8, leading=10))
+        styles.add(ParagraphStyle(name="AerisQuote", parent=styles["BodyText"], leftIndent=12, textColor=colors.HexColor("#475467")))
         story = [Paragraph(html.escape(doc["title"]), styles["Title"]), Spacer(1, 8)]
         for block in doc["blocks"]:
             kind = block["type"]
             if kind == "heading": story.append(Paragraph(html.escape(block["text"]), styles["Heading" + str(min(block["level"], 3))]))
             elif kind == "paragraph": story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), styles["BodyText"]))
-            elif kind == "quote": story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), styles["Quote"]))
+            elif kind == "quote": story.append(Paragraph(html.escape(block["text"]).replace("\n", "<br/>"), styles["AerisQuote"]))
             elif kind == "code": story.append(Preformatted(block["text"], styles["AerisCode"]))
             elif kind == "list":
                 story.extend(Paragraph(("&#8226; " if not block["ordered"] else str(i) + ". ") + html.escape(item), styles["BodyText"]) for i, item in enumerate(block["items"], 1))
