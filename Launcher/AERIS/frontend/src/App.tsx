@@ -117,6 +117,34 @@ function fileExtension(filename: string) {
   const dot = filename.lastIndexOf('.')
   return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
 }
+function documentBlueprintPreview(blueprint: Record<string, unknown>) {
+  const blocks = Array.isArray(blueprint.blocks) ? blueprint.blocks : []
+  const parts = blocks.map((value) => {
+    if (!value || typeof value !== 'object') return ''
+    const block = value as Record<string, unknown>
+    const kind = String(block.type ?? '')
+    if (kind === 'heading' || kind === 'paragraph' || kind === 'quote' || kind === 'code') {
+      return typeof block.text === 'string' ? block.text : ''
+    }
+    if (kind === 'list') {
+      return Array.isArray(block.items) ? block.items.filter((item): item is string => typeof item === 'string').map((item) => '• ' + item).join('\\n') : ''
+    }
+    if (kind === 'table') {
+      const headers = Array.isArray(block.headers) ? block.headers.map(String) : []
+      const rows = Array.isArray(block.rows) ? block.rows.map((row) => Array.isArray(row) ? row.map(String).join(' | ') : '') : []
+      return [headers.join(' | '), ...rows].join('\\n')
+    }
+    if (kind === 'chart') {
+      const title = typeof block.title === 'string' && block.title ? block.title : 'Chart'
+      const categories = Array.isArray(block.categories) ? block.categories.map(String) : []
+      return '[Chart: ' + title + ']\\n' + categories.join(' · ')
+    }
+    if (kind === 'divider') return '────────────────────────'
+    if (kind === 'page_break') return '[Page break]'
+    return ''
+  }).filter(Boolean)
+  return parts.join('\\n\\n').slice(0, 12000)
+}
 
 function PendingAttachmentChip({ item, disabled, onRemove }: {
   item: PendingAttachment
@@ -1425,7 +1453,8 @@ function App() {
                   <strong>Document content prepared</strong>
                   <span>{String(documentBlueprint.title ?? 'Untitled document')} · {Array.isArray(documentBlueprint.blocks) ? documentBlueprint.blocks.length : 0} content blocks</span>
                   <small>Choose one or more export formats. The same content blueprint will be used for every format.</small>
-                </div>}
+                </div>
+                <pre className="document-blueprint-preview">{documentBlueprintPreview(documentBlueprint)}</pre>}
                 {documentBlueprint && <div className="document-format-picker">
                   <strong>Export formats</strong>
                   <div>
