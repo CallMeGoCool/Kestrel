@@ -234,11 +234,11 @@ Current limitations and pending work:
 
 - The blueprint now supports initial document/per-block typography, colour, page size, orientation, margins and validated chart datasets. Advanced section layouts, headers/footers, richer table controls, chart axes/labels/legends and managed asset references remain future refinements.
 - DOCX/XLSX/PDF/HTML chart rendering uses the optional dependencies above. If the required package is not installed in the AERIS Python environment, the corresponding export returns a clear error rather than creating an incomplete file.
-- System font names are used by HTML/DOCX/XLSX; PDF currently maps supported built-in font families and falls back to Helvetica where a compatible system font cannot be resolved.
+- System font names are used by HTML/DOCX/XLSX; PDF embeds a compatible installed system font where available and falls back to Helvetica when no compatible font file can be resolved.
 - The current document creator prepares content from the selected model and recent conversation context but does not yet provide a full in-place blueprint editor or a chat-message artifact card.
-- **Backend CI:** GitHub Actions run #1045 passed **411 tests, 2 skipped**, with optional document-rendering dependencies installed. Coverage includes deterministic chart output and DOCX/XLSX/PDF container creation, alongside the model-powered blueprint endpoint. Frontend production build/type-check and Windows runtime verification remain pending. Do not treat this source snapshot as release-ready.
+- **Backend CI:** GitHub Actions run #1050 passed **411 tests, 2 skipped**, with optional document-rendering dependencies installed. Coverage includes deterministic chart output and DOCX/XLSX/PDF container creation, alongside the model-powered blueprint endpoint. Frontend production build/type-check and Windows runtime verification remain pending. Do not treat this source snapshot as release-ready.
 
-**Image Studio capability design decision:** Image Studio will be the single user-facing master switch for the entire ComfyUI-backed image-generation subsystem. When disabled, the Image Studio UI disappears and AERIS must not start, call or otherwise interact with ComfyUI. When enabled, AERIS may access ComfyUI and later own its launch/shutdown lifecycle. A separate user-facing ComfyUI switch is not desired; the existing settings/tool representation will be consolidated during the relevant capability refinement.
+**Image Studio capability design decision — implemented:** Image Studio is the single user-facing master switch for the entire ComfyUI-backed image-generation subsystem. When disabled, the Image Studio UI disappears and AERIS does not start, call, probe or otherwise interact with ComfyUI. When enabled, AERIS may access ComfyUI; a later lifecycle phase can add owned-process launch/shutdown integration. There is no separate user-facing ComfyUI switch.
 
 
 **Image Studio master switch refinement — 29 December 2026:**
@@ -248,4 +248,4 @@ Current limitations and pending work:
 - The Tools popover no longer exposes ComfyUI as a separate tool.
 - Every ComfyUI API route, including status and job polling, is protected by the Image Studio permission. Disabled AERIS requests are rejected before route handlers can probe the ComfyUI service.
 - AERIS startup skips ComfyUI job recovery and GPU/service status reconciliation when Image Studio is disabled. Frontend polling is also disabled.
-- Backend CI run #1021 passed **411 tests, 3 skipped**, including coverage for the single public Image Studio switch and legacy setting migration.
+- Backend CI run #1050 passed **411 tests, 2 skipped**, including coverage for the single public Image Studio switch and legacy setting migration.
