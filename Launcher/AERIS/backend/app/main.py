@@ -22,7 +22,7 @@ from app.api.files import router as files_router
 from app.services.comfyui_manager import manager as comfyui_manager
 from app.services.gpu_resource_manager import gpu_resources
 from app.chat.seed_assistants import seed_starter_assistants
-from app.database import initialize_database
+from app.database import initialize_database, get_setting
 from app.memory.maintenance import maintenance_worker_loop
 
 
@@ -32,8 +32,16 @@ async def lifespan(app: FastAPI):
 
     initialize_database()
     seed_starter_assistants()
-    comfyui_manager.recover_interrupted_jobs()
-    await gpu_resources.recover_startup(comfyui_manager.status, comfyui_manager.release_models)
+    tool_settings = get_setting("aeris.tools.enabled", {"image_studio": False})
+    image_studio_enabled = (
+        bool(tool_settings.get("image_studio", tool_settings.get("comfyui", False)))
+        if isinstance(tool_settings, dict) else False
+    )
+    if image_studio_enabled:
+        comfyui_manager.recover_interrupted_jobs()
+        await gpu_resources.recover_startup(comfyui_manager.status, comfyui_manager.release_models)
+    # When Image Studio is disabled, do not probe, start, stop or otherwise
+    # contact ComfyUI during AERIS startup.
     stop_event = asyncio.Event()
     worker = asyncio.create_task(
         maintenance_worker_loop(
