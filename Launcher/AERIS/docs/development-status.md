@@ -208,6 +208,6 @@ Implemented in source:
 - Added backend ComfyUI activation checks for image workflow construction, prompt refinement, service startup and generation endpoints. Image Studio is disabled in the top bar while ComfyUI is off.
 - Existing web-search checks and enabled-skill instruction loading continue to enforce their current backend-side activation state.
 
-**Verification status:** Phase 5 automated tests have been added for default-off File Creation permissions, persistence, invalid capability IDs and ComfyUI backend enforcement. A new backend CI run is pending. Frontend production build/type-check, Windows runtime verification and consolidated end-user review remain pending.
+**Automated verification:** the Phase 5 backend CI run passed **404 tests, 3 skipped**. This includes the new default-off File Creation permission, persistence, invalid capability ID, backend guard and ComfyUI enforcement coverage. Frontend production build/type-check, Windows runtime verification and consolidated end-user review remain pending.
 
 **Boundary note:** enabling File Creation records permission only; the deterministic document blueprint, renderer and generation endpoint are Phase 6 work. Phase 6 must call the backend capability guard before producing any artifact.
