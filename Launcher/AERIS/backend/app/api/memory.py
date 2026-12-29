@@ -54,18 +54,14 @@ async def get_candidates(
     try:
         candidates = list_memory_candidates(
             status=status,
+            conversation_id=conversation_id,
             limit=limit,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    if conversation_id is not None:
-        if get_conversation(conversation_id) is None:
-            raise HTTPException(status_code=404, detail="Conversation not found.")
-        candidates = [
-            candidate for candidate in candidates
-            if candidate.get("source_conversation_id") == conversation_id
-        ]
+    if conversation_id is not None and get_conversation(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
 
     return {
         "count": len(candidates),
