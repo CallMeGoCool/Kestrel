@@ -245,7 +245,10 @@ def save_generated_document(conversation_id: str, blueprint: dict[str, Any], out
 def list_generated_documents(conversation_id: str) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM media WHERE conversation_id = ? AND kind = 'generated' ORDER BY created_at DESC, rowid DESC", (conversation_id,)).fetchall()
-    return [_public_record(row) for row in rows]
+    records = [_public_record(row) for row in rows]
+    for record in records:
+        record.get("metadata", {}).pop("blueprint", None)
+    return records
 
 def get_generated_document(conversation_id: str, file_id: str) -> dict[str, Any] | None:
     with connect() as conn:
