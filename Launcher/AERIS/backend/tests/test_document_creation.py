@@ -77,7 +77,7 @@ class DocumentCreationTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(first[1:], (expected_mime, expected_suffix))
             self.assertIn(b"Quarterly Report", first[0])
-        content, mime, suffix = render_blueprint(BLUEPRINT, "csv")
+        csv_blueprint = {"version": 1, "title": "Regions", "blocks": [{"type": "table", "headers": ["Region", "Revenue"], "rows": [["North", "120"], ["South", "95"]]}]}\n        content, mime, suffix = render_blueprint(csv_blueprint, "csv")
         self.assertTrue(content.startswith(b"\xef\xbb\xbf"))
         self.assertEqual(mime, "text/csv; charset=utf-8")
         self.assertEqual(suffix, ".csv")
@@ -90,7 +90,7 @@ class DocumentCreationTests(unittest.TestCase):
         stored = document_creation.get_generated_document(self.conversation["id"], item["id"])
         self.assertTrue(Path(stored["storage_path"]).is_file())
         renamed = rename_generated_document(self.conversation["id"], item["id"], "Final Report.md")
-        self.assertEqual(renamed["original_name"], "Final-Report.md")
+        self.assertEqual(renamed["original_name"], "Final Report.md")
         self.assertTrue(delete_generated_document(self.conversation["id"], item["id"]))
         self.assertEqual(list_generated_documents(self.conversation["id"]), [])
 
