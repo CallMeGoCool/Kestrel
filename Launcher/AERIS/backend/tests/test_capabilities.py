@@ -13,6 +13,8 @@ from app.api.capabilities import (
     list_capabilities,
     update_capability,
 )
+from app.api.comfyui import _require_comfyui_enabled
+from app.database import set_setting
 
 
 class CapabilityApiTests(unittest.TestCase):
@@ -52,6 +54,15 @@ class CapabilityApiTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             update_capability("unknown", CapabilityUpdate(enabled=True))
         self.assertEqual(raised.exception.status_code, 404)
+
+    def test_comfyui_generation_is_blocked_when_capability_is_disabled(self):
+        with self.assertRaises(HTTPException) as raised:
+            _require_comfyui_enabled()
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_comfyui_generation_is_allowed_when_capability_is_enabled(self):
+        set_setting("aeris.tools.enabled", {"web_search": False, "comfyui": True})
+        _require_comfyui_enabled()
 
 
 if __name__ == "__main__":
