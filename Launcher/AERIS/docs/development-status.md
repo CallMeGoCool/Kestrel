@@ -189,3 +189,25 @@ Implemented in source:
 **Automated verification:** the Phase 4 GitHub Actions backend suite passed **398 tests, 3 skipped** on the current implementation snapshot. New coverage includes scoped memory editing/deletion, candidate filtering, legacy-chat backfill and extraction with thinking disabled.
 
 **Still pending:** frontend production build/type-check, Windows runtime verification, and the user's consolidated end-user review of Phases 1–4. The successful backend suite is not a substitute for those checks.
+
+
+
+## 11. Phase 5 — Settings centre and capability controls
+
+**Source implementation snapshot — 29 December 2026:** the first Settings centre implementation is present on the development branch.
+
+Implemented in source:
+
+- Replaced the non-functional sidebar Settings button with a compact floating panel. The panel is closed using its top-right X control.
+- Added General, Models & Assistants, Capabilities and Memory categories.
+- General exposes the persisted workspace sidebar/Inspector visibility preferences and default thinking mode.
+- Models & Assistants exposes the persisted default model, default assistant and per-model context-window setting. Existing conversations retain their own selections.
+- Memory embeds the Memory 2.0 management surface; the Inspector Memory tab remains available.
+- Capabilities exposes existing Tools and Local Skills activation controls.
+- Added a backend-persisted File Creation permission, default OFF, and a reusable backend `require_capability` guard for the Phase 6 document-generation boundary.
+- Added backend ComfyUI activation checks for image workflow construction, prompt refinement, service startup and generation endpoints. Image Studio is disabled in the top bar while ComfyUI is off.
+- Existing web-search checks and enabled-skill instruction loading continue to enforce their current backend-side activation state.
+
+**Verification status:** Phase 5 automated tests have been added for default-off File Creation permissions, persistence, invalid capability IDs and ComfyUI backend enforcement. A new backend CI run is pending. Frontend production build/type-check, Windows runtime verification and consolidated end-user review remain pending.
+
+**Boundary note:** enabling File Creation records permission only; the deterministic document blueprint, renderer and generation endpoint are Phase 6 work. Phase 6 must call the backend capability guard before producing any artifact.
