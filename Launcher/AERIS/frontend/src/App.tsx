@@ -117,6 +117,14 @@ function fileExtension(filename: string) {
   const dot = filename.lastIndexOf('.')
   return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
 }
+function documentBlueprintSupportsCsv(blueprint: Record<string, unknown> | null) {
+  if (!blueprint || !Array.isArray(blueprint.blocks)) return false
+  const blocks = blueprint.blocks.filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === 'object')
+  return blocks.length === blueprint.blocks.length
+    && blocks.filter((block) => block.type === 'table').length === 1
+    && blocks.every((block) => block.type === 'table' || block.type === 'heading')
+}
+
 function documentBlueprintPreview(blueprint: Record<string, unknown> | null) {
   if (!blueprint) return ''
   const blocks = Array.isArray(blueprint.blocks) ? blueprint.blocks : []
@@ -1190,6 +1198,7 @@ function App() {
     setDocumentCreatorBusy(true)
     setDocumentCreatorError('')
     const created: ExistingAttachment[] = []
+    const completedFormats: string[] = []
     try {
       for (const format of documentFormats) {
         const item = await api<ExistingAttachment>('/files/' + active.id + '/generated', {
@@ -1197,13 +1206,20 @@ function App() {
           body: JSON.stringify({ blueprint: documentBlueprint, format }),
         })
         created.push({ ...item, kind: 'generated' })
+        completedFormats.push(format)
       }
       setGeneratedFiles((items) => [...created, ...items])
       setDocumentCreatorOpen(false)
       setGeneratedExpanded(true)
     } catch (reason) {
-      if (created.length) setGeneratedFiles((items) => [...created, ...items])
-      setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not render the selected document formats.')
+      if (created.length) {
+        setGeneratedFiles((items) => [...created, ...items])
+        setDocumentFormats((items) => items.filter((format) => !completedFormats.includes(format)))
+        setGeneratedExpanded(true)
+        setDocumentCreatorError(completedFormats.length + ' format(s) were created successfully. The remaining export failed: ' + (reason instanceof Error ? reason.message : 'Unknown rendering error') + ' You can retry the remaining format(s).')
+      } else {
+        setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not render the selected document formats.')
+      }
     } finally { setDocumentCreatorBusy(false) }
   }
 
@@ -1466,11 +1482,11 @@ function App() {
                   <strong>Export formats</strong>
                   <div>
                     {(['pdf', 'docx', 'xlsx', 'md', 'txt', 'html', 'csv'] as const).map((format) => <label key={format}>
-                      <input type="checkbox" checked={documentFormats.includes(format)} onChange={(event) => setDocumentFormats((items) => event.target.checked ? [...items, format] : items.filter((item) => item !== format))} />
+                      <input type="checkbox" checked={documentFormats.includes(format)} disabled={format === 'csv' && !documentBlueprintSupportsCsv(documentBlueprint)} onChange={(event) => setDocumentFormats((items) => event.target.checked ? [...items, format] : items.filter((item) => item !== format))} />
                       {format.toUpperCase()}
                     </label>)}
                   </div>
-                  <small>CSV is available when the document contains exactly one table and no other content blocks.</small>
+                  <small>{documentBlueprintSupportsCsv(documentBlueprint) ? 'CSV export is available for this blueprint.' : 'CSV requires exactly one table and optional heading blocks; it is disabled for this blueprint.'}</small>
                 </div>}
                 {documentCreatorError && <div className="document-creator-error">{documentCreatorError}</div>}
               </div>
