@@ -85,7 +85,7 @@ Use these labels consistently:
 At this snapshot:
 
 - The codebase has existing automated test coverage and prior CI test runs.
-- No fresh consolidated test/build pass has been performed against the latest Milestone 4 source snapshot.
+- The latest Phase 4 backend CI run completed successfully: **398 tests passed, 3 skipped**. The frontend production build has not yet been run, and Windows-specific/manual verification remains pending.
 - Windows-specific upload, drag/drop, Office preview, FFmpeg, faster-whisper, Ollama vision and ComfyUI/GPU behaviour still need local verification.
 - Do not mark a feature as manually verified solely because its implementation or a mocked test exists.
 
@@ -167,3 +167,25 @@ The first combined user review of Phases 1 and 2 found the core Documents drawer
 - Project membership changes enqueue maintenance so both the old and new project aggregates can be refreshed.
 
 **Still pending:** consolidated tests/build and manual runtime verification. The Phase 3 source implementation is present but not yet verified.
+
+
+
+## 10. Phase 4 — Memory 2.0
+
+**Source implementation snapshot — 29 December 2026:** Memory 2.0 extends the existing evidence-backed memory pipeline rather than replacing it.
+
+Implemented in source:
+
+- Added an interactive Memory library to the Inspector with Active, Archived and Outdated views.
+- Users can edit memory content, category and expiry; archive or mark a memory outdated; restore it; and permanently delete it.
+- Memory cards expose category, universal/project/conversation scope, importance, confidence, expiry and source provenance.
+- Added a pending-candidate review queue with evidence excerpts and explicit Approve/Reject actions. Pending assistant-only suggestions remain separate from promoted memories.
+- Added scoped memory PATCH/DELETE endpoints. A conversation can only edit or delete memories accessible through its universal, project and conversation scopes.
+- Candidate review lists can now be filtered by the active conversation at the database query level.
+- Memory extraction now explicitly runs with thinking disabled (think=False), independently of the user's chat thinking preference.
+- Startup maintenance now queues older and short conversations for memory backfill even when they have not produced a summary. Extraction advances through the latest persisted user/assistant message sequence, rather than stopping at a summary checkpoint.
+- Existing exact-duplicate consolidation, near-duplicate/related/conflict safeguards, evidence quote verification, source provenance and relevance/importance/confidence/freshness retrieval remain in place.
+
+**Automated verification:** the Phase 4 GitHub Actions backend suite passed **398 tests, 3 skipped** on the current implementation snapshot. New coverage includes scoped memory editing/deletion, candidate filtering, legacy-chat backfill and extraction with thinking disabled.
+
+**Still pending:** frontend production build/type-check, Windows runtime verification, and the user's consolidated end-user review of Phases 1–4. The successful backend suite is not a substitute for those checks.
