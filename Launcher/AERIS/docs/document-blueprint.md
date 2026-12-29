@@ -11,6 +11,15 @@ The Document Blueprint is the format-neutral content representation used by the 
   "metadata": {
     "author": "AERIS"
   },
+  "style": {
+    "font_family": "Arial",
+    "font_size": 11,
+    "color": "#20242B",
+    "accent_color": "#3B63C4",
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": { "top": 18, "right": 18, "bottom": 18, "left": 18 }
+  },
   "blocks": [
     { "type": "heading", "level": 1, "text": "Overview" },
     { "type": "paragraph", "text": "Revenue increased during the quarter." },
@@ -23,6 +32,13 @@ The Document Blueprint is the format-neutral content representation used by the 
       "type": "list",
       "ordered": false,
       "items": ["First point", "Second point"]
+    },
+    {
+      "type": "chart",
+      "chart_type": "bar",
+      "title": "Regional revenue",
+      "categories": ["North", "South"],
+      "series": [{ "name": "Revenue", "values": [120, 95] }]
     }
   ]
 }
@@ -38,17 +54,22 @@ The Document Blueprint is the format-neutral content representation used by the 
 | code | text | Uses a monospace style in DOCX/PDF. |
 | list | items, optional ordered | One to 500 string items. |
 | table | headers, rows | One to 30 columns and up to 1,000 rows; every row must match header width. |
+| chart | chart_type, categories, series | Bar, line or pie chart; values must be finite numbers and match the category count. Pie charts require one non-negative series. |
 | divider | — | A semantic separator. |
 | page_break | — | Explicit page break for page-aware formats. |
 
-The validator currently limits a document to 250 blocks and 150,000 characters of textual content. Unsupported block types, malformed tables and invalid heading levels are rejected before rendering.
+The validator currently limits a document to 250 blocks and 150,000 characters of textual content. Unsupported block types, malformed tables, unsafe font names, invalid colours, invalid page settings and malformed chart data are rejected before rendering.
+
+Document-wide style supports a system font family, font size, text/accent colours, A4/Letter page size, portrait/landscape orientation and bounded page margins. Per-block style supports font family, size, colour, background colour, bold, italic and alignment. Font names are identifiers only; they cannot contain paths or CSS syntax.
 
 ## Current renderer behaviour
 
-- Markdown, TXT and HTML render the supported text and table blocks.
+- Markdown and TXT retain semantic text, lists and tables; charts become explicit data tables and visual styling is intentionally omitted.
+- HTML applies safe document styling and embeds deterministic chart artwork generated from the structured datasets.
 - CSV requires exactly one table and optional headings. It rejects mixed content instead of silently discarding it.
-- DOCX and XLSX are editable outputs with basic formatting.
-- PDF uses a deterministic page layout with basic typography and table formatting.
+- DOCX applies document/page typography, tables and deterministic chart artwork. Code blocks use a monospace font.
+- XLSX creates editable worksheets and native spreadsheet charts from chart datasets.
+- PDF applies page size, orientation, margins, typography, colours, tables and deterministic chart artwork.
 - DOCX, XLSX and PDF require the optional packages in `backend/requirements-file-creation.txt`.
 
 ## Lifecycle
@@ -63,12 +84,11 @@ The validator currently limits a document to 250 blocks and 150,000 characters o
 
 ## Planned schema extensions
 
-The current version is intentionally a first vertical slice. Future compatible schema versions should add:
+The current version is an initial vertical slice. Future compatible schema versions should add:
 
-- Document-wide and per-block typography (system font family, size, weight, colour, alignment and spacing).
-- Page settings (paper size, orientation, margins, columns and section breaks).
+- Page columns, section breaks, headers, footers and page numbering.
 - Rich table presentation (column widths, cell alignment, fills, borders and safe merge rules).
-- Chart blocks with validated datasets, labels, axes, legends and styles.
+- Chart axes, legends, data labels, chart palettes and per-series styling.
 - References to existing AERIS-managed assets, validated against conversation ownership and storage.
 - Structured footnotes, captions, links and accessible descriptions.
 
