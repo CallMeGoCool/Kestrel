@@ -77,7 +77,8 @@ class DocumentCreationTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(first[1:], (expected_mime, expected_suffix))
             self.assertIn(b"Quarterly Report", first[0])
-        csv_blueprint = {"version": 1, "title": "Regions", "blocks": [{"type": "table", "headers": ["Region", "Revenue"], "rows": [["North", "120"], ["South", "95"]]}]}\n        content, mime, suffix = render_blueprint(csv_blueprint, "csv")
+        csv_blueprint = {"version": 1, "title": "Regions", "blocks": [{"type": "table", "headers": ["Region", "Revenue"], "rows": [["North", "120"], ["South", "95"]]}]}
+        content, mime, suffix = render_blueprint(csv_blueprint, "csv")
         self.assertTrue(content.startswith(b"\xef\xbb\xbf"))
         self.assertEqual(mime, "text/csv; charset=utf-8")
         self.assertEqual(suffix, ".csv")
