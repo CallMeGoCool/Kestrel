@@ -144,16 +144,17 @@ The existing memory subsystem is a foundation to extend, not something to discar
 
 Primary goal: give users a clear place to manage AERIS behaviour.
 
-Planned direction:
+**Implementation snapshot — 29 December 2026:** the first Settings centre implementation is now present in source. The floating panel has four categories—General, Models & Assistants, Capabilities and Memory—and closes through its top-right X control. It reuses persisted workspace preferences, the Memory 2.0 manager and existing tool/skill activation APIs. File Creation has a dedicated persisted capability permission that defaults OFF. ComfyUI generation endpoints now check the backend's persisted activation state; web-search and skill availability continue to use their existing backend-side checks. The frontend build and consolidated user verification remain pending.
 
-- Replace the currently non-functional Settings entry point with a compact floating settings panel.
-- The panel follows the agreed interaction: close it using its top-right X control.
-- Final settings categories and grouping should be agreed before implementation.
-- Wire existing persisted preferences for model, assistant, thinking mode and context-window defaults.
-- Integrate the Memory 2.0 management surface.
-- Provide explicit capability controls and clear explanations of what each toggle permits.
-- Keep permissions enforced by the backend, not merely hidden or disabled in the frontend.
-- File Creation is a capability toggle and must default to OFF.
+Implemented in source:
+
+- Added a compact floating Settings panel with General, Models & Assistants, Capabilities and Memory categories.
+- Added workspace layout controls for the conversation sidebar and Inspector, reusing the existing cross-window persisted layout preference.
+- Exposed the persisted default model, assistant, per-model context window and thinking preference controls.
+- Embedded the Memory 2.0 management surface in Settings while retaining the Inspector Memory tab.
+- Added a backend-persisted File Creation permission with a default of OFF and a reusable backend guard for the Phase 6 renderer.
+- Exposed existing Tools and Local Skills activation controls with explanations.
+- Added backend ComfyUI capability checks to image-generation, prompt-refinement and managed-start endpoints; the Image Studio entry point is unavailable while ComfyUI is disabled.
 
 ### Phase 6 — File Creation and deterministic document rendering
 
