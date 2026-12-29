@@ -5,6 +5,7 @@ import csv
 import html
 import io
 import json
+import math
 import re
 import uuid
 from pathlib import Path
@@ -18,6 +19,62 @@ SUPPORTED_FORMATS = {"md", "txt", "html", "csv", "docx", "xlsx", "pdf"}
 
 class DocumentCreationError(ValueError):
     pass
+
+def _validate_style(value: Any, *, block_index: int | None = None) -> dict[str, Any]:
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise DocumentCreationError("Document styles must be objects.")
+    style: dict[str, Any] = {}
+    font_family = value.get("font_family")
+    if font_family is not None:
+        if not isinstance(font_family, str) or not font_family.strip() or len(font_family) > 80 or any(char in font_family for char in "/\\\\<>"):
+            raise DocumentCreationError("Font family must be a short system font name.")
+        style["font_family"] = font_family.strip()
+    font_size = value.get("font_size")
+    if font_size is not None:
+        if not isinstance(font_size, (int, float)) or isinstance(font_size, bool) or not 7 <= font_size <= 48:
+            raise DocumentCreationError("Font size must be between 7 and 48 points.")
+        style["font_size"] = float(font_size)
+    for key in ("color", "accent_color", "background_color"):
+        color = value.get(key)
+        if color is not None:
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+                raise DocumentCreationError(f"{key} must be a six-digit hexadecimal colour.")
+            style[key] = color.upper()
+    for key in ("bold", "italic"):
+        if key in value:
+            if not isinstance(value[key], bool):
+                raise DocumentCreationError(f"{key} must be a boolean.")
+            style[key] = value[key]
+    alignment = value.get("alignment")
+    if alignment is not None:
+        if alignment not in {"left", "center", "right", "justify"}:
+            raise DocumentCreationError("Text alignment must be left, center, right or justify.")
+        style["alignment"] = alignment
+    page_size = value.get("page_size")
+    if page_size is not None:
+        if page_size not in {"A4", "Letter"}:
+            raise DocumentCreationError("Page size must be A4 or Letter.")
+        style["page_size"] = page_size
+    orientation = value.get("orientation")
+    if orientation is not None:
+        if orientation not in {"portrait", "landscape"}:
+            raise DocumentCreationError("Page orientation must be portrait or landscape.")
+        style["orientation"] = orientation
+    margins = value.get("margins")
+    if margins is not None:
+        if not isinstance(margins, dict):
+            raise DocumentCreationError("Page margins must be an object.")
+        clean_margins = {}
+        for side in ("top", "right", "bottom", "left"):
+            number = margins.get(side, 18)
+            if not isinstance(number, (int, float)) or isinstance(number, bool) or not 5 <= number <= 50:
+                raise DocumentCreationError("Page margins must be between 5 and 50 millimetres.")
+            clean_margins[side] = float(number)
+        style["margins"] = clean_margins
+    return style
+
 
 def validate_blueprint(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict) or value.get("version") != 1:
@@ -34,6 +91,7 @@ def validate_blueprint(value: Any) -> dict[str, Any]:
         if not isinstance(block, dict):
             raise DocumentCreationError(f"Block {index} must be an object.")
         kind = block.get("type")
+        block_style = _validate_style(block.get("style"), block_index=index)
         if kind in {"paragraph", "heading", "quote", "code"}:
             text = block.get("text", "")
             if not isinstance(text, str):
@@ -44,13 +102,18 @@ def validate_blueprint(value: Any) -> dict[str, Any]:
                 if level not in (1, 2, 3, 4, 5, 6):
                     raise DocumentCreationError(f"Block {index} has invalid heading level.")
                 item["level"] = level
+            if block_style:
+                item["style"] = block_style
             clean.append(item)
             total += len(text)
         elif kind == "list":
             items = block.get("items")
             if not isinstance(items, list) or not items or len(items) > 500 or any(not isinstance(x, str) for x in items):
                 raise DocumentCreationError(f"Block {index} has invalid list items.")
-            clean.append({"type": "list", "ordered": bool(block.get("ordered", False)), "items": items})
+            item = {"type": "list", "ordered": bool(block.get("ordered", False)), "items": items}
+            if block_style:
+                item["style"] = block_style
+            clean.append(item)
             total += sum(len(x) for x in items)
         elif kind == "table":
             headers, rows = block.get("headers"), block.get("rows")
@@ -58,10 +121,44 @@ def validate_blueprint(value: Any) -> dict[str, Any]:
                 raise DocumentCreationError(f"Block {index} has invalid table headers.")
             if not isinstance(rows, list) or len(rows) > 1000 or any(not isinstance(row, list) or len(row) != len(headers) or any(not isinstance(x, str) for x in row) for row in rows):
                 raise DocumentCreationError(f"Block {index} has invalid table rows.")
-            clean.append({"type": "table", "headers": headers, "rows": rows})
+            item = {"type": "table", "headers": headers, "rows": rows}
+            if block_style:
+                item["style"] = block_style
+            clean.append(item)
             total += sum(map(len, headers)) + sum(len(x) for row in rows for x in row)
+        elif kind == "chart":
+            chart_type = block.get("chart_type", "bar")
+            categories, series = block.get("categories"), block.get("series")
+            if chart_type not in {"bar", "line", "pie"}:
+                raise DocumentCreationError(f"Block {index} has an unsupported chart type.")
+            if not isinstance(categories, list) or not categories or len(categories) > 50 or any(not isinstance(x, str) for x in categories):
+                raise DocumentCreationError(f"Block {index} chart categories are invalid.")
+            if not isinstance(series, list) or not series or len(series) > 8:
+                raise DocumentCreationError(f"Block {index} chart series are invalid.")
+            if chart_type == "pie" and len(series) != 1:
+                raise DocumentCreationError("Pie charts support exactly one data series.")
+            normalized_series = []
+            for entry in series:
+                if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                    raise DocumentCreationError(f"Block {index} chart series are invalid.")
+                values = entry.get("values")
+                if not isinstance(values, list) or len(values) != len(categories) or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(float(v)) for v in values):
+                    raise DocumentCreationError(f"Block {index} chart values must be finite numbers matching the categories.")
+                if chart_type == "pie" and any(float(v) < 0 for v in values):
+                    raise DocumentCreationError("Pie chart values cannot be negative.")
+                normalized_series.append({"name": entry["name"][:100], "values": values})
+            if chart_type == "pie" and sum(float(v) for v in normalized_series[0]["values"]) <= 0:
+                raise DocumentCreationError("A pie chart requires a positive total.")
+            item = {"type": "chart", "chart_type": chart_type, "title": str(block.get("title", ""))[:200], "categories": categories, "series": normalized_series}
+            if block_style:
+                item["style"] = block_style
+            clean.append(item)
+            total += sum(map(len, categories)) + sum(len(s["name"]) for s in normalized_series)
         elif kind in {"divider", "page_break"}:
-            clean.append({"type": kind})
+            item = {"type": kind}
+            if block_style:
+                item["style"] = block_style
+            clean.append(item)
         else:
             raise DocumentCreationError(f"Block {index} uses unsupported type {kind!r}.")
     if total > MAX_TEXT_CHARS:
@@ -69,7 +166,15 @@ def validate_blueprint(value: Any) -> dict[str, Any]:
     metadata = value.get("metadata", {})
     if not isinstance(metadata, dict):
         raise DocumentCreationError("Document metadata must be an object.")
-    return {"version": 1, "title": title.strip(), "metadata": metadata, "blocks": clean}
+    style = _validate_style(value.get("style"))
+    style.setdefault("font_family", "Arial")
+    style.setdefault("font_size", 11.0)
+    style.setdefault("color", "#20242B")
+    style.setdefault("accent_color", "#3B63C4")
+    style.setdefault("page_size", "A4")
+    style.setdefault("orientation", "portrait")
+    style.setdefault("margins", {"top": 18.0, "right": 18.0, "bottom": 18.0, "left": 18.0})
+    return {"version": 1, "title": title.strip(), "metadata": metadata, "style": style, "blocks": clean}
 
 def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, str, str]:
     doc = validate_blueprint(value)
