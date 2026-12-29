@@ -52,11 +52,11 @@ class DocumentProcessingTests(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr(
                 "ppt/slides/slide2.xml",
-                '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:t>Second slide</a:t></p:sld>',
+                '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Second slide</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
             )
             archive.writestr(
                 "ppt/slides/slide1.xml",
-                '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:t>First slide</a:t></p:sld>',
+                '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>First slide</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
             )
         result = processing.extract_document_text(path)
         self.assertLess(result.index("First slide"), result.index("Second slide"))
@@ -97,8 +97,7 @@ class DocumentProcessingTests(unittest.TestCase):
             conversation["id"], "user", "Summarize this file", path=db
         )
         upload = save_upload(
-            conversation["id"], "notes.txt", b"follow-up reference",
-            path=db, data_root=data_root,
+            conversation["id"], "notes.txt", b"follow-up reference",            path=db, data_root=data_root,
         )
         with connect(db) as conn:
             conn.execute(
@@ -197,8 +196,7 @@ class DocumentProcessingTests(unittest.TestCase):
         class FakeWhisperModel:
             def __init__(self, model_path, device, compute_type):
                 self.config = (model_path, device, compute_type)
-            def transcribe(self, audio_path, **kwargs):
-                return iter([FakeSegment()]), types.SimpleNamespace(language="en")
+            def transcribe(self, audio_path, **kwargs):                return iter([FakeSegment()]), types.SimpleNamespace(language="en")
         fake_module = types.ModuleType("faster_whisper")
         fake_module.WhisperModel = FakeWhisperModel
         with patch.dict(os.environ, {"AERIS_WHISPER_MODEL": str(model_dir)}), patch.dict(
