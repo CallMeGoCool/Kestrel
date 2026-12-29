@@ -306,6 +306,7 @@ function App() {
   const toolsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [showScrollLatest, setShowScrollLatest] = useState(false)
   const lastMessageScrollTopRef = useRef(0)
+  const programmaticScrollTargetRef = useRef<number | null>(null)
 
   useEffect(() => {
     try { window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify({ sidebarOpen, inspectorOpen })) } catch { /* Storage may be unavailable in restricted browser contexts. */ }
@@ -559,9 +560,22 @@ function App() {
   useEffect(() => {
     const container = messageScrollRef.current
     if (!container || !shouldAutoScrollRef.current) return
-    container.scrollTop = container.scrollHeight
+    const target = Math.max(0, container.scrollHeight - container.clientHeight)
+    programmaticScrollTargetRef.current = target
+    container.scrollTop = target
+    lastMessageScrollTopRef.current = container.scrollTop
+    if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
+    setTopbarHidden(false)
     setShowScrollLatest(false)
   }, [messages, busy])
+
+  useEffect(() => {
+    lastMessageScrollTopRef.current = 0
+    programmaticScrollTargetRef.current = null
+    setTopbarHidden(false)
+    setShowScrollLatest(false)
+    shouldAutoScrollRef.current = true
+  }, [active?.id])
   function addPendingAttachments(incoming: File[]) {
     if (!incoming.length) return
     if (imageMode) {
@@ -644,8 +658,19 @@ function App() {
     const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 90
     const currentTop = container.scrollTop
     const previousTop = lastMessageScrollTopRef.current
-    if (currentTop < 12 || currentTop < previousTop - 6) setTopbarHidden(false)
-    else if (currentTop > previousTop + 8) setTopbarHidden(true)
+    const programmaticTarget = programmaticScrollTargetRef.current
+
+    // Initial positioning and the jump-to-latest control must not be mistaken
+    // for the user's scroll direction (which used to make the bar flicker).
+    if (programmaticTarget !== null) {
+      lastMessageScrollTopRef.current = currentTop
+      if (Math.abs(currentTop - programmaticTarget) <= 3) programmaticScrollTargetRef.current = null
+    } else if (nearBottom || currentTop < 12 || currentTop < previousTop - 6) {
+      setTopbarHidden(false)
+    } else if (currentTop > previousTop + 8) {
+      setTopbarHidden(true)
+    }
+
     lastMessageScrollTopRef.current = currentTop
     shouldAutoScrollRef.current = nearBottom
     setShowScrollLatest(!nearBottom)
@@ -654,7 +679,11 @@ function App() {
     const container = messageScrollRef.current
     if (!container) return
     shouldAutoScrollRef.current = true
-    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
+    const target = Math.max(0, container.scrollHeight - container.clientHeight)
+    programmaticScrollTargetRef.current = target
+    container.scrollTo({ top: target, behavior: 'smooth' })
+    if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
+    setTopbarHidden(false)
     setShowScrollLatest(false)
   }
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
@@ -1289,12 +1318,10 @@ function App() {
         <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat{selectedProjectId ? ' in project' : ''}</button>
         <div className="project-navigation">
           <div className="project-navigation-heading"><span>PROJECTS</span><button type="button" title="Create project" aria-label="Create project" onClick={createProject}>＋</button></div>
-          <button type="button" className={'project-navigation-item all-projects' + (!selectedProjectId ? ' selected' : '')} onClick={() => setSelectedProjectId(null)}><span>▦</span><strong>All chats</strong><small>{conversations.length}</small></button>
           {projects.map((project) => <div className={'project-navigation-row' + (selectedProjectId === project.id ? ' selected' : '')} key={project.id} onContextMenu={(event) => { event.preventDefault(); showProjectMenu(project, event.clientX, event.clientY) }}>
             <button type="button" className="project-navigation-item" onClick={() => setSelectedProjectId(project.id)} title={project.description || project.name}><span>▰</span><strong>{project.name}</strong><small>{project.conversation_count}</small></button>
             <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
           </div>)}
-          {!projects.length && <div className="projects-empty">Create a project to group related chats.</div>}
         </div>
         <div className="sidebar-label">{selectedProjectId ? projects.find((item) => item.id === selectedProjectId)?.name ?? 'PROJECT CHATS' : 'YOUR CONVERSATIONS'}</div>
         <div className="history-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /></div>
@@ -1368,7 +1395,7 @@ function App() {
           <div className="config-group config-selectors"><div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div></div><div className="config-group config-toggles">
-          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (documentCount > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{documentCount}</span></button>{imageStudioEnabled && <button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button>}<button ref={toolsTriggerRef} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button><button type="button" className="tools-button settings-topbar-button" onClick={() => { setToolsOpen(false); setSettingsOpen(true) }} title="Workspace settings" aria-label="Open workspace settings">⚙</button></div>
+          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (documentCount > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{documentCount}</span></button>{imageStudioEnabled && <button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button>}<button ref={toolsTriggerRef} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button></div>
         </section></div></div>
         {imageStudioOpen && imageStudioEnabled && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
         {toolsOpen && <div ref={toolsPopoverRef} className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.filter((item) => item.id !== 'image_studio').map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
