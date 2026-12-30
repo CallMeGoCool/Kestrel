@@ -360,10 +360,15 @@ function App() {
     { id: 'documents', label: 'Open Documents', detail: 'Browse uploaded and generated files', key: '' },
     ...(imageStudioEnabled ? [{ id: 'image-studio', label: 'Open Image Studio', detail: 'Generate and edit images', key: '' }] : []),
     { id: 'settings', label: 'Open Settings', detail: 'Appearance, models and capabilities', key: ',' },
+    { id: 'switch-model', label: 'Choose model', detail: 'Focus the current conversation model selector', key: '' },
+    { id: 'switch-assistant', label: 'Choose assistant', detail: 'Focus the assistant profile selector', key: '' },
+    { id: 'context-window', label: 'Change context window', detail: 'Focus the context token limit selector', key: '' },
+    { id: 'create-project', label: 'Create project', detail: 'Create a new project workspace', key: '' },
+    ...projects.map((project) => ({ id: 'project:' + project.id, label: 'Open project: ' + project.name, detail: project.description || (project.conversation_count + ' conversations'), key: '' })),
     { id: 'toggle-sidebar', label: sidebarOpen ? 'Collapse conversation sidebar' : 'Expand conversation sidebar', detail: 'Toggle left workspace navigation', key: '' },
     { id: 'toggle-inspector', label: inspectorOpen ? 'Hide Inspector' : 'Show Inspector', detail: 'Toggle session details', key: '' },
     { id: 'landmarks', label: 'Conversation landmarks', detail: 'Jump to a date or section heading', key: '' },
-  ], [imageStudioEnabled, sidebarOpen, inspectorOpen])
+  ], [imageStudioEnabled, sidebarOpen, inspectorOpen, projects])
   const filteredPaletteCommands = useMemo(() => paletteCommands.filter((item) =>
     !commandQuery.trim() || item.label.toLowerCase().includes(commandQuery.toLowerCase()) || item.detail.toLowerCase().includes(commandQuery.toLowerCase()),
   ), [paletteCommands, commandQuery])
@@ -1454,6 +1459,16 @@ function App() {
     else if (command === 'toggle-sidebar') setSidebarOpen((value) => !value)
     else if (command === 'toggle-inspector') setInspectorOpen((value) => !value)
     else if (command === 'landmarks') setLandmarksOpen((value) => !value)
+    else if (command === 'switch-model') window.setTimeout(() => document.querySelector<HTMLSelectElement>('#model-select')?.focus(), 0)
+    else if (command === 'switch-assistant') window.setTimeout(() => document.querySelector<HTMLSelectElement>('#assistant-select')?.focus(), 0)
+    else if (command === 'context-window') window.setTimeout(() => document.querySelector<HTMLSelectElement>('#context-select')?.focus(), 0)
+    else if (command === 'create-project') createProject()
+    else if (command.startsWith('project:')) {
+      const projectId = command.slice('project:'.length)
+      setSelectedProjectId(projectId)
+      setExpandedProjectIds((items) => ({ ...items, [projectId]: true }))
+      setSidebarOpen(true)
+    }
   }
 
   async function openCommandSearchResult(item: Conversation) {
@@ -1479,9 +1494,9 @@ function App() {
       <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
-        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><button type="button" className="sidebar-search-toggle" title="Search conversations" aria-label="Search conversations" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
+        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><button type="button" className="sidebar-search-toggle" title="Filter conversation titles (Ctrl+K searches message content)" aria-label="Filter conversation titles" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
         <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat{selectedProjectId ? ' in project' : ''}</button>
-        {searchOpen && <div className="history-search"><span>⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /><button type="button" aria-label="Close search" onClick={() => { setSearchOpen(false); setSearch('') }}>×</button></div>}
+        {searchOpen && <div className="history-search"><span>⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter conversation titles…" /><button type="button" aria-label="Close search" onClick={() => { setSearchOpen(false); setSearch('') }}>×</button></div>}
         <div className="project-navigation">
           <div className="project-navigation-heading"><button type="button" className="project-section-toggle" onClick={() => setProjectsOpen((open) => !open)} aria-expanded={projectsOpen}><span>{projectsOpen ? '▾' : '▸'}</span>Projects</button><button type="button" title="Create project" aria-label="Create project" onClick={createProject}>＋</button></div>
           {projectsOpen && <div className="project-navigation-list">
