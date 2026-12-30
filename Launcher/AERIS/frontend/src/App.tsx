@@ -242,6 +242,10 @@ function App() {
   const [editDraft, setEditDraft] = useState('')
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  const [chatSearchOpen, setChatSearchOpen] = useState(false)
+  const [chatSearchQuery, setChatSearchQuery] = useState('')
+  const [chatSearchIndex, setChatSearchIndex] = useState(0)
+  const chatSearchInputRef = useRef<HTMLInputElement | null>(null)
   const [projectsOpen, setProjectsOpen] = useState(true)
   const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({})
   const [projectVisibleCounts, setProjectVisibleCounts] = useState<Record<string, number>>({})
@@ -323,6 +327,34 @@ function App() {
     .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
 
+  const chatSearchMatches = useMemo(() => {
+    const query = chatSearchQuery.trim().toLocaleLowerCase()
+    if (!query) return []
+    return messages.filter((item) =>
+      item.content.toLocaleLowerCase().includes(query),
+    ).map((item) => item.id)
+  }, [messages, chatSearchQuery])
+  const chatSearchMatchId = chatSearchMatches.length
+    ? chatSearchMatches[Math.min(chatSearchIndex, chatSearchMatches.length - 1)]
+    : null
+
+  useEffect(() => {
+    setChatSearchIndex(0)
+  }, [active?.id, chatSearchQuery])
+
+  useEffect(() => {
+    if (!chatSearchMatchId) return
+    const target = document.getElementById('chat-message-' + encodeURIComponent(chatSearchMatchId))
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [chatSearchMatchId])
+
+  function moveChatSearch(direction: -1 | 1) {
+    if (!chatSearchMatches.length) return
+    setChatSearchIndex((index) =>
+      (index + direction + chatSearchMatches.length) % chatSearchMatches.length,
+    )
+  }
+
   const refreshConversations = useCallback(async () => {
     const result = await api<Conversation[]>('/conversations?limit=100')
     setConversations(result)
@@ -352,6 +384,32 @@ function App() {
       setChatImageJobs(allJobs.filter((job) => job.metadata?.kind === 'chat_image').slice(0, 50))
     } catch { /* Image Studio may be offline; chat itself remains available. */ }
   }, [imageStudioEnabled])
+
+  useEffect(() => {
+    function handleWorkspaceShortcuts(event: KeyboardEvent) {
+      const target = event.target
+      const isTyping = target instanceof HTMLElement
+        && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setChatSearchOpen(true)
+        window.setTimeout(() => chatSearchInputRef.current?.focus(), 0)
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSidebarOpen(true)
+        setSearchOpen(true)
+        window.setTimeout(() => {
+          const input = document.querySelector<HTMLInputElement>('.history-search input')
+          input?.focus()
+        }, 0)
+      } else if (event.key === 'Escape' && chatSearchOpen && !isTyping) {
+        setChatSearchOpen(false)
+        setChatSearchQuery('')
+      }
+    }
+    document.addEventListener('keydown', handleWorkspaceShortcuts)
+    return () => document.removeEventListener('keydown', handleWorkspaceShortcuts)
+  }, [chatSearchOpen])
 
   useEffect(() => {
     if (!toolsOpen) return
@@ -1389,12 +1447,20 @@ function App() {
       >
         {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files, 4 images · 25 MB each</span></div></div>}
         <div className="workspace-topbar"><div className="workspace-topbar-inner">
-        <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span></div></header>
+        <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span><button type="button" className={'chat-search-toggle' + (chatSearchOpen ? ' active' : '')} title="Search this conversation (Ctrl+F)" aria-label="Search this conversation" aria-expanded={chatSearchOpen} onClick={() => { setChatSearchOpen((open) => !open); setChatSearchQuery(''); setChatSearchIndex(0) }}>⌕</button></div></header>
+        {chatSearchOpen && <div className="chat-search-bar" role="search">
+          <span className="chat-search-icon" aria-hidden="true">⌕</span>
+          <input ref={chatSearchInputRef} value={chatSearchQuery} onChange={(event) => setChatSearchQuery(event.target.value)} placeholder="Find in this conversation…" aria-label="Search messages in this conversation" onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); moveChatSearch(event.shiftKey ? -1 : 1) } if (event.key === 'Escape') { setChatSearchOpen(false); setChatSearchQuery('') } }} />
+          <span className="chat-search-count" aria-live="polite">{chatSearchQuery.trim() ? (chatSearchMatches.length ? (Math.min(chatSearchIndex + 1, chatSearchMatches.length) + ' of ' + chatSearchMatches.length) : 'No matches') : 'Search messages'}</span>
+          <button type="button" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled={!chatSearchMatches.length} onClick={() => moveChatSearch(-1)}>↑</button>
+          <button type="button" title="Next match (Enter)" aria-label="Next match" disabled={!chatSearchMatches.length} onClick={() => moveChatSearch(1)}>↓</button>
+          <button type="button" title="Close search" aria-label="Close chat search" onClick={() => { setChatSearchOpen(false); setChatSearchQuery('') }}>×</button>
+        </div>}
         <section className="config-strip">
           <div className="config-group config-selectors"><div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
           <div className="config-control assistant-control"><label htmlFor="assistant-select">ASSISTANT</label><select id="assistant-select" value={profile} onChange={(event) => void changeSetting('assistant', event.target.value)} disabled={busy}>{profiles.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           <div className="config-control context-control"><label htmlFor="context-select">CONTEXT WINDOW</label><select id="context-select" value={contextLimit} onChange={(event) => changeContextLimit(Number(event.target.value))} disabled={busy}>{[2048, 4096, 8192, 16384, 32768, 65536].filter((value) => !modelMax || value <= modelMax).map((value) => <option value={value} key={value}>{value.toLocaleString()} tokens</option>)}</select></div></div><div className="config-group config-toggles">
-          <button className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (documentCount > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{documentCount}</span></button>{imageStudioEnabled && <button className="tools-button" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button>}<button ref={toolsTriggerRef} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button></div>
+          <button title="Toggle extended reasoning for the selected model" aria-pressed={thinking} className={'thinking-toggle ' + (thinking ? 'on' : '')} onClick={() => { const next = !thinking; setThinking(next); void saveWorkspacePreferences({ thinking: next }) }} disabled={busy}><span className="toggle-dot" /> Thinking {thinking ? 'On' : 'Off'}</button><button title="Allow AERIS to search the web for this conversation" aria-pressed={webSearch} className={'thinking-toggle ' + (webSearch ? 'on' : '')} onClick={() => void toggleTool('web_search', !webSearch)} disabled={busy || toolBusy}><span className="toggle-dot" /> Web Search {webSearch ? 'On' : 'Off'}</button></div><div className="config-group config-actions"><button type="button" className={'tools-button documents-button ' + (documentCount > 0 ? 'active' : '')} onClick={() => setDocumentsOpen(true)} disabled={!active}><span>▤</span> Documents <span className="tool-count">{documentCount}</span></button>{imageStudioEnabled && <button className="tools-button" title="Open the image generation workspace" onClick={() => { setToolsOpen(false); setImageStudioOpen(true) }}>✧ Image Studio</button>}<button ref={toolsTriggerRef} title="Manage tools and local skills" aria-expanded={toolsOpen} className={'tools-button ' + (enabledCapabilityCount > 0 ? 'active' : '')} onClick={() => setToolsOpen((value) => !value)}>⌘ Tools <span className="tool-count">{enabledCapabilityCount}</span></button></div>
         </section></div></div>
         {imageStudioOpen && imageStudioEnabled && <ComfyUIPanel ollamaModel={model} ollamaModels={models} chatContext={messages.slice(-10).map(item => (item.role === 'user' ? 'User: ' : 'Assistant: ') + item.content).join('\n').slice(-12000)} onClose={() => setImageStudioOpen(false)} />}
         {toolsOpen && <div ref={toolsPopoverRef} className="tools-popover"><div className="popover-title">Tools & skills <button onClick={() => setToolsOpen(false)}>×</button></div><p className="tools-intro">Capabilities are managed separately from assistant skills.</p><div className="registry-section-label">TOOLS</div>{toolItems.filter((item) => item.id !== 'image_studio').map((item) => <div className="tool-registry-row" key={item.id}><div><strong>{item.name}</strong><small>{item.description}</small><span>{item.mode === 'quick_toggle' ? 'QUICK TOGGLE' : item.implemented ? 'AVAILABLE' : 'COMING SOON'}</span></div><button className={'tool-switch ' + (item.enabled ? 'enabled' : '')} disabled={!item.implemented || toolBusy} onClick={() => void toggleTool(item.id, !item.enabled)}>{item.enabled ? 'On' : item.implemented ? 'Off' : 'Soon'}</button></div>)}<div className="registry-section-label skills-label">LOCAL SKILLS</div>{skillItems.map((skill) => <div className="tool-registry-row" key={skill.id}><div><strong>{skill.name}</strong><small>{skill.description}</small><span>v{skill.version} · {skill.tags.join(' · ')}</span></div><button className={'tool-switch ' + (skill.enabled ? 'enabled' : '')} disabled={toolBusy} onClick={() => void toggleSkill(skill.id, !skill.enabled)}>{skill.enabled ? 'On' : 'Off'}</button></div>)}</div>}
@@ -1411,7 +1477,7 @@ function App() {
               const imageJob = imageJobId ? chatImageJobs.find((job) => job.id === imageJobId) : undefined
               const sources = Array.isArray(item.metadata?.sources) ? item.metadata.sources as WebSource[] : []
               const attachments = Array.isArray(item.metadata?.attachments) ? item.metadata.attachments as { name?: string }[] : []
-              return <article className={'message-row ' + item.role} key={item.id}>
+              return <article id={'chat-message-' + encodeURIComponent(item.id)} data-message-id={item.id} className={'message-row ' + item.role + (chatSearchMatchId === item.id ? ' search-match' : '')} key={item.id}>
                 <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
                 <div className="message-body">
                   <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
@@ -1481,7 +1547,7 @@ function App() {
                         <span className="document-item-copy"><strong>{item.original_name}</strong><small>{formatFileSize(item.size_bytes)} · {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Generated'}</small></span>
                       </button>
                       <div className="document-item-actions">
-                        {fileExtension(item.original_name) === '.json' && <><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'pdf')}>PDF</button><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'docx')}>DOCX</button><button type="button" onClick={() => setExpandedExportOptions((current) => current === item.id ? null : item.id)}>{expandedExportOptions === item.id ? 'Less' : 'More'}</button>{expandedExportOptions === item.id && <span className="document-more-formats">{(['md', 'txt', 'html', 'xlsx', 'csv'] as const).map((format) => <button type="button" key={format} disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, format)}>{format.toUpperCase()}</button>)}</span>}</>}
+                        {fileExtension(item.original_name) === '.json' && <><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'pdf')}>PDF</button><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'docx')}>DOCX</button><button type="button" title="Show more downloadable formats" aria-expanded={expandedExportOptions === item.id} onClick={() => setExpandedExportOptions((current) => current === item.id ? null : item.id)}>{expandedExportOptions === item.id ? 'Less' : 'More'}</button>{expandedExportOptions === item.id && <span className="document-more-formats">{(['md', 'txt', 'html', 'xlsx', 'csv'] as const).map((format) => <button type="button" key={format} disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, format)}>{format.toUpperCase()}</button>)}</span>}</>}
                         {['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx'].includes(fileExtension(item.original_name)) && <button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button>}
                         <a href={active ? API + '/api/files/' + active.id + '/generated/' + item.id + '/download' : '#'} download={item.original_name}>Download</a>
                         <button type="button" onClick={() => renameDocument(item)}>Rename</button>
