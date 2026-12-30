@@ -176,14 +176,62 @@ def list_conversations(
     with connect(path) as conn:
         rows = conn.execute(
             """
-            SELECT *
-            FROM conversations
-            ORDER BY is_pinned DESC, updated_at DESC, rowid DESC
+            SELECT c.*,
+                   (SELECT substr(m.content, 1, 220)
+                    FROM messages m
+                    WHERE m.conversation_id = c.id
+                    ORDER BY m.sequence_number DESC, m.rowid DESC
+                    LIMIT 1) AS last_message_preview
+            FROM conversations c
+            ORDER BY c.is_pinned DESC, c.updated_at DESC, c.rowid DESC
             LIMIT ? OFFSET ?
             """,
             (limit, offset),
         ).fetchall()
 
+    return [_conversation_to_dict(row) for row in rows]
+
+
+def search_conversations(
+    query: str,
+    limit: int = 30,
+    path: str | Path | None = None,
+) -> list[dict]:
+    """Search conversation titles and message text, returning compact previews."""
+    value = query.strip()
+    if not value:
+        return []
+    if len(value) > 200:
+        value = value[:200]
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped}%"
+    with connect(path) as conn:
+        rows = conn.execute(
+            """
+            SELECT c.*,
+                   (SELECT substr(m.content, 1, 220)
+                    FROM messages m
+                    WHERE m.conversation_id = c.id
+                    ORDER BY m.sequence_number DESC, m.rowid DESC
+                    LIMIT 1) AS last_message_preview,
+                   (SELECT substr(m.content, 1, 260)
+                    FROM messages m
+                    WHERE m.conversation_id = c.id
+                      AND m.content LIKE ? ESCAPE '\\'
+                    ORDER BY m.sequence_number DESC, m.rowid DESC
+                    LIMIT 1) AS matched_message_preview
+            FROM conversations c
+            WHERE c.title LIKE ? ESCAPE '\\'
+               OR EXISTS (
+                   SELECT 1 FROM messages m
+                   WHERE m.conversation_id = c.id
+                     AND m.content LIKE ? ESCAPE '\\'
+               )
+            ORDER BY c.is_pinned DESC, c.updated_at DESC, c.rowid DESC
+            LIMIT ?
+            """,
+            (pattern, pattern, pattern, max(1, min(limit, 100))),
+        ).fetchall()
     return [_conversation_to_dict(row) for row in rows]
 
 
