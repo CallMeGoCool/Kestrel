@@ -829,3 +829,5 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell[data-theme="light"] .studio-error{background:#fff0f1;color:#9b4550;border-color:#e7c3c8}
 
 .conversation-open span.conversation-open-copy{overflow:visible;text-overflow:clip;white-space:normal}
+
+.workspace-topbar{position:relative}
