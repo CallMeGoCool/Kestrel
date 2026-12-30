@@ -831,3 +831,9 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .conversation-open span.conversation-open-copy{overflow:visible;text-overflow:clip;white-space:normal}
 
 .workspace-topbar{position:relative}
+
+.generation-indicator strong{font-weight:550}
+.generation-indicator[data-stage="search"]{color:#8dbfe8}
+.generation-indicator[data-stage="search"] span{background:#78b7e8}
+.generation-indicator[data-stage="work"]{color:#b6a8f2}
+.generation-indicator[data-stage="work"] span{background:#a99cff}
