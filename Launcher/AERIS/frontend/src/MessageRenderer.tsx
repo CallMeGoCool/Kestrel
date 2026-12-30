@@ -105,7 +105,6 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 function highlightSearchText(value: string, prefix: string, query: string): ReactNode[] {
   if (!query.trim()) return [value]
   const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern =')
   const parts = value.split(new RegExp('(' + escaped + ')', 'ig'))
   return parts.map((part, index) => part.toLocaleLowerCase() === query.trim().toLocaleLowerCase()
     ? <mark className="aeris-search-highlight" key={prefix + '-hit-' + index}>{part}</mark>
