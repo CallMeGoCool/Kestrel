@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import './App.css'
 import MessageRenderer from './MessageRenderer'
 import ComfyUIPanel from './ComfyUIPanel'
@@ -13,6 +13,13 @@ const VIDEO_ATTACHMENT_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm'])
 const AUDIO_ATTACHMENT_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a', '.flac', '.ogg', '.opus', '.aac'])
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const WORKSPACE_LAYOUT_STORAGE_KEY = 'aeris.workspace.sidebar-layout.v1'
+const APPEARANCE_STORAGE_KEY = 'aeris.workspace.appearance.v1'
+type AppearancePreferences = { theme: 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
+const DEFAULT_APPEARANCE: AppearancePreferences = { theme: 'dark', accent: 'violet', density: 'comfortable', chatSize: 'medium', codeFont: 'system', reducedMotion: false, shortcutsEnabled: true }
+function readAppearancePreference(): AppearancePreferences {
+  try { return { ...DEFAULT_APPEARANCE, ...JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? '{}') } }
+  catch { return DEFAULT_APPEARANCE }
+}
 
 function readWorkspaceLayoutPreference(key: 'sidebarOpen' | 'inspectorOpen') {
   try {
@@ -28,7 +35,7 @@ const ACCEPTED_ATTACHMENT_EXTENSIONS = new Set([
 const ACCEPTED_ATTACHMENT_INPUT = [...ACCEPTED_ATTACHMENT_EXTENSIONS].join(',')
 type Model = { name: string; size?: number; details?: { family?: string; parameter_size?: string }; metadata?: { architecture?: Record<string, string | number>; capabilities?: string[] } | null }
 type Profile = { id: string; name: string; description: string; system_prompt: string; settings: Record<string, unknown>; is_default: boolean }
-type Conversation = { id: string; title: string; assistant_profile_id: string | null; project_id: string | null; model: string | null; is_pinned: boolean; created_at: string; updated_at: string }
+type Conversation = { id: string; title: string; assistant_profile_id: string | null; project_id: string | null; model: string | null; is_pinned: boolean; created_at: string; updated_at: string; last_message_preview?: string | null; matched_message_preview?: string | null }
 type Project = { id: string; name: string; description: string; metadata: Record<string, unknown>; conversation_count: number; last_activity_at: string | null; created_at: string; updated_at: string }
 type ProjectSummary = { project_id: string; layer: 'quick' | 'deep'; content: string; metadata: Record<string, unknown>; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
@@ -242,6 +249,12 @@ function App() {
   const [editDraft, setEditDraft] = useState('')
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [commandQuery, setCommandQuery] = useState('')
+  const [commandResults, setCommandResults] = useState<Conversation[]>([])
+  const [commandSearchLoading, setCommandSearchLoading] = useState(false)
+  const commandInputRef = useRef<HTMLInputElement | null>(null)
+  const [landmarksOpen, setLandmarksOpen] = useState(false)
   const [chatSearchOpen, setChatSearchOpen] = useState(false)
   const [chatSearchQuery, setChatSearchQuery] = useState('')
   const [chatSearchIndex, setChatSearchIndex] = useState(0)
@@ -259,6 +272,7 @@ function App() {
   const [usage, setUsage] = useState<Usage | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [appearance, setAppearance] = useState<AppearancePreferences>(readAppearancePreference)
   const [imageStudioOpen, setImageStudioOpen] = useState(false)
   const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
   const [imageMode, setImageMode] = useState(false)
@@ -286,6 +300,10 @@ function App() {
   useEffect(() => {
     try { window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify({ sidebarOpen, inspectorOpen })) } catch { /* Storage may be unavailable in restricted browser contexts. */ }
   }, [sidebarOpen, inspectorOpen])
+  useEffect(() => {
+    try { window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance)) } catch { /* Appearance preferences are optional when storage is unavailable. */ }
+  }, [appearance])
+
 
   useEffect(() => {
     if (!imageStudioEnabled) {
@@ -326,6 +344,24 @@ function App() {
   const filtered = [...conversations]
     .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
+
+  const conversationLandmarks = useMemo(() => {
+    const entries: { id: string; label: string; kind: 'date' | 'heading' }[] = []
+    let lastDate = ''
+    messages.forEach((item) => {
+      const date = new Date(item.created_at)
+      const dateKey = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-CA')
+      if (dateKey && dateKey !== lastDate) {
+        entries.push({ id: item.id, label: date.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }), kind: 'date' })
+        lastDate = dateKey
+      }
+      if (item.role === 'assistant') {
+        const heading = item.content.match(/^#{1,3}\s+(.+)$/m)?.[1]?.trim()
+        if (heading) entries.push({ id: item.id, label: heading.slice(0, 64), kind: 'heading' })
+      }
+    })
+    return entries
+  }, [messages])
 
   const chatSearchMatches = useMemo(() => {
     const query = chatSearchQuery.trim().toLocaleLowerCase()
@@ -390,26 +426,46 @@ function App() {
       const target = event.target
       const isTyping = target instanceof HTMLElement
         && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      if (!appearance.shortcutsEnabled) {
+        if (event.key === 'Escape' && commandPaletteOpen) setCommandPaletteOpen(false)
+        return
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         setChatSearchOpen(true)
         window.setTimeout(() => chatSearchInputRef.current?.focus(), 0)
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setSidebarOpen(true)
-        setSearchOpen(true)
-        window.setTimeout(() => {
-          const input = document.querySelector<HTMLInputElement>('.history-search input')
-          input?.focus()
-        }, 0)
-      } else if (event.key === 'Escape' && chatSearchOpen && !isTyping) {
-        setChatSearchOpen(false)
-        setChatSearchQuery('')
+        setCommandPaletteOpen(true)
+        setCommandQuery('')
+        window.setTimeout(() => commandInputRef.current?.focus(), 0)
+      } else if (event.key === 'Escape') {
+        if (commandPaletteOpen) { setCommandPaletteOpen(false); setCommandQuery('') }
+        else if (chatSearchOpen) { setChatSearchOpen(false); setChatSearchQuery('') }
+        else if (landmarksOpen) setLandmarksOpen(false)
+      } else if (!isTyping && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && busy) {
+        event.preventDefault()
+        stop()
       }
     }
     document.addEventListener('keydown', handleWorkspaceShortcuts)
     return () => document.removeEventListener('keydown', handleWorkspaceShortcuts)
-  }, [chatSearchOpen])
+  }, [chatSearchOpen, commandPaletteOpen, landmarksOpen, appearance.shortcutsEnabled, busy])
+
+  useEffect(() => {
+    if (!commandPaletteOpen) return
+    const query = commandQuery.trim()
+    if (query.length < 2) { setCommandResults([]); setCommandSearchLoading(false); return }
+    let alive = true
+    setCommandSearchLoading(true)
+    const timer = window.setTimeout(() => {
+      api<Conversation[]>('/conversations/search?q=' + encodeURIComponent(query) + '&limit=30')
+        .then((items) => { if (alive) setCommandResults(items) })
+        .catch((reason) => { if (alive) setError(reason instanceof Error ? reason.message : 'Conversation search failed.') })
+        .finally(() => { if (alive) setCommandSearchLoading(false) })
+    }, 180)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [commandPaletteOpen, commandQuery])
 
   useEffect(() => {
     if (!toolsOpen) return
