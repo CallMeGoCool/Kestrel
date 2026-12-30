@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "Launcher/AERIS/backend/**"
+      - "Launcher/AERIS/frontend/**"
       - ".github/workflows/aeris-backend-tests.yml"
   pull_request:
     paths:
@@ -33,3 +34,22 @@ jobs:
 
       - name: Run backend unit and integration tests
         run: python -m unittest discover -s tests -v
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Launcher/AERIS/frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: Launcher/AERIS/frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Type-check and build frontend
+        run: npm run build
