@@ -50,3 +50,6 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 .aeris-shell[data-theme="light"] .aeris-md-quote{background:#edf0f6;color:#4c586d}
 .aeris-shell[data-theme="light"] .aeris-md-table th{background:#e9edf5;color:#28344a}
 .aeris-shell[data-theme="light"] .aeris-md-table td{color:#3e4a5f}
+
+.aeris-search-highlight{padding:0 1px;border-radius:2px;background:#d6c84a55;color:inherit;box-shadow:0 0 0 1px #d6c84a30}
+.aeris-shell[data-theme="light"] .aeris-search-highlight{background:#f5df70;color:#403719;box-shadow:0 0 0 1px #d0ad2c55}
