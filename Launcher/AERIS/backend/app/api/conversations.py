@@ -16,6 +16,7 @@ from app.chat.conversations import (
     delete_user_turn,
     prepare_assistant_retry,
     list_conversations,
+    search_conversations,
     rename_conversation,
     set_conversation_pinned,
     update_conversation,
@@ -113,6 +114,15 @@ def get_conversations(
 ):
     """List recent conversations."""
     return list_conversations(limit=limit, offset=offset)
+
+@router.get("/search")
+def search_conversation_history(
+    q: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=30, ge=1, le=100),
+):
+    """Search local conversation titles and message contents."""
+    return search_conversations(q, limit=limit)
+
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
