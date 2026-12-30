@@ -277,7 +277,7 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
     style = doc["style"]
 
     if fmt == "json":
-        return (json.dumps(doc, ensure_ascii=False, indent=2) + "\\n").encode("utf-8"), "application/json; charset=utf-8", ".json"
+        return (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8"), "application/json; charset=utf-8", ".json"
 
     if fmt == "md":
         out = [f"# {doc['title']}", ""]
