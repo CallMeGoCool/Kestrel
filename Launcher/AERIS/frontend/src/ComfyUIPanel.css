@@ -26,3 +26,16 @@
 .studio-history .studio-job:first-of-type{margin-top:8px}
 .studio-show-more{display:block;grid-column:1/-1;justify-self:center;margin:12px auto 2px;padding:8px 13px;border:1px solid #3d4560;border-radius:7px;background:#1a2030;color:#c7c1f7;font-size:10px;cursor:pointer}
 .studio-show-more:hover{border-color:#7166bd;background:#24213d}
+
+
+/* Image Studio interaction refinement. */
+.studio-panel{scrollbar-width:thin;scrollbar-color:#4b4664 transparent}
+.studio-image-card{transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+.studio-image-card:hover{border-color:#7166bd;box-shadow:0 8px 24px #0003}
+.studio-image-card img{transition:transform .2s ease}
+.studio-image-card:hover img{transform:scale(1.015)}
+.studio-image-actions{flex-wrap:wrap}
+.studio-image-actions button:focus-visible,.studio-image-actions a:focus-visible,.studio-show-more:focus-visible{outline:2px solid #9a8eff;outline-offset:2px}
+.studio-form button,.studio-section-toggle,.studio-status button{transition:background .15s ease,border-color .15s ease,color .15s ease,transform .15s ease}
+.studio-form button:active,.studio-status button:active{transform:translateY(1px)}
+@media(prefers-reduced-motion:reduce){.studio-image-card,.studio-image-card img,.studio-form button,.studio-section-toggle,.studio-status button{transition:none}.studio-image-card:hover img{transform:none}}
