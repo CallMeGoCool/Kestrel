@@ -698,3 +698,19 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 @media(prefers-reduced-motion:reduce){
   .document-item,.document-type-icon,.document-item-actions{transition:none}
 }
+
+
+/* UI refinement motion language — restrained, consistent panel entrances. */
+.documents-backdrop,.document-preview-overlay,.workspace-dialog-backdrop,.project-picker-backdrop{animation:aeris-overlay-in .14s ease both}
+.documents-panel,.document-preview-dialog,.workspace-dialog,.project-picker-dialog{animation:aeris-panel-in .18s cubic-bezier(.2,.75,.25,1) both}
+.tools-popover,.conversation-context-menu{transform-origin:top left;animation:aeris-popover-in .13s ease both}
+.project-navigation-row:hover,.conversation-item:hover{background:#171c27}
+.project-chat-item{transition:background-color .14s ease,color .14s ease,padding-left .14s ease}
+.project-chat-item:hover{padding-left:13px}
+@keyframes aeris-overlay-in{from{opacity:0}to{opacity:1}}
+@keyframes aeris-panel-in{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:translateX(0)}}
+@keyframes aeris-popover-in{from{opacity:0;transform:translateY(-4px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){
+  .documents-backdrop,.document-preview-overlay,.workspace-dialog-backdrop,.project-picker-backdrop,.documents-panel,.document-preview-dialog,.workspace-dialog,.project-picker-dialog,.tools-popover,.conversation-context-menu{animation:none}
+  .project-chat-item{transition:none}
+}
