@@ -250,6 +250,19 @@ def recover_interrupted_jobs(path=None) -> int:
     return cursor.rowcount
 
 
+def has_unfinished_maintenance_jobs(path=None) -> bool:
+    """Return whether any queued or running maintenance work remains."""
+    with connect(path) as conn:
+        row = conn.execute(
+            """
+            SELECT 1 FROM maintenance_jobs
+            WHERE status IN ('pending', 'running')
+            LIMIT 1
+            """
+        ).fetchone()
+    return row is not None
+
+
 def claim_next_maintenance_job(path=None) -> dict[str, Any] | None:
     """Atomically claim the highest-priority job that is ready to run."""
 
