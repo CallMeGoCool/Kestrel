@@ -14,8 +14,8 @@ const AUDIO_ATTACHMENT_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a', '.flac', '.
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const WORKSPACE_LAYOUT_STORAGE_KEY = 'aeris.workspace.sidebar-layout.v1'
 const APPEARANCE_STORAGE_KEY = 'aeris.workspace.appearance.v1'
-type AppearancePreferences = { theme: 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
-const DEFAULT_APPEARANCE: AppearancePreferences = { theme: 'dark', accent: 'violet', density: 'comfortable', chatSize: 'medium', codeFont: 'system', reducedMotion: false, shortcutsEnabled: true }
+type AppearancePreferences = { theme: 'system' | 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
+const DEFAULT_APPEARANCE: AppearancePreferences = { theme: 'dark', accent: 'violet', density: 'comfortable', chatSize: 'medium', chatWidth: 'comfortable', codeFont: 'system', reducedMotion: false, shortcutsEnabled: true }
 function readAppearancePreference(): AppearancePreferences {
   try { return { ...DEFAULT_APPEARANCE, ...JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? '{}') } }
   catch { return DEFAULT_APPEARANCE }
@@ -274,6 +274,7 @@ function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [appearance, setAppearance] = useState<AppearancePreferences>(readAppearancePreference)
+  const [systemTheme, setSystemTheme] = useState<'dark' | 'light'>(() => window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
   const [imageStudioOpen, setImageStudioOpen] = useState(false)
   const [chatImageJobs, setChatImageJobs] = useState<ChatImageJob[]>([])
   const [imageMode, setImageMode] = useState(false)
@@ -304,6 +305,13 @@ function App() {
   useEffect(() => {
     try { window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance)) } catch { /* Appearance preferences are optional when storage is unavailable. */ }
   }, [appearance])
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: light)')
+    const update = () => setSystemTheme(media.matches ? 'light' : 'dark')
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
 
 
   useEffect(() => {
@@ -1464,7 +1472,7 @@ function App() {
   }
 
   return (
-    <div className={'aeris-shell' + (!sidebarOpen ? ' sidebar-collapsed' : '') + (!inspectorOpen ? ' inspector-collapsed' : '') + (sidebarOpen && inspectorOpen ? ' both-sidebars-open' : '') + (topbarHidden ? ' topbar-hidden' : '')} data-theme={appearance.theme} data-accent={appearance.accent} data-density={appearance.density} data-chat-size={appearance.chatSize} data-code-font={appearance.codeFont} data-reduced-motion={appearance.reducedMotion} style={{ '--aeris-accent': ({ violet: '#8b7cff', blue: '#68a8ff', teal: '#58cbb5', rose: '#e58bb2' } as Record<AppearancePreferences['accent'], string>)[appearance.accent] } as CSSProperties}>
+    <div className={'aeris-shell' + (!sidebarOpen ? ' sidebar-collapsed' : '') + (!inspectorOpen ? ' inspector-collapsed' : '') + (sidebarOpen && inspectorOpen ? ' both-sidebars-open' : '') + (topbarHidden ? ' topbar-hidden' : '')} data-theme={appearance.theme === 'system' ? systemTheme : appearance.theme} data-accent={appearance.accent} data-chat-width={appearance.chatWidth} data-density={appearance.density} data-chat-size={appearance.chatSize} data-code-font={appearance.codeFont} data-reduced-motion={appearance.reducedMotion} style={{ '--aeris-accent': ({ violet: '#8b7cff', blue: '#68a8ff', teal: '#58cbb5', rose: '#e58bb2' } as Record<AppearancePreferences['accent'], string>)[appearance.accent] } as CSSProperties}>
       <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
@@ -1484,7 +1492,7 @@ function App() {
                   <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
                 </div>
                 {expanded && <div className="project-chat-list">
-                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title} onClick={() => void openChat(item)}><span>◷</span>{item.title}</button>)}
+                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title + (item.last_message_preview ? '\n' + item.last_message_preview : '')} onClick={() => void openChat(item)}><span>◷</span><span>{item.title}<small>{item.last_message_preview || new Date(item.updated_at).toLocaleDateString('en-IN')}</small></span></button>)}
                   {projectChats.length > visibleCount && <button type="button" className="project-show-more" onClick={() => setProjectVisibleCounts((counts) => ({ ...counts, [project.id]: visibleCount + 4 }))}>Show 4 more</button>}
                   {!projectChats.length && <div className="project-empty">No conversations yet</div>}
                 </div>}
