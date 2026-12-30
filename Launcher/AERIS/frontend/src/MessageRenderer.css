@@ -40,3 +40,13 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 @media(max-width:720px){.aeris-md-table{font-size:10px}.aeris-md-table th,.aeris-md-table td{padding:8px}.aeris-code-pre{font-size:10px}}
 
 .aeris-inline-math{display:inline-block;padding:0 2px;color:#e0dafa;font-family:Cambria,Georgia,serif;font-size:1.03em;white-space:nowrap}
+
+
+/* Appearance settings inherit a user-selected system monospace stack. */
+.aeris-shell .aeris-code-pre,.aeris-shell .aeris-inline-code{font-family:var(--aeris-code-font,Consolas,"Cascadia Code",monospace)}
+.aeris-shell[data-theme="light"] .aeris-markdown{color:#2c3547}
+.aeris-shell[data-theme="light"] .aeris-markdown a{color:#5947bd}
+.aeris-shell[data-theme="light"] .aeris-md-heading{color:#202b40}
+.aeris-shell[data-theme="light"] .aeris-md-quote{background:#edf0f6;color:#4c586d}
+.aeris-shell[data-theme="light"] .aeris-md-table th{background:#e9edf5;color:#28344a}
+.aeris-shell[data-theme="light"] .aeris-md-table td{color:#3e4a5f}
