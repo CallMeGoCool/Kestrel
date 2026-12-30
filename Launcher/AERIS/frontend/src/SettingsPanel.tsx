@@ -149,7 +149,7 @@ export default function SettingsPanel(props: Props) {
             <section className="settings-card">
               <div className="settings-card-heading"><strong>Accessibility & keyboard</strong><small>Control motion and workspace shortcuts.</small></div>
               <div className="settings-setting-row"><div><strong>Reduce motion</strong><p>Minimise interface animations and smooth scrolling.</p></div><Toggle checked={props.appearance.reducedMotion} onChange={(value) => props.onAppearanceChange({ ...props.appearance, reducedMotion: value })} label="Reduce motion" /></div>
-              <div className="settings-setting-row"><div><strong>Keyboard shortcuts</strong><p>Enable Ctrl/⌘ + K for the command palette and Ctrl/⌘ + F for conversation search.</p></div><Toggle checked={props.appearance.shortcutsEnabled} onChange={(value) => props.onAppearanceChange({ ...props.appearance, shortcutsEnabled: value })} label="Enable keyboard shortcuts" /></div>
+              <div className="settings-setting-row"><div><strong>Keyboard shortcuts</strong><p>Enable Ctrl/⌘ + K for the command palette, Ctrl/⌘ + F for conversation search and Ctrl/⌘ + , for Settings.</p></div><Toggle checked={props.appearance.shortcutsEnabled} onChange={(value) => props.onAppearanceChange({ ...props.appearance, shortcutsEnabled: value })} label="Enable keyboard shortcuts" /></div>
             </section>
           </>}
           {category === 'models' && <>
