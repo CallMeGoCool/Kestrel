@@ -1262,20 +1262,33 @@ function App() {
 
       setDraft('')
       setError('')
+      const localDocumentMessageId = 'local-document-' + Date.now()
+      shouldAutoScrollRef.current = true
+      setMessages((items) => [...items, {
+        id: localDocumentMessageId,
+        role: 'user',
+        content: prompt,
+        created_at: new Date().toISOString(),
+        metadata: { document_request: true },
+      }])
+      setProcessingStage('Preparing document content…')
       setDocumentPrompt(prompt)
       setDocumentBlueprint(null)
       setDocumentFormats(documentFormatsFromPrompt(prompt))
       setDocumentCreatorError('')
-      setDocumentCreatorOpen(true)
       setDocumentCreatorBusy(true)
+      setDocumentCreatorOpen(true)
       try {
         const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + conversation.id + '/generated/blueprint', {
           method: 'POST',
           body: JSON.stringify({ prompt }),
         })
         setDocumentBlueprint(result.blueprint)
+        setProcessingStage('Document content prepared. Choose export formats to continue.')
       } catch (reason) {
-        setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not prepare the document.')
+        const message = reason instanceof Error ? reason.message : 'Could not prepare the document.'
+        setDocumentCreatorError(message)
+        setProcessingStage('Document preparation failed: ' + message)
       } finally {
         setDocumentCreatorBusy(false)
       }
@@ -1315,7 +1328,10 @@ function App() {
       setDocumentBlueprint(result.blueprint)
     } catch (reason) {
       setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not prepare the document.')
-    } finally { setDocumentCreatorBusy(false) }
+    } finally {
+      setDocumentCreatorBusy(false)
+      setProcessingStage('')
+    }
   }
 
   async function renderGeneratedDocuments() {
