@@ -683,3 +683,18 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
   .chat-search-bar{width:calc(100% - 18px);gap:5px}
   .chat-search-count{font-size:8px}
 }
+
+
+/* UI refinement 4/4 — keep file actions quiet until the item is engaged. */
+@media (hover:hover) and (pointer:fine){
+  .document-item-actions{opacity:.82;transition:opacity .16s ease}
+  .document-item:hover .document-item-actions,.document-item:focus-within .document-item-actions{opacity:1}
+}
+.document-item-main:focus-visible,.document-item-actions button:focus-visible,.document-item-actions a:focus-visible{outline:2px solid #8b7cff;outline-offset:2px}
+.document-item{transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease}
+.document-item:hover{border-color:#4c4a6c;background:#191d29}
+.document-type-icon{transition:background-color .16s ease,color .16s ease}
+.document-item:hover .document-type-icon{background:#302b4a;color:#d3ccff}
+@media(prefers-reduced-motion:reduce){
+  .document-item,.document-type-icon,.document-item-actions{transition:none}
+}
