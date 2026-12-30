@@ -74,6 +74,7 @@ class ConversationResponse(BaseModel):
     metadata: dict[str, Any]
     created_at: str
     updated_at: str
+    last_message_preview: str | None = None
 
 
 class MessageResponse(BaseModel):
