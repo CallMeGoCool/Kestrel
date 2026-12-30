@@ -449,10 +449,13 @@ function App() {
       const target = event.target
       const isTyping = target instanceof HTMLElement
         && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-      if (!appearance.shortcutsEnabled) {
-        if (event.key === 'Escape' && commandPaletteOpen) setCommandPaletteOpen(false)
+      if (event.key === 'Escape') {
+        if (commandPaletteOpen) { setCommandPaletteOpen(false); setCommandQuery('') }
+        else if (chatSearchOpen) { setChatSearchOpen(false); setChatSearchQuery('') }
+        else if (landmarksOpen) setLandmarksOpen(false)
         return
       }
+      if (!appearance.shortcutsEnabled) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         setChatSearchOpen(true)
@@ -462,10 +465,6 @@ function App() {
         setCommandPaletteOpen(true)
         setCommandQuery('')
         window.setTimeout(() => commandInputRef.current?.focus(), 0)
-      } else if (event.key === 'Escape') {
-        if (commandPaletteOpen) { setCommandPaletteOpen(false); setCommandQuery('') }
-        else if (chatSearchOpen) { setChatSearchOpen(false); setChatSearchQuery('') }
-        else if (landmarksOpen) setLandmarksOpen(false)
       } else if (!isTyping && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && busy) {
         event.preventDefault()
         stop()
@@ -482,6 +481,7 @@ function App() {
     const query = commandQuery.trim()
     if (query.length < 2) { setCommandResults([]); setCommandSearchLoading(false); return }
     let alive = true
+    setCommandResults([])
     setCommandSearchLoading(true)
     const timer = window.setTimeout(() => {
       api<Conversation[]>('/conversations/search?q=' + encodeURIComponent(query) + '&limit=30')
