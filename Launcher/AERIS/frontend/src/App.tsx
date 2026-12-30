@@ -1413,8 +1413,41 @@ function App() {
     }
   }
 
+  function runPaletteCommand(command: string) {
+    setCommandPaletteOpen(false)
+    setCommandQuery('')
+    if (command === 'new-chat') void newChat()
+    else if (command === 'search-chat') {
+      setChatSearchOpen(true)
+      window.setTimeout(() => chatSearchInputRef.current?.focus(), 0)
+    } else if (command === 'documents') setDocumentsOpen(true)
+    else if (command === 'image-studio' && imageStudioEnabled) setImageStudioOpen(true)
+    else if (command === 'settings') setSettingsOpen(true)
+    else if (command === 'toggle-sidebar') setSidebarOpen((value) => !value)
+    else if (command === 'toggle-inspector') setInspectorOpen((value) => !value)
+    else if (command === 'landmarks') setLandmarksOpen((value) => !value)
+  }
+
+  async function openCommandSearchResult(item: Conversation) {
+    const query = commandQuery.trim()
+    setCommandPaletteOpen(false)
+    setCommandQuery('')
+    await openChat(item)
+    if (item.matched_message_preview && query) {
+      setChatSearchOpen(true)
+      setChatSearchQuery(query)
+      setChatSearchIndex(0)
+    }
+  }
+
+  function jumpToLandmark(messageId: string) {
+    setLandmarksOpen(false)
+    const target = document.getElementById('chat-message-' + encodeURIComponent(messageId))
+    target?.scrollIntoView({ behavior: appearance.reducedMotion ? 'auto' : 'smooth', block: 'start' })
+  }
+
   return (
-    <div className={'aeris-shell' + (!sidebarOpen ? ' sidebar-collapsed' : '') + (!inspectorOpen ? ' inspector-collapsed' : '') + (sidebarOpen && inspectorOpen ? ' both-sidebars-open' : '') + (topbarHidden ? ' topbar-hidden' : '')}>
+    <div className={'aeris-shell' + (!sidebarOpen ? ' sidebar-collapsed' : '') + (!inspectorOpen ? ' inspector-collapsed' : '') + (sidebarOpen && inspectorOpen ? ' both-sidebars-open' : '') + (topbarHidden ? ' topbar-hidden' : '')} data-theme={appearance.theme} data-accent={appearance.accent} data-density={appearance.density} data-chat-size={appearance.chatSize} data-code-font={appearance.codeFont} data-reduced-motion={appearance.reducedMotion} style={{ '--aeris-accent': ({ violet: '#8b7cff', blue: '#68a8ff', teal: '#58cbb5', rose: '#e58bb2' } as Record<AppearancePreferences['accent'], string>)[appearance.accent] } as CSSProperties}>
       <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
@@ -1446,7 +1479,7 @@ function App() {
         <div className="conversation-list">
           {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.slice(0, recentVisibleCount).map((item) => (
             <div className={'conversation-item ' + (active?.id === item.id ? 'selected' : '') + (item.is_pinned ? ' pinned' : '')} key={item.id} onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}>
-              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}><span className="conversation-glyph">◷</span><span>{item.title}</span></button>
+              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title + (item.last_message_preview ? '\n' + item.last_message_preview : '')}><span className="conversation-glyph">◷</span><span className="conversation-open-copy"><strong>{item.title}</strong><small>{item.last_message_preview || new Date(item.updated_at).toLocaleDateString('en-IN')}</small></span></button>
               <div className="conversation-actions">
                 <button className={'conversation-pin' + (item.is_pinned ? ' active' : '')} title={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} onClick={() => void toggleConversationPin(item)}>{item.is_pinned ? '★' : '☆'}</button>
                 <button title="Conversation menu" aria-label={'Menu for ' + item.title} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showConversationMenu(item, rect.right - 210, rect.bottom + 5) }}>···</button>
@@ -1503,7 +1536,7 @@ function App() {
       >
         {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files, 4 images · 25 MB each</span></div></div>}
         <div className="workspace-topbar"><div className="workspace-topbar-inner">
-        <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span><button type="button" className={'chat-search-toggle' + (chatSearchOpen ? ' active' : '')} title="Search this conversation (Ctrl+F)" aria-label="Search this conversation" aria-expanded={chatSearchOpen} onClick={() => { setChatSearchOpen((open) => !open); setChatSearchQuery(''); setChatSearchIndex(0) }}>⌕</button></div></header>
+        <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span><button type="button" className={'chat-search-toggle' + (chatSearchOpen ? ' active' : '')} title="Search this conversation (Ctrl+F)" aria-label="Search this conversation" aria-expanded={chatSearchOpen} onClick={() => { setChatSearchOpen((open) => !open); setChatSearchQuery(''); setChatSearchIndex(0) }}>⌕</button><button type="button" className={'landmarks-toggle' + (landmarksOpen ? ' active' : '')} title="Jump to a date or heading in this conversation" aria-label="Conversation landmarks" aria-expanded={landmarksOpen} onClick={() => setLandmarksOpen((value) => !value)}>☷</button></div></header>
         {chatSearchOpen && <div className="chat-search-bar" role="search">
           <span className="chat-search-icon" aria-hidden="true">⌕</span>
           <input ref={chatSearchInputRef} autoFocus value={chatSearchQuery} onChange={(event) => setChatSearchQuery(event.target.value)} placeholder="Find in this conversation…" aria-label="Search messages in this conversation" onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); moveChatSearch(event.shiftKey ? -1 : 1) } if (event.key === 'Escape') { setChatSearchOpen(false); setChatSearchQuery('') } }} />
@@ -1511,6 +1544,10 @@ function App() {
           <button type="button" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled={!chatSearchMatches.length} onClick={() => moveChatSearch(-1)}>↑</button>
           <button type="button" title="Next match (Enter)" aria-label="Next match" disabled={!chatSearchMatches.length} onClick={() => moveChatSearch(1)}>↓</button>
           <button type="button" title="Close search" aria-label="Close chat search" onClick={() => { setChatSearchOpen(false); setChatSearchQuery('') }}>×</button>
+        </div>}
+        {landmarksOpen && <div className="conversation-landmarks" role="navigation" aria-label="Conversation landmarks">
+          <div className="conversation-landmarks-heading"><strong>In this conversation</strong><span>{conversationLandmarks.length} landmarks</span></div>
+          {!conversationLandmarks.length ? <p>Dates and section headings will appear here as the conversation grows.</p> : conversationLandmarks.map((entry, index) => <button type="button" key={entry.id + '-' + index} className={entry.kind === 'date' ? 'date-landmark' : 'heading-landmark'} onClick={() => jumpToLandmark(entry.id)}><span>{entry.kind === 'date' ? '◷' : '↳'}</span>{entry.label}</button>)}
         </div>}
         <section className="config-strip">
           <div className="config-group config-selectors"><div className="config-control model-control"><label htmlFor="model-select">MODEL</label><select id="model-select" title="Choose the Ollama model used for this conversation" value={model} onChange={(event) => void changeSetting('model', event.target.value)} disabled={busy || !models.length}><option value="">Choose a model</option>{models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></div>
@@ -1528,15 +1565,20 @@ function App() {
             <button onClick={() => setDraft('Review this code and help me improve it.')}><span>{'{ }'}</span><strong>Write or debug code</strong><small>Build, inspect and troubleshoot</small></button>
           </div></div> : <div className="message-column">
             {loading && <div className="loading-label">Loading conversation…</div>}
-            {messages.map((item) => {
+            {messages.map((item, messageIndex) => {
+              const messageDate = new Date(item.created_at)
+              const previousDate = messageIndex > 0 ? new Date(messages[messageIndex - 1].created_at) : null
+              const dateKey = Number.isNaN(messageDate.getTime()) ? '' : messageDate.toLocaleDateString('en-CA')
+              const previousDateKey = previousDate && !Number.isNaN(previousDate.getTime()) ? previousDate.toLocaleDateString('en-CA') : ''
+              const showDateSeparator = Boolean(dateKey && dateKey !== previousDateKey)
               const imageJobId = typeof item.metadata?.image_job_id === 'string' ? item.metadata.image_job_id : ''
               const imageJob = imageJobId ? chatImageJobs.find((job) => job.id === imageJobId) : undefined
               const sources = Array.isArray(item.metadata?.sources) ? item.metadata.sources as WebSource[] : []
               const attachments = Array.isArray(item.metadata?.attachments) ? item.metadata.attachments as { name?: string }[] : []
-              return <article id={'chat-message-' + encodeURIComponent(item.id)} data-message-id={item.id} className={'message-row ' + item.role + (chatSearchMatchId === item.id ? ' search-match' : '')} key={item.id}>
+              return <div className="message-group" key={item.id}>{showDateSeparator && <div className="message-date-separator"><span>{messageDate.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: messageDate.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined })}</span></div>}<article id={'chat-message-' + encodeURIComponent(item.id)} data-message-id={item.id} className={'message-row ' + item.role + (chatSearchMatchId === item.id ? ' search-match' : '')}>
                 <div className={'message-avatar ' + item.role}>{item.role === 'user' ? 'G' : '✳'}</div>
                 <div className="message-body">
-                  <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
+                  <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<time dateTime={item.created_at} title={messageDate.toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'medium' })}>{messageDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</time></div>
                   {attachments.length > 0 && <div className="message-attachment-list">{attachments.map((attachment, index) => <span className="message-attachment-chip" key={(attachment.name ?? 'file') + index}>⌁ {attachment.name ?? 'Attachment'}</span>)}</div>}
                   {editingMessageId === item.id ? <div className="message-edit">{attachments.length > 0 && <div className="message-attachment-list"><span className="message-attachment-chip">Attachments retained for regeneration: {attachments.map((attachment) => attachment.name ?? 'Attachment').join(', ')}</span></div>}<textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={Math.min(8, Math.max(3, editDraft.split('\n').length))} autoFocus /><div><button onClick={() => void saveEditedMessage(item)} disabled={!editDraft.trim() || busy}>Save & regenerate</button><button onClick={() => { setEditingMessageId(null); setEditDraft('') }}>Cancel</button></div></div> : <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>}
                   {item.role === 'assistant' && item.metadata?.document_created === true && <div className="document-completion-action"><button type="button" onClick={() => setDocumentsOpen(true)}>Open documents</button></div>}
@@ -1549,6 +1591,7 @@ function App() {
                     </> : <>
                       <button onClick={() => void copyMessage(item.content)}>Copy</button>
                       {item.metadata?.kind !== 'generated_image' && <button title="Generate a new response to the previous user message" onClick={() => void retryAssistantMessage(item)} disabled={busy}>Retry</button>}
+                      {item.metadata?.kind !== 'generated_image' && messages.filter((message) => message.role === 'assistant').at(-1)?.id === item.id && <button title="Ask AERIS to continue this response" onClick={() => void send('Continue your previous response from exactly where it stopped. Do not repeat earlier content.', false)} disabled={busy}>Continue</button>}
                     </>}
                   </div>}
                   {imageJobId && <div className="message-generated-media">
@@ -1558,7 +1601,7 @@ function App() {
                     {imageJob?.outputs?.map((output, index) => <a className="message-generated-image" key={imageJob.id + output.filename + index} href={chatImageUrl(output)} target="_blank" rel="noreferrer"><img src={chatImageUrl(output)} alt={String(item.metadata?.prompt ?? 'Image generated by AERIS')} loading="lazy"/></a>)}
                   </div>}
                 </div>
-              </article>
+              </article></div>
             })}
             {busy && (Boolean(processingStage) || !messages.some((item) => item.id.startsWith('assistant-'))) && <div className="generation-indicator"><span /><span /><span /> {processingStage || 'Thinking…'}</div>}
             {showScrollLatest && <button type="button" className="scroll-latest-button" onClick={scrollToLatest}>↓ Latest message</button>}
@@ -1637,6 +1680,32 @@ function App() {
           <div className="workspace-dialog-actions"><button type="button" className="dialog-cancel" onClick={() => setWorkspaceDialog(null)}>Cancel</button><button type="button" className={workspaceDialog.destructive ? 'dialog-confirm destructive' : 'dialog-confirm'} onClick={() => { const dialog = workspaceDialog; setWorkspaceDialog(null); void dialog.onConfirm(workspaceDialogValue) }}>{workspaceDialog.confirmLabel}</button></div>
         </section>
       </div>}
+      {commandPaletteOpen && <div className="command-palette-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setCommandPaletteOpen(false); setCommandQuery('') } }}>
+        <section className="command-palette" role="dialog" aria-modal="true" aria-label="AERIS command palette">
+          <div className="command-palette-input"><span>⌕</span><input ref={commandInputRef} autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Search conversations or run a command…" onKeyDown={(event) => { if (event.key === 'Escape') { setCommandPaletteOpen(false); setCommandQuery('') } else if (event.key === 'Enter') { if (commandResults.length) void openCommandSearchResult(commandResults[0]); else if (!commandQuery.trim()) runPaletteCommand('new-chat') } }}/><kbd>ESC</kbd></div>
+          <div className="command-palette-content">
+            <div className="command-palette-label">{commandQuery.trim().length >= 2 ? 'SEARCH RESULTS' : 'QUICK ACTIONS'}</div>
+            {commandQuery.trim().length < 2 && <div className="command-action-list">
+              {[
+                { id: 'new-chat', label: 'New conversation', detail: 'Start a fresh chat', key: 'N' },
+                { id: 'search-chat', label: 'Find in current conversation', detail: 'Search messages in the open chat', key: 'F' },
+                { id: 'documents', label: 'Open Documents', detail: 'Browse uploaded and generated files', key: '' },
+                ...(imageStudioEnabled ? [{ id: 'image-studio', label: 'Open Image Studio', detail: 'Generate and edit images', key: '' }] : []),
+                { id: 'settings', label: 'Open Settings', detail: 'Appearance, models and capabilities', key: ',' },
+                { id: 'toggle-sidebar', label: sidebarOpen ? 'Collapse conversation sidebar' : 'Expand conversation sidebar', detail: 'Toggle left workspace navigation', key: '' },
+                { id: 'toggle-inspector', label: inspectorOpen ? 'Hide Inspector' : 'Show Inspector', detail: 'Toggle session details', key: '' },
+                { id: 'landmarks', label: 'Conversation landmarks', detail: 'Jump to a date or section heading', key: '' },
+              ].filter((item) => !commandQuery.trim() || item.label.toLowerCase().includes(commandQuery.toLowerCase()) || item.detail.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button type="button" key={item.id} onClick={() => runPaletteCommand(item.id)}><span className="command-action-icon">⌘</span><span><strong>{item.label}</strong><small>{item.detail}</small></span>{item.key && <kbd>Ctrl {item.key}</kbd>}</button>)}
+            </div>}
+            {commandQuery.trim().length >= 2 && <div className="command-search-results">
+              {commandSearchLoading && <p className="command-search-status">Searching local conversations…</p>}
+              {!commandSearchLoading && !commandResults.length && <p className="command-search-status">No matching conversations found.</p>}
+              {commandResults.map((item) => <button type="button" key={item.id} onClick={() => void openCommandSearchResult(item)}><span className="command-result-icon">◷</span><span><strong>{item.title}</strong><small>{item.matched_message_preview || item.last_message_preview || 'No messages yet'}</small></span><time>{new Date(item.updated_at).toLocaleDateString('en-IN')}</time></button>)}
+            </div>}
+          </div>
+          <footer><span>↑ ↓ Navigate results</span><span>Enter to open · Ctrl+K to toggle</span></footer>
+        </section>
+      </div>}
       {settingsOpen && <SettingsPanel
         conversationId={active?.id ?? null}
         models={models}
@@ -1650,6 +1719,8 @@ function App() {
         toolItems={toolItems}
         skillItems={skillItems}
         toolBusy={toolBusy}
+        appearance={appearance}
+        onAppearanceChange={setAppearance}
         onDefaultModelChange={changeDefaultModel}
         onDefaultProfileChange={changeDefaultProfile}
         onContextChange={changeDefaultContextLimit}
