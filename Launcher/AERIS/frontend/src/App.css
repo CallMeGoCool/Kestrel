@@ -650,3 +650,7 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .document-more-formats button{padding:5px 7px;border:1px solid #343b4b;border-radius:5px;background:#171d28;color:#aeb8c8;font-size:8px}
 .document-more-formats button:disabled{opacity:.45}
 @media(max-width:720px){.project-navigation{margin:8px 2px}.sidebar-search-toggle{margin-right:0}.project-chat-list{margin-left:15px}}
+
+.project-navigation-list{max-height:min(36vh,320px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#343b4b transparent}
+.project-navigation-list::-webkit-scrollbar{width:6px}
+.project-navigation-list::-webkit-scrollbar-thumb{border-radius:8px;background:#343b4b}
