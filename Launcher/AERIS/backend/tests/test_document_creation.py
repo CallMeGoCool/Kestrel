@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from app.chat.conversations import create_conversation
 from app.database import initialize_database
 from app.api.capabilities import CapabilityUpdate, update_capability
-from app.api.files import (GeneratedBlueprintRequest, GeneratedDocumentCreate, create_generated_conversation_file, prepare_generated_document_blueprint)
+from app.api.files import (GeneratedBlueprintRequest, GeneratedDocumentCreate, create_generated_conversation_file, get_generated_document_blueprint, prepare_generated_document_blueprint)
 from app.models.base import ChatChunk
 from app.services import document_creation
 from app.services.document_creation import (
@@ -98,6 +98,16 @@ class DocumentCreationTests(unittest.TestCase):
         self.assertTrue(content.startswith(b"\xef\xbb\xbf"))
         self.assertEqual(mime, "text/csv; charset=utf-8")
         self.assertEqual(suffix, ".csv")
+
+    def test_canonical_json_blueprint_can_be_reopened_for_export(self):
+        item = save_generated_document(self.conversation["id"], BLUEPRINT, "json")
+        self.assertEqual(item["original_name"], "Quarterly-Report.json")
+        stored = document_creation.get_generated_document(self.conversation["id"], item["id"])
+        payload = json.loads(Path(stored["storage_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(payload["title"], "Quarterly Report")
+        reopened = get_generated_document_blueprint(self.conversation["id"], item["id"])
+        self.assertEqual(reopened["blueprint"]["title"], "Quarterly Report")
+        self.assertEqual(render_blueprint(reopened["blueprint"], "pdf")[2], ".pdf")
 
     def test_generated_document_persists_blueprint_and_supports_lifecycle(self):
         item = save_generated_document(self.conversation["id"], BLUEPRINT, "md")
