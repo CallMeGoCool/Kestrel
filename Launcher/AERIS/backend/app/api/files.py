@@ -182,6 +182,24 @@ def create_generated_conversation_file(conversation_id: str, payload: GeneratedD
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.get("/{conversation_id}/generated/{file_id}/blueprint")
+def get_generated_document_blueprint(conversation_id: str, file_id: str):
+    """Return the canonical validated JSON blueprint for a generated document."""
+    item = get_generated_document(conversation_id, file_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Generated document not found.")
+    if Path(item.get("original_name") or "").suffix.lower() != ".json":
+        raise HTTPException(status_code=415, detail="Only canonical JSON documents can be exported to another format.")
+    path = Path(item["storage_path"]).resolve()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Generated document is missing from AERIS storage.")
+    try:
+        from app.services.document_creation import validate_blueprint
+        return {"blueprint": validate_blueprint(json.loads(path.read_text(encoding="utf-8")))}
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail="The canonical document blueprint is invalid or unreadable.") from exc
+
+
 @router.get("/{conversation_id}/generated/{file_id}/preview")
 def preview_generated_conversation_file(conversation_id: str, file_id: str):
     item = get_generated_document(conversation_id, file_id)
