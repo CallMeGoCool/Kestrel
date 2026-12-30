@@ -1214,9 +1214,10 @@ function App() {
       const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + conversation.id + '/generated/blueprint', { method: 'POST', body: JSON.stringify({ prompt }) })
       setProcessingStage('Saving your document…')
       const saved = await api<ExistingAttachment>('/files/' + conversation.id + '/generated', { method: 'POST', body: JSON.stringify({ blueprint: result.blueprint, format: 'json' }) })
-      setGeneratedFiles((items) => [{ ...saved, kind: 'generated' }, ...items.filter((item) => item.id !== saved.id)])
+      const refreshedGenerated = await api<ExistingAttachment[]>('/files/' + conversation.id + '/generated')
+      setGeneratedFiles(refreshedGenerated.map((item) => ({ ...item, kind: 'generated' })))
       setGeneratedExpanded(true)
-      setMessages((items) => [...items, { id: 'assistant-document-' + saved.id, role: 'assistant', content: 'Your document has been created.', created_at: new Date().toISOString(), metadata: { document_created: true, document_file_name: saved.original_name } }])
+      setMessages((items) => [...items, { id: 'assistant-document-' + saved.id, role: 'assistant', content: 'Your document has been created. Would you like to open Documents?', created_at: new Date().toISOString(), metadata: { document_created: true, document_file_name: saved.original_name } }])
       setProcessingStage('')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the document.')
