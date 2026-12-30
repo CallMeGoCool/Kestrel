@@ -16,7 +16,7 @@ from app.database import DATA_ROOT, connect
 
 MAX_BLOCKS = 250
 MAX_TEXT_CHARS = 150000
-SUPPORTED_FORMATS = {"md", "txt", "html", "csv", "docx", "xlsx", "pdf"}
+SUPPORTED_FORMATS = {"json", "md", "txt", "html", "csv", "docx", "xlsx", "pdf"}
 
 class DocumentCreationError(ValueError):
     pass
@@ -275,6 +275,9 @@ def render_blueprint(value: dict[str, Any], output_format: str) -> tuple[bytes, 
     if fmt not in SUPPORTED_FORMATS:
         raise DocumentCreationError("Unsupported output format.")
     style = doc["style"]
+
+    if fmt == "json":
+        return (json.dumps(doc, ensure_ascii=False, indent=2) + "\\n").encode("utf-8"), "application/json; charset=utf-8", ".json"
 
     if fmt == "md":
         out = [f"# {doc['title']}", ""]
