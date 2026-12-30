@@ -251,6 +251,7 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandQuery, setCommandQuery] = useState('')
+  const [commandSelection, setCommandSelection] = useState(0)
   const [commandResults, setCommandResults] = useState<Conversation[]>([])
   const [commandSearchLoading, setCommandSearchLoading] = useState(false)
   const commandInputRef = useRef<HTMLInputElement | null>(null)
@@ -344,6 +345,20 @@ function App() {
   const filtered = [...conversations]
     .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
+
+  const paletteCommands = useMemo(() => [
+    { id: 'new-chat', label: 'New conversation', detail: 'Start a fresh chat', key: 'N' },
+    { id: 'search-chat', label: 'Find in current conversation', detail: 'Search messages in the open chat', key: 'F' },
+    { id: 'documents', label: 'Open Documents', detail: 'Browse uploaded and generated files', key: '' },
+    ...(imageStudioEnabled ? [{ id: 'image-studio', label: 'Open Image Studio', detail: 'Generate and edit images', key: '' }] : []),
+    { id: 'settings', label: 'Open Settings', detail: 'Appearance, models and capabilities', key: ',' },
+    { id: 'toggle-sidebar', label: sidebarOpen ? 'Collapse conversation sidebar' : 'Expand conversation sidebar', detail: 'Toggle left workspace navigation', key: '' },
+    { id: 'toggle-inspector', label: inspectorOpen ? 'Hide Inspector' : 'Show Inspector', detail: 'Toggle session details', key: '' },
+    { id: 'landmarks', label: 'Conversation landmarks', detail: 'Jump to a date or section heading', key: '' },
+  ], [imageStudioEnabled, sidebarOpen, inspectorOpen])
+  const filteredPaletteCommands = useMemo(() => paletteCommands.filter((item) =>
+    !commandQuery.trim() || item.label.toLowerCase().includes(commandQuery.toLowerCase()) || item.detail.toLowerCase().includes(commandQuery.toLowerCase()),
+  ), [paletteCommands, commandQuery])
 
   const conversationLandmarks = useMemo(() => {
     const entries: { id: string; label: string; kind: 'date' | 'heading' }[] = []
@@ -451,6 +466,8 @@ function App() {
     document.addEventListener('keydown', handleWorkspaceShortcuts)
     return () => document.removeEventListener('keydown', handleWorkspaceShortcuts)
   }, [chatSearchOpen, commandPaletteOpen, landmarksOpen, appearance.shortcutsEnabled, busy])
+
+  useEffect(() => { setCommandSelection(0) }, [commandQuery, commandPaletteOpen])
 
   useEffect(() => {
     if (!commandPaletteOpen) return
@@ -1682,28 +1699,19 @@ function App() {
       </div>}
       {commandPaletteOpen && <div className="command-palette-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setCommandPaletteOpen(false); setCommandQuery('') } }}>
         <section className="command-palette" role="dialog" aria-modal="true" aria-label="AERIS command palette">
-          <div className="command-palette-input"><span>⌕</span><input ref={commandInputRef} autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Search conversations or run a command…" onKeyDown={(event) => { if (event.key === 'Escape') { setCommandPaletteOpen(false); setCommandQuery('') } else if (event.key === 'Enter') { if (commandResults.length) void openCommandSearchResult(commandResults[0]); else if (!commandQuery.trim()) runPaletteCommand('new-chat') } }}/><kbd>ESC</kbd></div>
+          <div className="command-palette-input"><span>⌕</span><input ref={commandInputRef} autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Search conversations or run a command…" onKeyDown={(event) => { const searching = commandQuery.trim().length >= 2; const count = searching ? commandResults.length : filteredPaletteCommands.length; if (event.key === 'Escape') { setCommandPaletteOpen(false); setCommandQuery('') } else if (event.key === 'ArrowDown' && count) { event.preventDefault(); setCommandSelection((index) => (index + 1) % count) } else if (event.key === 'ArrowUp' && count) { event.preventDefault(); setCommandSelection((index) => (index - 1 + count) % count) } else if (event.key === 'Enter' && count) { event.preventDefault(); if (searching) void openCommandSearchResult(commandResults[Math.min(commandSelection, commandResults.length - 1)]); else runPaletteCommand(filteredPaletteCommands[Math.min(commandSelection, filteredPaletteCommands.length - 1)].id) } }}/><kbd>ESC</kbd></div>
           <div className="command-palette-content">
             <div className="command-palette-label">{commandQuery.trim().length >= 2 ? 'SEARCH RESULTS' : 'QUICK ACTIONS'}</div>
             {commandQuery.trim().length < 2 && <div className="command-action-list">
-              {[
-                { id: 'new-chat', label: 'New conversation', detail: 'Start a fresh chat', key: 'N' },
-                { id: 'search-chat', label: 'Find in current conversation', detail: 'Search messages in the open chat', key: 'F' },
-                { id: 'documents', label: 'Open Documents', detail: 'Browse uploaded and generated files', key: '' },
-                ...(imageStudioEnabled ? [{ id: 'image-studio', label: 'Open Image Studio', detail: 'Generate and edit images', key: '' }] : []),
-                { id: 'settings', label: 'Open Settings', detail: 'Appearance, models and capabilities', key: ',' },
-                { id: 'toggle-sidebar', label: sidebarOpen ? 'Collapse conversation sidebar' : 'Expand conversation sidebar', detail: 'Toggle left workspace navigation', key: '' },
-                { id: 'toggle-inspector', label: inspectorOpen ? 'Hide Inspector' : 'Show Inspector', detail: 'Toggle session details', key: '' },
-                { id: 'landmarks', label: 'Conversation landmarks', detail: 'Jump to a date or section heading', key: '' },
-              ].filter((item) => !commandQuery.trim() || item.label.toLowerCase().includes(commandQuery.toLowerCase()) || item.detail.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button type="button" key={item.id} onClick={() => runPaletteCommand(item.id)}><span className="command-action-icon">⌘</span><span><strong>{item.label}</strong><small>{item.detail}</small></span>{item.key && <kbd>Ctrl {item.key}</kbd>}</button>)}
+              {filteredPaletteCommands.map((item, index) => <button type="button" key={item.id} className={commandSelection === index ? 'selected' : ''} onMouseEnter={() => setCommandSelection(index)} onClick={() => runPaletteCommand(item.id)}><span className="command-action-icon">⌘</span><span><strong>{item.label}</strong><small>{item.detail}</small></span>{item.key && <kbd>Ctrl {item.key}</kbd>}</button>)}
             </div>}
             {commandQuery.trim().length >= 2 && <div className="command-search-results">
               {commandSearchLoading && <p className="command-search-status">Searching local conversations…</p>}
               {!commandSearchLoading && !commandResults.length && <p className="command-search-status">No matching conversations found.</p>}
-              {commandResults.map((item) => <button type="button" key={item.id} onClick={() => void openCommandSearchResult(item)}><span className="command-result-icon">◷</span><span><strong>{item.title}</strong><small>{item.matched_message_preview || item.last_message_preview || 'No messages yet'}</small></span><time>{new Date(item.updated_at).toLocaleDateString('en-IN')}</time></button>)}
+              {commandResults.map((item, index) => <button type="button" key={item.id} className={commandSelection === index ? 'selected' : ''} onMouseEnter={() => setCommandSelection(index)} onClick={() => void openCommandSearchResult(item)}><span className="command-result-icon">◷</span><span><strong>{item.title}</strong><small>{item.matched_message_preview || item.last_message_preview || 'No messages yet'}</small></span><time>{new Date(item.updated_at).toLocaleDateString('en-IN')}</time></button>)}
             </div>}
           </div>
-          <footer><span>↑ ↓ Navigate results</span><span>Enter to open · Ctrl+K to toggle</span></footer>
+          <footer><span>↑ ↓ Navigate · Enter to select</span><span>Ctrl+K to open · Esc to close</span></footer>
         </section>
       </div>}
       {settingsOpen && <SettingsPanel
