@@ -221,7 +221,10 @@ export default function MemoryPanel({ conversationId }: { conversationId: string
       </section>}
 
       <div className="memory-list-heading">
-        <div><strong>Stored memories</strong><span>{memories.length} {status}</span></div>
+        <div className="memory-list-title">
+          <strong>Stored memories</strong>
+          <span>{memories.length} {status} memories</span>
+        </div>
         <div className="memory-status-tabs" role="group" aria-label="Memory status">
           <button type="button" className={status === 'active' ? 'active' : ''} onClick={() => setStatus('active')}>Active</button>
           <button type="button" className={status === 'archived' ? 'active' : ''} onClick={() => setStatus('archived')}>Archived</button>
