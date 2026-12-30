@@ -159,7 +159,10 @@ class OllamaChatProvider(ModelProvider):
                                     break
 
                         else:
-                            data = await response.json()
+                            # A response opened through client.stream() must be read
+                            # before its JSON body can be decoded.
+                            await response.aread()
+                            data = response.json()
 
                             if "error" in data:
                                 raise OllamaChatError(data["error"])
