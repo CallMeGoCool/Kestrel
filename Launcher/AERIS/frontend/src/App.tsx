@@ -1271,6 +1271,7 @@ function App() {
         created_at: new Date().toISOString(),
         metadata: { document_request: true },
       }])
+      setBusy(true)
       setProcessingStage('Preparing document content…')
       setDocumentPrompt(prompt)
       setDocumentBlueprint(null)
@@ -1291,8 +1292,11 @@ function App() {
         setProcessingStage('Document preparation failed: ' + message)
       } finally {
         setDocumentCreatorBusy(false)
+        setBusy(false)
       }
     } catch (reason) {
+      setBusy(false)
+      setProcessingStage('')
       setError(reason instanceof Error ? reason.message : 'Could not start document creation.')
     }
   }
