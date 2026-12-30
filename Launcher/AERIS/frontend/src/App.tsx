@@ -270,12 +270,8 @@ function App() {
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
   const [availableAttachments, setAvailableAttachments] = useState<ExistingAttachment[]>([])
   const [generatedFiles, setGeneratedFiles] = useState<ExistingAttachment[]>([])
-  const [documentCreatorOpen, setDocumentCreatorOpen] = useState(false)
-  const [documentPrompt, setDocumentPrompt] = useState('')
-  const [documentBlueprint, setDocumentBlueprint] = useState<Record<string, unknown> | null>(null)
-  const [documentFormats, setDocumentFormats] = useState<string[]>(['docx'])
-  const [documentCreatorBusy, setDocumentCreatorBusy] = useState(false)
-  const [documentCreatorError, setDocumentCreatorError] = useState('')
+  const [expandedExportOptions, setExpandedExportOptions] = useState<string | null>(null)
+  const [exportingDocumentId, setExportingDocumentId] = useState<string | null>(null)
   const [selectedExistingAttachmentIds, setSelectedExistingAttachmentIds] = useState<string[]>([])
   const [attachmentsLoading, setAttachmentsLoading] = useState(false)
   const [processingStage, setProcessingStage] = useState('')
@@ -296,6 +292,11 @@ function App() {
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [search, setSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [projectsOpen, setProjectsOpen] = useState(true)
+  const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({})
+  const [projectVisibleCounts, setProjectVisibleCounts] = useState<Record<string, number>>({})
+  const [recentVisibleCount, setRecentVisibleCount] = useState(8)
   const [conversationMenu, setConversationMenu] = useState<{ id: string; left: number; top: number } | null>(null)
   const conversationMenuRef = useRef<HTMLDivElement | null>(null)
   const projectMenuRef = useRef<HTMLDivElement | null>(null)
@@ -370,7 +371,7 @@ function App() {
   const percent = usage?.prompt_eval_count ? Math.min(100, usage.prompt_eval_count / effectiveContext * 100) : 0
   const activeProfileName = profiles.find((item) => item.id === profile)?.name ?? 'Default'
   const filtered = [...conversations]
-    .filter((item) => (!selectedProjectId || item.project_id === selectedProjectId) && item.title.toLowerCase().includes(search.toLowerCase()))
+    .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
 
   const refreshConversations = useCallback(async () => {
@@ -457,17 +458,16 @@ function App() {
   }, [conversationMenu])
 
   useEffect(() => {
-    if (!documentsOpen && !workspaceDialog && !documentCreatorOpen) return
+    if (!documentsOpen && !workspaceDialog) return
     function closeWorkspaceOverlays(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       if (documentPreview) setDocumentPreview(null)
-      else if (documentCreatorOpen) setDocumentCreatorOpen(false)
       else if (workspaceDialog) setWorkspaceDialog(null)
       else setDocumentsOpen(false)
     }
     document.addEventListener('keydown', closeWorkspaceOverlays)
     return () => document.removeEventListener('keydown', closeWorkspaceOverlays)
-  }, [documentsOpen, workspaceDialog, documentPreview, documentCreatorOpen])
+  }, [documentsOpen, workspaceDialog, documentPreview])
 
   useEffect(() => {
     if (!imageStudioEnabled) {
@@ -520,6 +520,8 @@ function App() {
         setSkillItems(results[5])
         setWorkspacePreferences(results[6])
         setProjects(results[7])
+        const mostRecentProject = [...results[7]].sort((a, b) => (b.last_activity_at ?? b.updated_at).localeCompare(a.last_activity_at ?? a.updated_at))[0]
+        if (mostRecentProject) setExpandedProjectIds({ [mostRecentProject.id]: true })
         setThinking(results[6].thinking ?? false)
         const availableModels = results[1].models ?? []
         const firstModel = availableModels.some((item) => item.name === results[6].model)
@@ -555,7 +557,6 @@ function App() {
     if (!active?.id) {
       setAvailableAttachments([])
       setGeneratedFiles([])
-      setDocumentCreatorOpen(false)
       setSelectedExistingAttachmentIds([])
       return () => { alive = false }
     }
@@ -1240,12 +1241,7 @@ function App() {
       if (!conversation) {
         conversation = await api<Conversation>('/conversations', {
           method: 'POST',
-          body: JSON.stringify({
-            title: 'Document · ' + prompt.trim().slice(0, 54),
-            model,
-            assistant_profile_id: profile || null,
-            project_id: selectedProjectId,
-          }),
+          body: JSON.stringify({ title: 'Document · ' + prompt.trim().slice(0, 54), model, assistant_profile_id: profile || null, project_id: selectedProjectId }),
         })
         setActive(conversation)
         setMessages([])
@@ -1262,112 +1258,40 @@ function App() {
 
       setDraft('')
       setError('')
-      const localDocumentMessageId = 'local-document-' + Date.now()
       shouldAutoScrollRef.current = true
-      setMessages((items) => [...items, {
-        id: localDocumentMessageId,
-        role: 'user',
-        content: prompt,
-        created_at: new Date().toISOString(),
-        metadata: { document_request: true },
-      }])
+      setMessages((items) => [...items, { id: 'local-document-' + Date.now(), role: 'user', content: prompt, created_at: new Date().toISOString(), metadata: { document_request: true } }])
       setBusy(true)
-      setProcessingStage('Preparing document content…')
-      setDocumentPrompt(prompt)
-      setDocumentBlueprint(null)
-      setDocumentFormats(documentFormatsFromPrompt(prompt))
-      setDocumentCreatorError('')
-      setDocumentCreatorBusy(true)
-      setDocumentCreatorOpen(true)
-      try {
-        const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + conversation.id + '/generated/blueprint', {
-          method: 'POST',
-          body: JSON.stringify({ prompt }),
-        })
-        setDocumentBlueprint(result.blueprint)
-        setProcessingStage('Document content prepared. Choose export formats to continue.')
-      } catch (reason) {
-        const message = reason instanceof Error ? reason.message : 'Could not prepare the document.'
-        setDocumentCreatorError(message)
-        setProcessingStage('Document preparation failed: ' + message)
-      } finally {
-        setDocumentCreatorBusy(false)
-        setBusy(false)
-      }
-    } catch (reason) {
-      setBusy(false)
-      setProcessingStage('')
-      setError(reason instanceof Error ? reason.message : 'Could not start document creation.')
-    }
-  }
-
-  async function openDocumentCreator() {
-    if (!active) return
-    try {
-      const capabilities = await api<{ id: string; enabled: boolean }[]>('/capabilities')
-      if (!capabilities.some((item) => item.id === 'file_creation' && item.enabled)) {
-        setError('File Creation is disabled. Enable it in Settings → Capabilities to create documents.')
-        setSettingsOpen(true)
-        return
-      }
-      setDocumentPrompt('')
-      setDocumentBlueprint(null)
-      setDocumentFormats(['docx'])
-      setDocumentCreatorError('')
-      setDocumentCreatorOpen(true)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not check File Creation permission.')
-    }
-  }
-
-  async function prepareDocumentBlueprint() {
-    if (!active || !documentPrompt.trim()) return
-    setDocumentCreatorBusy(true)
-    setDocumentCreatorError('')
-    try {
-      const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + active.id + '/generated/blueprint', {
-        method: 'POST',
-        body: JSON.stringify({ prompt: documentPrompt.trim() }),
-      })
-      setDocumentBlueprint(result.blueprint)
-    } catch (reason) {
-      setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not prepare the document.')
-    } finally {
-      setDocumentCreatorBusy(false)
-      setProcessingStage('')
-    }
-  }
-
-  async function renderGeneratedDocuments() {
-    if (!active || !documentBlueprint || !documentFormats.length) return
-    setDocumentCreatorBusy(true)
-    setDocumentCreatorError('')
-    const created: ExistingAttachment[] = []
-    const completedFormats: string[] = []
-    try {
-      for (const format of documentFormats) {
-        const item = await api<ExistingAttachment>('/files/' + active.id + '/generated', {
-          method: 'POST',
-          body: JSON.stringify({ blueprint: documentBlueprint, format }),
-        })
-        created.push({ ...item, kind: 'generated' })
-        completedFormats.push(format)
-      }
-      setGeneratedFiles((items) => [...created, ...items])
-      setDocumentCreatorOpen(false)
+      setProcessingStage('Preparing your document…')
+      const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + conversation.id + '/generated/blueprint', { method: 'POST', body: JSON.stringify({ prompt }) })
+      setProcessingStage('Saving your document…')
+      const saved = await api<ExistingAttachment>('/files/' + conversation.id + '/generated', { method: 'POST', body: JSON.stringify({ blueprint: result.blueprint, format: 'json' }) })
+      setGeneratedFiles((items) => [{ ...saved, kind: 'generated' }, ...items.filter((item) => item.id !== saved.id)])
       setGeneratedExpanded(true)
+      setMessages((items) => [...items, { id: 'assistant-document-' + saved.id, role: 'assistant', content: 'Your document has been created.', created_at: new Date().toISOString(), metadata: { document_created: true, document_file_name: saved.original_name } }])
+      setProcessingStage('')
     } catch (reason) {
-      if (created.length) {
-        setGeneratedFiles((items) => [...created, ...items])
-        setDocumentFormats((items) => items.filter((format) => !completedFormats.includes(format)))
-        setGeneratedExpanded(true)
-        setDocumentCreatorError(completedFormats.length + ' format(s) were created successfully. The remaining export failed: ' + (reason instanceof Error ? reason.message : 'Unknown rendering error') + ' You can retry the remaining format(s).')
-      } else {
-        setDocumentCreatorError(reason instanceof Error ? reason.message : 'Could not render the selected document formats.')
-      }
-    } finally { setDocumentCreatorBusy(false) }
+      setError(reason instanceof Error ? reason.message : 'Could not create the document.')
+      setProcessingStage('')
+    } finally {
+      setBusy(false)
+    }
   }
 
+  async function exportGeneratedDocument(item: ExistingAttachment, format: string) {
+    if (!active || fileExtension(item.original_name) !== '.json') return
+    setExportingDocumentId(item.id)
+    try {
+      const result = await api<{ blueprint: Record<string, unknown> }>('/files/' + active.id + '/generated/' + item.id + '/blueprint')
+      const saved = await api<ExistingAttachment>('/files/' + active.id + '/generated', { method: 'POST', body: JSON.stringify({ blueprint: result.blueprint, format }) })
+      setGeneratedFiles((items) => [{ ...saved, kind: 'generated' }, ...items.filter((entry) => entry.id !== saved.id)])
+      setGeneratedExpanded(true)
+      setExpandedExportOptions(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not export this document.')
+    } finally {
+      setExportingDocumentId(null)
+    }
+  }
 
   async function copyMessage(content: string) {
     try {
@@ -1430,33 +1354,42 @@ function App() {
       <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
-        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
+        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><button type="button" className="sidebar-search-toggle" title="Search conversations" aria-label="Search conversations" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
         <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat{selectedProjectId ? ' in project' : ''}</button>
+        {searchOpen && <div className="history-search"><span>⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /><button type="button" aria-label="Close search" onClick={() => { setSearchOpen(false); setSearch('') }}>×</button></div>}
         <div className="project-navigation">
-          <div className="project-navigation-heading"><span>PROJECTS</span><button type="button" title="Create project" aria-label="Create project" onClick={createProject}>＋</button></div>
-          {projects.map((project) => <div className={'project-navigation-row' + (selectedProjectId === project.id ? ' selected' : '')} key={project.id} onContextMenu={(event) => { event.preventDefault(); showProjectMenu(project, event.clientX, event.clientY) }}>
-            <button type="button" className="project-navigation-item" onClick={() => setSelectedProjectId(project.id)} title={project.description || project.name}><span>▰</span><strong>{project.name}</strong><small>{project.conversation_count}</small></button>
-            <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
-          </div>)}
+          <div className="project-navigation-heading"><button type="button" className="project-section-toggle" onClick={() => setProjectsOpen((open) => !open)} aria-expanded={projectsOpen}><span>{projectsOpen ? '▾' : '▸'}</span>Projects</button><button type="button" title="Create project" aria-label="Create project" onClick={createProject}>＋</button></div>
+          {projectsOpen && <div className="project-navigation-list">
+            {!projects.length ? <div className="history-empty">No projects yet.</div> : [...projects].sort((a, b) => (b.last_activity_at ?? b.updated_at).localeCompare(a.last_activity_at ?? a.updated_at)).map((project) => {
+              const projectChats = [...conversations].filter((item) => item.project_id === project.id && item.title.toLowerCase().includes(search.toLowerCase())).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+              const visibleCount = projectVisibleCounts[project.id] ?? 4
+              const expanded = Boolean(expandedProjectIds[project.id])
+              return <div className="project-navigation-group" key={project.id} onContextMenu={(event) => { event.preventDefault(); showProjectMenu(project, event.clientX, event.clientY) }}>
+                <div className={'project-navigation-row' + (selectedProjectId === project.id ? ' selected' : '')}>
+                  <button type="button" className="project-navigation-item" onClick={() => { setSelectedProjectId(project.id); setExpandedProjectIds((items) => ({ ...items, [project.id]: !items[project.id] })) }} title={project.description || project.name}><span>{expanded ? '▾' : '▸'}</span><strong>{project.name}</strong><small>{project.conversation_count}</small></button>
+                  <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
+                </div>
+                {expanded && <div className="project-chat-list">
+                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title} onClick={() => void openChat(item)}><span>◷</span>{item.title}</button>)}
+                  {projectChats.length > visibleCount && <button type="button" className="project-show-more" onClick={() => setProjectVisibleCounts((counts) => ({ ...counts, [project.id]: visibleCount + 4 }))}>Show 4 more</button>}
+                  {!projectChats.length && <div className="project-empty">No conversations yet</div>}
+                </div>}
+              </div>
+            })}
+          </div>}
         </div>
-        <div className="sidebar-label">{selectedProjectId ? projects.find((item) => item.id === selectedProjectId)?.name ?? 'PROJECT CHATS' : 'YOUR CONVERSATIONS'}</div>
-        <div className="history-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" /></div>
+        <div className="sidebar-label">RECENTS</div>
         <div className="conversation-list">
-          {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.map((item) => (
-            <div
-              className={'conversation-item ' + (active?.id === item.id ? 'selected' : '') + (item.is_pinned ? ' pinned' : '')}
-              key={item.id}
-              onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}
-            >
-              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}>
-                <span className="conversation-glyph">◷</span><span>{item.title}</span>
-              </button>
+          {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.slice(0, recentVisibleCount).map((item) => (
+            <div className={'conversation-item ' + (active?.id === item.id ? 'selected' : '') + (item.is_pinned ? ' pinned' : '')} key={item.id} onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}>
+              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}><span className="conversation-glyph">◷</span><span>{item.title}</span></button>
               <div className="conversation-actions">
                 <button className={'conversation-pin' + (item.is_pinned ? ' active' : '')} title={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} onClick={() => void toggleConversationPin(item)}>{item.is_pinned ? '★' : '☆'}</button>
                 <button title="Conversation menu" aria-label={'Menu for ' + item.title} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showConversationMenu(item, rect.right - 210, rect.bottom + 5) }}>···</button>
               </div>
             </div>
           ))}
+          {filtered.length > recentVisibleCount && <button type="button" className="project-show-more recent-show-more" onClick={() => setRecentVisibleCount((count) => count + 8)}>Show 8 more</button>}
         </div>
         {conversationMenu && (() => {
           const item = conversations.find((entry) => entry.id === conversationMenu.id)
@@ -1534,6 +1467,7 @@ function App() {
                   <div className="message-author">{item.role === 'user' ? 'You' : activeProfileName}<span>{new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
                   {attachments.length > 0 && <div className="message-attachment-list">{attachments.map((attachment, index) => <span className="message-attachment-chip" key={(attachment.name ?? 'file') + index}>⌁ {attachment.name ?? 'Attachment'}</span>)}</div>}
                   {editingMessageId === item.id ? <div className="message-edit">{attachments.length > 0 && <div className="message-attachment-list"><span className="message-attachment-chip">Attachments retained for regeneration: {attachments.map((attachment) => attachment.name ?? 'Attachment').join(', ')}</span></div>}<textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={Math.min(8, Math.max(3, editDraft.split('\n').length))} autoFocus /><div><button onClick={() => void saveEditedMessage(item)} disabled={!editDraft.trim() || busy}>Save & regenerate</button><button onClick={() => { setEditingMessageId(null); setEditDraft('') }}>Cancel</button></div></div> : <div className="message-content">{item.content ? <MessageRenderer content={item.content} /> : busy ? <span className="typing-caret">▋</span> : null}</div>}
+                  {item.role === 'assistant' && item.metadata?.document_created === true && <div className="document-completion-action"><button type="button" onClick={() => setDocumentsOpen(true)}>Open documents</button></div>}
                   {item.role === 'assistant' && sources.length > 0 && <details className="message-sources"><summary>Sources</summary><ol>{sources.map((source, index) => <li key={source.url + index}><a href={source.url} target="_blank" rel="noreferrer noopener">[{index + 1}] {source.title}</a></li>)}</ol></details>}
                   {!item.id.startsWith('local-') && !item.id.startsWith('assistant-') && <div className="message-actions">
                     {item.role === 'user' ? <>
@@ -1562,9 +1496,9 @@ function App() {
         <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
-      {documentsOpen && <div className="documents-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDocumentsOpen(false); setDocumentPreview(null); setDocumentCreatorOpen(false) } }}>
+      {documentsOpen && <div className="documents-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDocumentsOpen(false); setDocumentPreview(null) } }}>
         <section className="documents-panel" role="dialog" aria-modal="true" aria-label="Conversation documents" onMouseDown={(event) => event.stopPropagation()}>
-          <header className="documents-header"><div><span className="documents-eyebrow">ACTIVE CONVERSATION</span><h2>Documents</h2><p>{active?.title ?? 'No active conversation'}</p>{selectedExistingAttachmentIds.length > 0 && <span className="documents-selection-note">{selectedExistingAttachmentIds.length} selected for the next message</span>}</div><button type="button" className="documents-close" aria-label="Close Documents" onClick={() => { setDocumentsOpen(false); setDocumentPreview(null); setDocumentCreatorOpen(false) }}>×</button></header>
+          <header className="documents-header"><div><span className="documents-eyebrow">ACTIVE CONVERSATION</span><h2>Documents</h2><p>{active?.title ?? 'No active conversation'}</p>{selectedExistingAttachmentIds.length > 0 && <span className="documents-selection-note">{selectedExistingAttachmentIds.length} selected for the next message</span>}</div><button type="button" className="documents-close" aria-label="Close Documents" onClick={() => { setDocumentsOpen(false); setDocumentPreview(null) }}>×</button></header>
           <div className="documents-scroll">
             <section className="documents-group">
               <button type="button" className="documents-group-toggle" onClick={() => setUploadedExpanded((value) => !value)} aria-expanded={uploadedExpanded}>
@@ -1590,57 +1524,23 @@ function App() {
               </button>
               {generatedExpanded && <div className="documents-items">
                 {!active ? <div className="documents-empty">Start or open a conversation to create documents.</div>
-                  : !generatedFiles.length ? <div className="documents-empty"><span>✧</span><strong>No generated files yet</strong><p>Ask AERIS to prepare a document, then choose an export format.</p><button type="button" className="documents-show-more" onClick={() => void openDocumentCreator()}>＋ Create document</button></div>
+                  : !generatedFiles.length ? <div className="documents-empty"><span>✧</span><strong>No generated files yet</strong><p>Ask AERIS to create a document in chat.</p></div>
                     : generatedFiles.map((item) => <article className="document-item" key={item.id}>
                       <button type="button" className="document-item-main" onClick={() => void openDocumentPreview(item)} title={'Preview ' + item.original_name}>
                         <span className="document-type-icon">{fileExtension(item.original_name).slice(1).toUpperCase() || 'FILE'}</span>
                         <span className="document-item-copy"><strong>{item.original_name}</strong><small>{formatFileSize(item.size_bytes)} · {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Generated'}</small></span>
                       </button>
                       <div className="document-item-actions">
+                        {fileExtension(item.original_name) === '.json' && <><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'pdf')}>PDF</button><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'docx')}>DOCX</button><button type="button" onClick={() => setExpandedExportOptions((current) => current === item.id ? null : item.id)}>{expandedExportOptions === item.id ? 'Less' : 'More'}</button>{expandedExportOptions === item.id && <span className="document-more-formats">{(['md', 'txt', 'html', 'xlsx', 'csv'] as const).map((format) => <button type="button" key={format} disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, format)}>{format.toUpperCase()}</button>)}</span>}</>}
                         {['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx'].includes(fileExtension(item.original_name)) && <button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button>}
                         <a href={active ? API + '/api/files/' + active.id + '/generated/' + item.id + '/download' : '#'} download={item.original_name}>Download</a>
                         <button type="button" onClick={() => renameDocument(item)}>Rename</button>
                         <button type="button" className="document-delete" onClick={() => deleteDocument(item)}>Delete</button>
                       </div>
                     </article>)}
-                {generatedFiles.length > 0 && <button type="button" className="documents-show-more" onClick={() => void openDocumentCreator()}>＋ Create another document</button>}
               </div>}
             </section>
           </div>
-          {documentCreatorOpen && <div className="document-creator-overlay">
-            <section className="document-creator-dialog" role="dialog" aria-modal="true" aria-label="Create document">
-              <header><div><strong>Create a document</strong><small>Selected model: {model || 'No model selected'}</small></div><button type="button" onClick={() => setDocumentCreatorOpen(false)} aria-label="Close document creator">×</button></header>
-              <div className="document-creator-body">
-                <label htmlFor="document-creator-prompt">What should AERIS create?</label>
-                <textarea id="document-creator-prompt" value={documentPrompt} onChange={(event) => { setDocumentPrompt(event.target.value); setDocumentBlueprint(null); setDocumentFormats(['docx']) }} placeholder="Describe the document, its purpose, audience, sections, and any details it should include…" rows={5} />
-                {documentBlueprint && <>
-                  <div className="document-blueprint-ready">
-                    <strong>Document content prepared</strong>
-                    <span>{String(documentBlueprint.title ?? 'Untitled document')} · {Array.isArray(documentBlueprint.blocks) ? documentBlueprint.blocks.length : 0} content blocks</span>
-                    <small>Choose one or more export formats. The same content blueprint will be used for every format.</small>
-                  </div>
-                  <pre className="document-blueprint-preview">{documentBlueprintPreview(documentBlueprint)}</pre>
-                </>}
-                {documentBlueprint && <div className="document-format-picker">
-                  <strong>Export formats</strong>
-                  <div>
-                    {(['pdf', 'docx', 'xlsx', 'md', 'txt', 'html', 'csv'] as const).map((format) => <label key={format}>
-                      <input type="checkbox" checked={documentFormats.includes(format)} disabled={format === 'csv' && !documentBlueprintSupportsCsv(documentBlueprint)} onChange={(event) => setDocumentFormats((items) => event.target.checked ? [...items, format] : items.filter((item) => item !== format))} />
-                      {format.toUpperCase()}
-                    </label>)}
-                  </div>
-                  <small>{documentBlueprintSupportsCsv(documentBlueprint) ? 'CSV export is available for this blueprint.' : 'CSV requires exactly one table and optional heading blocks; it is disabled for this blueprint.'}</small>
-                </div>}
-                {documentCreatorError && <div className="document-creator-error">{documentCreatorError}</div>}
-              </div>
-              <footer>
-                <button type="button" onClick={() => setDocumentCreatorOpen(false)} disabled={documentCreatorBusy}>Cancel</button>
-                {!documentBlueprint
-                  ? <button type="button" className="primary" onClick={() => void prepareDocumentBlueprint()} disabled={documentCreatorBusy || !documentPrompt.trim()}>{documentCreatorBusy ? 'Preparing…' : 'Prepare content'}</button>
-                  : <><button type="button" onClick={() => void prepareDocumentBlueprint()} disabled={documentCreatorBusy || !documentPrompt.trim()}>Regenerate</button><button type="button" className="primary" onClick={() => void renderGeneratedDocuments()} disabled={documentCreatorBusy || !documentFormats.length}>{documentCreatorBusy ? 'Creating…' : 'Create ' + documentFormats.length + ' file' + (documentFormats.length === 1 ? '' : 's')}</button></>}
-              </footer>
-            </section>
-          </div>}
           {documentPreviewLoading && <div className="document-preview-loading">Preparing preview…</div>}
           {documentPreview && <div className="document-preview-overlay">
             <div className="document-preview-dialog" role="dialog" aria-modal="true" aria-label={'Preview ' + documentPreview.item.original_name}>
