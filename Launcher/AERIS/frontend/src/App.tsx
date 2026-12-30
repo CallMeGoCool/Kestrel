@@ -355,7 +355,7 @@ function App() {
     .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.updated_at.localeCompare(a.updated_at))
 
   const paletteCommands = useMemo(() => [
-    { id: 'new-chat', label: 'New conversation', detail: 'Start a fresh chat', key: 'N' },
+    { id: 'new-chat', label: 'New conversation', detail: 'Start a fresh chat', key: '' },
     { id: 'search-chat', label: 'Find in current conversation', detail: 'Search messages in the open chat', key: 'F' },
     { id: 'documents', label: 'Open Documents', detail: 'Browse uploaded and generated files', key: '' },
     ...(imageStudioEnabled ? [{ id: 'image-studio', label: 'Open Image Studio', detail: 'Generate and edit images', key: '' }] : []),
@@ -465,6 +465,9 @@ function App() {
         setCommandPaletteOpen(true)
         setCommandQuery('')
         window.setTimeout(() => commandInputRef.current?.focus(), 0)
+      } else if ((event.ctrlKey || event.metaKey) && event.key === ',') {
+        event.preventDefault()
+        setSettingsOpen(true)
       } else if (!isTyping && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && busy) {
         event.preventDefault()
         stop()
@@ -1628,7 +1631,7 @@ function App() {
                 </div>
               </article></div>
             })}
-            {busy && (Boolean(processingStage) || !messages.some((item) => item.id.startsWith('assistant-'))) && <div className="generation-indicator"><span /><span /><span /> {processingStage || 'Thinking…'}</div>}
+            {busy && (Boolean(processingStage) || !messages.some((item) => item.id.startsWith('assistant-'))) && <div className="generation-indicator" role="status" aria-live="polite" data-stage={processingStage.toLowerCase().includes('search') ? 'search' : processingStage ? 'work' : 'thinking'}><span /><span /><span /><strong>{processingStage || 'Thinking…'}</strong></div>}
             {showScrollLatest && <button type="button" className="scroll-latest-button" onClick={scrollToLatest}>↓ Latest message</button>}
           </div>}
         </section>
