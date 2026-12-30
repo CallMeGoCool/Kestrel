@@ -125,57 +125,6 @@ function isExplicitDocumentCreationRequest(prompt: string) {
   return /\b(?:create|make|generate|produce|export|save|prepare)\b.{0,100}\b(?:file|document|docx|pdf|txt|text file|markdown|\bmd\b|csv|html|spreadsheet|workbook|xlsx|presentation)\b/.test(value)
 }
 
-function documentFormatsFromPrompt(prompt: string) {
-  const value = prompt.toLowerCase()
-  const formats = [
-    { format: 'txt', pattern: /\b(?:txt|text file|plain text)\b|\.txt\b/ },
-    { format: 'md', pattern: /\b(?:markdown|md file)\b|\.md\b/ },
-    { format: 'pdf', pattern: /\bpdf\b|\.pdf\b/ },
-    { format: 'docx', pattern: /\b(?:docx|word document)\b|\.docx\b/ },
-    { format: 'xlsx', pattern: /\b(?:xlsx|excel workbook|spreadsheet)\b|\.xlsx\b/ },
-    { format: 'csv', pattern: /\bcsv\b|\.csv\b/ },
-    { format: 'html', pattern: /\bhtml\b|\.html\b/ },
-  ].filter((item) => item.pattern.test(value)).map((item) => item.format)
-  return formats.length ? formats : ['docx']
-}
-function documentBlueprintSupportsCsv(blueprint: Record<string, unknown> | null) {
-  if (!blueprint || !Array.isArray(blueprint.blocks)) return false
-  const blocks = blueprint.blocks.filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === 'object')
-  return blocks.length === blueprint.blocks.length
-    && blocks.filter((block) => block.type === 'table').length === 1
-    && blocks.every((block) => block.type === 'table' || block.type === 'heading')
-}
-
-function documentBlueprintPreview(blueprint: Record<string, unknown> | null) {
-  if (!blueprint) return ''
-  const blocks = Array.isArray(blueprint.blocks) ? blueprint.blocks : []
-  const parts = blocks.map((value) => {
-    if (!value || typeof value !== 'object') return ''
-    const block = value as Record<string, unknown>
-    const kind = String(block.type ?? '')
-    if (kind === 'heading' || kind === 'paragraph' || kind === 'quote' || kind === 'code') {
-      return typeof block.text === 'string' ? block.text : ''
-    }
-    if (kind === 'list') {
-      return Array.isArray(block.items) ? block.items.filter((item): item is string => typeof item === 'string').map((item) => '• ' + item).join('\n') : ''
-    }
-    if (kind === 'table') {
-      const headers = Array.isArray(block.headers) ? block.headers.map(String) : []
-      const rows = Array.isArray(block.rows) ? block.rows.map((row) => Array.isArray(row) ? row.map(String).join(' | ') : '') : []
-      return [headers.join(' | '), ...rows].join('\n')
-    }
-    if (kind === 'chart') {
-      const title = typeof block.title === 'string' && block.title ? block.title : 'Chart'
-      const categories = Array.isArray(block.categories) ? block.categories.map(String) : []
-      return '[Chart: ' + title + ']\n' + categories.join(' · ')
-    }
-    if (kind === 'divider') return '────────────────────────'
-    if (kind === 'page_break') return '[Page break]'
-    return ''
-  }).filter(Boolean)
-  return parts.join('\n\n').slice(0, 12000)
-}
-
 function PendingAttachmentChip({ item, disabled, onRemove }: {
   item: PendingAttachment
   disabled: boolean
