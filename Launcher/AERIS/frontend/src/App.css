@@ -654,3 +654,32 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .project-navigation-list{max-height:min(36vh,320px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#343b4b transparent}
 .project-navigation-list::-webkit-scrollbar{width:6px}
 .project-navigation-list::-webkit-scrollbar-thumb{border-radius:8px;background:#343b4b}
+
+
+/* UI refinement 1/4 — shared interaction polish and in-chat search. */
+.chat-header .header-meta{min-width:0}
+.chat-search-toggle{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;padding:0;border:1px solid #343b4b;border-radius:8px;background:#171c27;color:#aeb7c8;font-size:18px;transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .16s ease}
+.chat-search-toggle:hover,.chat-search-toggle.active{border-color:#766bb5;background:#25213a;color:#e2dcff}
+.chat-search-toggle:active{transform:scale(.96)}
+.chat-search-bar{display:flex;align-items:center;gap:7px;width:min(520px,calc(100% - 28px));min-height:39px;margin:0 auto 8px;padding:5px 7px 5px 10px;border:1px solid #45405f;border-radius:10px;background:#171925;box-shadow:0 8px 22px #0003;animation:aeris-search-in .16s ease both}
+.chat-search-icon{color:#a99cff;font-size:17px;line-height:1}
+.chat-search-bar input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#e4e7ef;font-size:11px}
+.chat-search-bar input::placeholder{color:#778195}
+.chat-search-count{flex:0 0 auto;color:#929bad;font-size:9px;white-space:nowrap}
+.chat-search-bar button{display:grid;place-items:center;width:25px;height:25px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:#9da6b7;font-size:14px}
+.chat-search-bar button:hover:not(:disabled){border-color:#3c4054;background:#25293a;color:#e0dcff}
+.chat-search-bar button:disabled{opacity:.35;cursor:default}
+.message-row.search-match{position:relative;border-radius:10px;outline:1px solid #7669bd;outline-offset:5px;background:linear-gradient(90deg,#7565b010,transparent 72%);transition:outline-color .16s ease,background-color .16s ease}
+.message-row.search-match::after{position:absolute;top:0;right:0;padding:3px 7px;border:1px solid #5b528c;border-radius:0 7px 0 7px;background:#27223d;color:#c9c0ff;content:"Match";font-size:8px;letter-spacing:.3px}
+.chat-header button,.config-strip button,.document-item-actions button,.document-more-formats button,.project-navigation-row button,.conversation-actions button{transition:background-color .16s ease,border-color .16s ease,color .16s ease,opacity .16s ease,transform .16s ease}
+.chat-header button:active,.config-strip button:active,.document-item-actions button:active{transform:translateY(1px)}
+.document-more-formats{animation:aeris-search-in .14s ease both}
+@keyframes aeris-search-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){
+  .chat-search-bar,.document-more-formats{animation:none}
+  .chat-search-toggle,.chat-header button,.config-strip button,.document-item-actions button,.document-more-formats button,.project-navigation-row button,.conversation-actions button{transition:none}
+}
+@media(max-width:720px){
+  .chat-search-bar{width:calc(100% - 18px);gap:5px}
+  .chat-search-count{font-size:8px}
+}
