@@ -102,26 +102,35 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
     <pre className="aeris-code-pre"><code>{lines.map((line, index) => <span className="aeris-code-line" key={index}>{lines.length > 8 && <span className="aeris-code-line-number" aria-hidden="true">{index + 1}</span>}<span className="aeris-code-line-content">{highlightCode(line, lang)}</span></span>)}</code></pre>
   </div>
 }
-function renderInlinePlain(text: string, prefix: string): ReactNode[] {
+function highlightSearchText(value: string, prefix: string, query: string): ReactNode[] {
+  if (!query.trim()) return [value]
+  const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\function renderInlinePlain(text: string, prefix: string): ReactNode[] {
+  const pattern =')
+  const parts = value.split(new RegExp('(' + escaped + ')', 'ig'))
+  return parts.map((part, index) => part.toLocaleLowerCase() === query.trim().toLocaleLowerCase()
+    ? <mark className="aeris-search-highlight" key={prefix + '-hit-' + index}>{part}</mark>
+    : part)
+}
+function renderInlinePlain(text: string, prefix: string, searchQuery = ''): ReactNode[] {
   const pattern = /(\x60+)(.+?)\1|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*([^*\n]+)\*|_([^_\n]+)_|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g
   const output: ReactNode[] = []
   let last = 0
   let match: RegExpExecArray | null
   while ((match = pattern.exec(text)) !== null) {
-    if (match.index > last) output.push(text.slice(last, match.index))
-    if (match[2]) output.push(<code className="aeris-inline-code" key={prefix + match.index}>{match[2]}</code>)
-    else if (match[3] || match[4]) output.push(<strong key={prefix + match.index}>{match[3] ?? match[4]}</strong>)
-    else if (match[5]) output.push(<del key={prefix + match.index}>{match[5]}</del>)
-    else if (match[6] || match[7]) output.push(<em key={prefix + match.index}>{match[6] ?? match[7]}</em>)
-    else if (match[8] && match[9]) output.push(<a href={match[9]} target="_blank" rel="noreferrer" key={prefix + match.index}>{match[8]}</a>)
+    if (match.index > last) output.push(...highlightSearchText(text.slice(last, match.index), prefix + '-plain-' + last, searchQuery))
+    if (match[2]) output.push(<code className="aeris-inline-code" key={prefix + match.index}>{highlightSearchText(match[2], prefix + '-code-' + match.index, searchQuery)}</code>)
+    else if (match[3] || match[4]) output.push(<strong key={prefix + match.index}>{highlightSearchText(match[3] ?? match[4] ?? '', prefix + '-strong-' + match.index, searchQuery)}</strong>)
+    else if (match[5]) output.push(<del key={prefix + match.index}>{highlightSearchText(match[5], prefix + '-del-' + match.index, searchQuery)}</del>)
+    else if (match[6] || match[7]) output.push(<em key={prefix + match.index}>{highlightSearchText(match[6] ?? match[7] ?? '', prefix + '-em-' + match.index, searchQuery)}</em>)
+    else if (match[8] && match[9]) output.push(<a href={match[9]} target="_blank" rel="noreferrer" key={prefix + match.index}>{highlightSearchText(match[8], prefix + '-link-' + match.index, searchQuery)}</a>)
     else if (match[10]) {
       const url = match[10].replace(/[),.!?]+$/, '')
-      output.push(<a href={url} target="_blank" rel="noreferrer" key={prefix + match.index}>{url}</a>)
+      output.push(<a href={url} target="_blank" rel="noreferrer" key={prefix + match.index}>{highlightSearchText(url, prefix + '-url-' + match.index, searchQuery)}</a>)
       if (url.length < match[10].length) output.push(match[10].slice(url.length))
     }
     last = match.index + match[0].length
   }
-  if (last < text.length) output.push(text.slice(last))
+  if (last < text.length) output.push(...highlightSearchText(text.slice(last), prefix + '-plain-' + last, searchQuery))
   return output
 }
 
@@ -140,7 +149,7 @@ function renderMath(expression: string): string {
   value = value.replace(/\\([A-Za-z]+)\b/g, (match, name: string) => symbols[name] ?? match)
   return value.replace(/\s+/g, ' ').trim()
 }
-function renderInline(text: string, prefix: string): ReactNode[] {
+function renderInline(text: string, prefix: string, searchQuery = ''): ReactNode[] {
   const dollar = String.fromCharCode(36)
   const openParen = '\\('
   const closeParen = '\\)'
@@ -181,7 +190,7 @@ function renderInline(text: string, prefix: string): ReactNode[] {
     if (segment.math) {
       output.push(<span className="aeris-inline-math" key={prefix + '-math-' + index}>{renderMath(segment.value)}</span>)
     } else {
-      output.push(...renderInlinePlain(segment.value, prefix + '-text-' + index))
+      output.push(...renderInlinePlain(segment.value, prefix + '-text-' + index, searchQuery))
     }
   })
   return output
@@ -236,18 +245,18 @@ function parseList(lines: string[], start: number): { node: ListNode; next: numb
   }
   return { node: { ordered, items }, next: index }
 }
-function renderList(node: ListNode, prefix: string): ReactNode {
+function renderList(node: ListNode, prefix: string, searchQuery = ''): ReactNode {
   const Tag = node.ordered ? 'ol' : 'ul'
   return <Tag key={prefix}>{node.items.map((item, index) => {
     const task = item.text.match(/^\[([ xX])\]\s+(.*)$/)
     return <li key={prefix + '-' + index}>
-      {task ? <><span className="aeris-task-box" aria-label={task[1] === ' ' ? 'Not completed' : 'Completed'}>{task[1] === ' ' ? ' ' : '✓'}</span>{renderInline(task[2], prefix + index)}</> : renderInline(item.text, prefix + index)}
-      {item.continuation.length > 0 && <div className="aeris-list-continuation">{renderBlocks(item.continuation, prefix + index + '-c')}</div>}
-      {item.children.map((child, childIndex) => renderList(child, prefix + index + '-n' + childIndex))}
+      {task ? <><span className="aeris-task-box" aria-label={task[1] === ' ' ? 'Not completed' : 'Completed'}>{task[1] === ' ' ? ' ' : '✓'}</span>{renderInline(task[2], prefix + index, searchQuery)}</> : renderInline(item.text, prefix + index, searchQuery)}
+      {item.continuation.length > 0 && <div className="aeris-list-continuation">{renderBlocks(item.continuation, prefix + index + '-c', searchQuery)}</div>}
+      {item.children.map((child, childIndex) => renderList(child, prefix + index + '-n' + childIndex, searchQuery))}
     </li>
   })}</Tag>
 }
-function renderBlocks(sourceLines: string[], prefix: string): ReactNode[] {
+function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): ReactNode[] {
   const nodes: ReactNode[] = []
   let index = 0
   while (index < sourceLines.length) {
@@ -268,7 +277,7 @@ function renderBlocks(sourceLines: string[], prefix: string): ReactNode[] {
       const content = heading[2].replace(/\s+#+\s*$/, '')
       const tags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const
       const Tag = tags[heading[1].length - 1]
-      nodes.push(<Tag className="aeris-md-heading" key={prefix + '-h-' + index}>{renderInline(content, prefix + index)}</Tag>)
+      nodes.push(<Tag className="aeris-md-heading" key={prefix + '-h-' + index}>{renderInline(content, prefix + index, searchQuery)}</Tag>)
       index += 1
       continue
     }
@@ -276,7 +285,7 @@ function renderBlocks(sourceLines: string[], prefix: string): ReactNode[] {
     if (/^\s{0,3}>\s?/.test(line)) {
       const quote: string[] = []
       while (index < sourceLines.length && /^\s{0,3}>\s?/.test(sourceLines[index])) { quote.push(sourceLines[index].replace(/^\s{0,3}>\s?/, '')); index += 1 }
-      nodes.push(<blockquote className="aeris-md-quote" key={prefix + '-quote-' + index}>{renderBlocks(quote, prefix + '-q-' + index)}</blockquote>)
+      nodes.push(<blockquote className="aeris-md-quote" key={prefix + '-quote-' + index}>{renderBlocks(quote, prefix + '-q-' + index, searchQuery)}</blockquote>)
       continue
     }
     if (index + 1 < sourceLines.length && line.includes('|') && isTableDivider(sourceLines[index + 1])) {
@@ -284,22 +293,22 @@ function renderBlocks(sourceLines: string[], prefix: string): ReactNode[] {
       const rows: string[][] = []
       index += 2
       while (index < sourceLines.length && sourceLines[index].trim() && sourceLines[index].includes('|')) { rows.push(splitTableRow(sourceLines[index])); index += 1 }
-      nodes.push(<div className="aeris-table-wrap" key={prefix + '-table-' + index}><table className="aeris-md-table"><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderInline(cell, prefix + 'th' + cellIndex)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '', prefix + rowIndex + '-' + cellIndex)}</td>)}</tr>)}</tbody></table></div>)
+      nodes.push(<div className="aeris-table-wrap" key={prefix + '-table-' + index}><table className="aeris-md-table"><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderInline(cell, prefix + 'th' + cellIndex, searchQuery)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '', prefix + rowIndex + '-' + cellIndex, searchQuery)}</td>)}</tr>)}</tbody></table></div>)
       continue
     }
     if (/^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)) {
       const list = parseList(sourceLines, index)
-      nodes.push(renderList(list.node, prefix + '-list-' + index))
+      nodes.push(renderList(list.node, prefix + '-list-' + index, searchQuery))
       index = Math.max(index + 1, list.next)
       continue
     }
     const paragraph = [line]
     index += 1
     while (index < sourceLines.length && sourceLines[index].trim() && !isBlockStart(sourceLines, index)) { paragraph.push(sourceLines[index]); index += 1 }
-    nodes.push(<p className="aeris-md-paragraph" key={prefix + '-p-' + index}>{paragraph.map((part, partIndex) => <span key={partIndex}>{partIndex > 0 && <br/>}{renderInline(part, prefix + index + '-' + partIndex)}</span>)}</p>)
+    nodes.push(<p className="aeris-md-paragraph" key={prefix + '-p-' + index}>{paragraph.map((part, partIndex) => <span key={partIndex}>{partIndex > 0 && <br/>}{renderInline(part, prefix + index + '-' + partIndex, searchQuery)}</span>)}</p>)
   }
   return nodes
 }
-export default function MessageRenderer({ content }: { content: string }) {
-  return <div className="aeris-markdown">{renderBlocks(content.replace(/\r\n?/g, '\n').split('\n'), 'md')}</div>
+export default function MessageRenderer({ content, searchQuery = '' }: { content: string; searchQuery?: string }) {
+  return <div className="aeris-markdown">{renderBlocks(content.replace(/\r\n?/g, '\n').split('\n'), 'md', searchQuery)}</div>
 }
