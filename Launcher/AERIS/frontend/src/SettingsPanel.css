@@ -395,3 +395,9 @@
     gap: 9px;
   }
 }
+
+
+/* Appearance settings category. */
+.settings-navigation>button:focus-visible,.settings-field select:focus-visible{outline:2px solid var(--aeris-accent,#8b7cff);outline-offset:2px}
+.settings-field select{cursor:pointer}
+.settings-card .settings-field:last-child{padding-bottom:3px}
