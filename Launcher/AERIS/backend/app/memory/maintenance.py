@@ -24,10 +24,16 @@ from app.memory.jobs import (
     enqueue_conversation_maintenance,
     fail_maintenance_job,
     get_maintenance_state,
+    has_unfinished_maintenance_jobs,
     prune_completed_maintenance_jobs,
     recover_interrupted_jobs,
 )
 from app.models.base import ModelProvider
+from app.services.chat_activity import chat_activity
+
+
+MAINTENANCE_CHAT_IDLE_SECONDS = 120
+OLLAMA_UNLOAD_IDLE_SECONDS = 60
 
 
 logger = logging.getLogger(__name__)
@@ -123,6 +129,11 @@ async def _maintenance_generation_slot(coordinator):
     if coordinator is None:
         yield
         return
+    # Background summarisation/extraction starts only after two quiet minutes.
+    # Re-check before each model stage so a returning user takes priority.
+    await chat_activity.wait_until_idle(
+        idle_seconds=MAINTENANCE_CHAT_IDLE_SECONDS,
+    )
     async with coordinator.maintenance_slot():
         yield
 
@@ -349,6 +360,21 @@ async def maintenance_worker_loop(
         )
 
         if job is None:
+            # Only release runners after all queued maintenance is finished
+            # and no interactive chat stream is active.
+            if (
+                not chat_activity.active_count
+                and not await asyncio.to_thread(
+                    has_unfinished_maintenance_jobs,
+                    path=path,
+                )
+            ):
+                from app.services.gpu_resource_manager import gpu_resources
+
+                await gpu_resources.release_ollama_models_if_idle(
+                    idle_seconds=OLLAMA_UNLOAD_IDLE_SECONDS,
+                )
+
             try:
                 await asyncio.wait_for(
                     stop_event.wait(),
