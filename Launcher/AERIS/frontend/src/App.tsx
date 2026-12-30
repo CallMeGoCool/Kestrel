@@ -1139,7 +1139,7 @@ function App() {
         : extension === '.pdf' ? 'pdf'
           : VIDEO_ATTACHMENT_EXTENSIONS.has(extension) ? 'video'
             : AUDIO_ATTACHMENT_EXTENSIONS.has(extension) ? 'audio' : 'text'
-    if (item.kind === 'generated' && !['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx'].includes(extension)) {
+    if (item.kind === 'generated' && !['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx', '.json'].includes(extension)) {
       setError('Preview is not available for this generated format. Use Download instead.')
       return
     }
@@ -1488,7 +1488,7 @@ function App() {
                 </div>
               </article>
             })}
-            {busy && !messages.some((item) => item.id.startsWith('assistant-')) && <div className="generation-indicator"><span /><span /><span /> {processingStage || 'Thinking…'}</div>}
+            {busy && (Boolean(processingStage) || !messages.some((item) => item.id.startsWith('assistant-'))) && <div className="generation-indicator"><span /><span /><span /> {processingStage || 'Thinking…'}</div>}
             {showScrollLatest && <button type="button" className="scroll-latest-button" onClick={scrollToLatest}>↓ Latest message</button>}
           </div>}
         </section>
