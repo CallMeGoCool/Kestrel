@@ -24,6 +24,41 @@ class GPUResourceManagerTests(unittest.IsolatedAsyncioTestCase):
             manager._lock.release()
         self.assertEqual(manager.status()["waiting_ollama"], 0)
 
+    async def test_idle_release_hard_unloads_models_after_idle_threshold(self):
+        manager = GPUResourceManager()
+        manager._last_ollama_activity = (
+            __import__("asyncio").get_running_loop().time() - 120
+        )
+        unload = AsyncMock()
+        with patch.object(manager, "_unload_ollama", new=unload):
+            released = await manager.release_ollama_models_if_idle(60)
+
+        self.assertTrue(released)
+        unload.assert_awaited_once()
+        self.assertEqual(manager.status()["owner"], "idle")
+
+    async def test_idle_release_does_not_unload_a_recently_used_model(self):
+        manager = GPUResourceManager()
+        manager._last_ollama_activity = __import__("asyncio").get_running_loop().time()
+        unload = AsyncMock()
+        with patch.object(manager, "_unload_ollama", new=unload):
+            released = await manager.release_ollama_models_if_idle(60)
+
+        self.assertFalse(released)
+        unload.assert_not_awaited()
+
+    async def test_idle_release_does_not_interrupt_an_active_gpu_owner(self):
+        manager = GPUResourceManager()
+        manager._last_ollama_activity = (
+            __import__("asyncio").get_running_loop().time() - 120
+        )
+        await manager._lock.acquire()
+        try:
+            released = await manager.release_ollama_models_if_idle(60)
+            self.assertFalse(released)
+        finally:
+            manager._lock.release()
+
     async def test_comfyui_slot_unloads_ollama_and_releases_comfyui_models(self):
         manager = GPUResourceManager()
         release = AsyncMock()
