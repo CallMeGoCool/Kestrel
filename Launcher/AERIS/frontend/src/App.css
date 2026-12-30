@@ -809,3 +809,21 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell[data-chat-width="narrow"] .message-column{max-width:700px}
 .aeris-shell[data-chat-width="comfortable"] .message-column{max-width:900px}
 .aeris-shell[data-chat-width="wide"] .message-column{max-width:1120px}
+
+
+/* Accent propagation and light-surface coverage for secondary workspaces. */
+.aeris-shell .send-button{border-color:var(--aeris-accent);background:var(--aeris-accent)}
+.aeris-shell .thinking-toggle.on{border-color:var(--aeris-accent);background:color-mix(in srgb,var(--aeris-accent) 20%,#171c27)}
+.aeris-shell .message-row.search-match{outline-color:var(--aeris-accent)}
+.aeris-shell[data-theme="light"] .settings-window,.aeris-shell[data-theme="light"] .documents-panel,.aeris-shell[data-theme="light"] .document-preview-dialog,.aeris-shell[data-theme="light"] .workspace-dialog,.aeris-shell[data-theme="light"] .project-picker-dialog,.aeris-shell[data-theme="light"] .studio-panel{background:#f8f9fc;color:#283144;border-color:#d8deea}
+.aeris-shell[data-theme="light"] .settings-window-header,.aeris-shell[data-theme="light"] .documents-header,.aeris-shell[data-theme="light"] .document-preview-dialog>header{background:#eef1f7;border-color:#d8deea}
+.aeris-shell[data-theme="light"] .settings-window-header h2,.aeris-shell[data-theme="light"] .settings-section-heading h3,.aeris-shell[data-theme="light"] .settings-card-heading strong,.aeris-shell[data-theme="light"] .settings-setting-row strong,.aeris-shell[data-theme="light"] .documents-header h2,.aeris-shell[data-theme="light"] .document-preview-dialog>header strong{color:#283144}
+.aeris-shell[data-theme="light"] .settings-window-header p,.aeris-shell[data-theme="light"] .settings-section-heading p,.aeris-shell[data-theme="light"] .settings-setting-row p,.aeris-shell[data-theme="light"] .settings-card-heading small,.aeris-shell[data-theme="light"] .settings-note{color:#68758a}
+.aeris-shell[data-theme="light"] .settings-navigation{background:#edf0f6;border-color:#d8deea}
+.aeris-shell[data-theme="light"] .settings-navigation>button{color:#566176}
+.aeris-shell[data-theme="light"] .settings-navigation>button.selected{background:#e5e1fa;border-color:#cbc4f0;color:#433b78}
+.aeris-shell[data-theme="light"] .settings-card,.aeris-shell[data-theme="light"] .document-item,.aeris-shell[data-theme="light"] .documents-group-toggle,.aeris-shell[data-theme="light"] .studio-form select,.aeris-shell[data-theme="light"] .studio-form textarea,.aeris-shell[data-theme="light"] .studio-form input{background:#fff;border-color:#d8deea;color:#283144}
+.aeris-shell[data-theme="light"] .documents-group-toggle strong,.aeris-shell[data-theme="light"] .document-item-copy strong,.aeris-shell[data-theme="light"] .studio-header h2{color:#283144}
+.aeris-shell[data-theme="light"] .document-item-copy small,.aeris-shell[data-theme="light"] .documents-group-toggle small,.aeris-shell[data-theme="light"] .documents-empty,.aeris-shell[data-theme="light"] .studio-status,.aeris-shell[data-theme="light"] .studio-job{color:#68758a}
+.aeris-shell[data-theme="light"] .studio-hint,.aeris-shell[data-theme="light"] .studio-notice{background:#edf5f1;color:#456455;border-color:#c9dfd2}
+.aeris-shell[data-theme="light"] .studio-error{background:#fff0f1;color:#9b4550;border-color:#e7c3c8}
