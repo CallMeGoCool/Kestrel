@@ -805,3 +805,7 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell[data-theme="light"] .aeris-inline-code,.aeris-shell[data-theme="light"] .aeris-code-block{background:#f7f8fb;color:#263146;border-color:#d6dce7}
 .aeris-shell[data-theme="light"] .aeris-code-toolbar{background:#edf0f6;border-color:#d6dce7}
 .aeris-shell[data-theme="light"] .aeris-code-pre{color:#29344a}
+
+.aeris-shell[data-chat-width="narrow"] .message-column{max-width:700px}
+.aeris-shell[data-chat-width="comfortable"] .message-column{max-width:900px}
+.aeris-shell[data-chat-width="wide"] .message-column{max-width:1120px}
