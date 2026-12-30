@@ -97,17 +97,16 @@ async def send_message(
 
             try:
                 async for chunk in stream_chat(
-                conversation_id=conversation_id,
-                user_content=payload.content,
-                provider=provider,
-                options=payload.options,
-                think=payload.think,
-                keep_alive=payload.keep_alive,
-                web_search=payload.web_search,
-                persist_user_message=payload.persist_user_message,
-                attachment_ids=payload.attachment_ids,
-            ):
-
+                    conversation_id=conversation_id,
+                    user_content=payload.content,
+                    provider=provider,
+                    options=payload.options,
+                    think=payload.think,
+                    keep_alive=payload.keep_alive,
+                    web_search=payload.web_search,
+                    persist_user_message=payload.persist_user_message,
+                    attachment_ids=payload.attachment_ids,
+                ):
                     yield _sse_event(
                         "chunk",
                         {
