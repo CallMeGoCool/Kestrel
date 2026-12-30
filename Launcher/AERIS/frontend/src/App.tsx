@@ -343,7 +343,7 @@ function App() {
   }, [active?.id, chatSearchQuery])
 
   useEffect(() => {
-    if (!chatSearchMatchId) return
+    if (!chatSearchOpen || !chatSearchMatchId) return
     const target = document.getElementById('chat-message-' + encodeURIComponent(chatSearchMatchId))
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [chatSearchMatchId, chatSearchQuery, chatSearchOpen])
@@ -1547,7 +1547,7 @@ function App() {
                         <span className="document-item-copy"><strong>{item.original_name}</strong><small>{formatFileSize(item.size_bytes)} · {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Generated'}</small></span>
                       </button>
                       <div className="document-item-actions">
-                        {fileExtension(item.original_name) === '.json' && <><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'pdf')}>PDF</button><button type="button" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'docx')}>DOCX</button><button type="button" title="Show more downloadable formats" aria-expanded={expandedExportOptions === item.id} onClick={() => setExpandedExportOptions((current) => current === item.id ? null : item.id)}>{expandedExportOptions === item.id ? 'Less' : 'More'}</button>{expandedExportOptions === item.id && <span className="document-more-formats">{(['md', 'txt', 'html', 'xlsx', 'csv'] as const).map((format) => <button type="button" key={format} disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, format)}>{format.toUpperCase()}</button>)}</span>}</>}
+                        {fileExtension(item.original_name) === '.json' && <><button type="button" title="Export this document as PDF" aria-label="Export as PDF" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'pdf')}>PDF</button><button type="button" title="Export this document as Word DOCX" aria-label="Export as DOCX" disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, 'docx')}>DOCX</button><button type="button" title="Show more downloadable formats" aria-expanded={expandedExportOptions === item.id} onClick={() => setExpandedExportOptions((current) => current === item.id ? null : item.id)}>{expandedExportOptions === item.id ? 'Less' : 'More'}</button>{expandedExportOptions === item.id && <span className="document-more-formats">{(['md', 'txt', 'html', 'xlsx', 'csv'] as const).map((format) => <button type="button" key={format} disabled={exportingDocumentId === item.id} onClick={() => void exportGeneratedDocument(item, format)} title={'Export this document as ' + format.toUpperCase()}>{format.toUpperCase()}</button>)}</span>}</>}
                         {['.pdf', '.html', '.md', '.txt', '.csv', '.docx', '.xlsx'].includes(fileExtension(item.original_name)) && <button type="button" onClick={() => void openDocumentPreview(item)}>Preview</button>}
                         <a href={active ? API + '/api/files/' + active.id + '/generated/' + item.id + '/download' : '#'} download={item.original_name}>Download</a>
                         <button type="button" onClick={() => renameDocument(item)}>Rename</button>
