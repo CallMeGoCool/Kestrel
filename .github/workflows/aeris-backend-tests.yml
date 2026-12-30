@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "Launcher/AERIS/backend/**"
+      - "Launcher/AERIS/frontend/**"
       - ".github/workflows/aeris-backend-tests.yml"
   workflow_dispatch:
 
