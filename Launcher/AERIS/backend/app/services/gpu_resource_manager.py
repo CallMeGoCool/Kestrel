@@ -25,6 +25,7 @@ class GPUResourceManager:
         self._owner_since: float | None = None
         self._waiting_ollama = 0
         self._waiting_comfyui = 0
+        self._last_ollama_activity: float | None = None
 
     def _set_owner(self, owner: str, error: str | None = None) -> None:
         if owner != self._owner:
@@ -101,7 +102,38 @@ class GPUResourceManager:
             try:
                 yield
             finally:
+                self._last_ollama_activity = asyncio.get_running_loop().time()
                 self._set_owner("idle")
+        finally:
+            self._lock.release()
+
+    async def release_ollama_models_if_idle(self, idle_seconds: float = 60.0) -> bool:
+        """Hard-unload Ollama model runners after AERIS has been idle."""
+        if idle_seconds < 0 or self._last_ollama_activity is None or self._lock.locked():
+            return False
+
+        await self._lock.acquire()
+        try:
+            now = asyncio.get_running_loop().time()
+            if (
+                self._owner != "idle"
+                or self._last_ollama_activity is None
+                or now - self._last_ollama_activity < idle_seconds
+            ):
+                return False
+
+            self._set_owner("ollama")
+            try:
+                await self._unload_ollama()
+            except GPUResourceError as exc:
+                # Avoid hammering an unavailable Ollama server on every worker poll.
+                self._last_ollama_activity = asyncio.get_running_loop().time()
+                self._set_owner("idle", str(exc))
+                return False
+
+            self._last_ollama_activity = asyncio.get_running_loop().time()
+            self._set_owner("idle")
+            return True
         finally:
             self._lock.release()
 
