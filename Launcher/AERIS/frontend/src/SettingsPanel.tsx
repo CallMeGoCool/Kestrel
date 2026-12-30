@@ -15,6 +15,7 @@ type Model = { name: string }
 type Profile = { id: string; name: string; description?: string; is_default?: boolean }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
+type AppearancePreferences = { theme: 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
 
 type Props = {
   conversationId: string | null
@@ -29,6 +30,8 @@ type Props = {
   toolItems: ToolItem[]
   skillItems: SkillItem[]
   toolBusy: boolean
+  appearance: AppearancePreferences
+  onAppearanceChange: (value: AppearancePreferences) => void
   onDefaultModelChange: (value: string) => void
   onDefaultProfileChange: (value: string) => void
   onContextChange: (value: number) => void
@@ -63,7 +66,7 @@ function Toggle({ checked, onChange, disabled = false, label }: {
 }
 
 export default function SettingsPanel(props: Props) {
-  const [category, setCategory] = useState<'general' | 'models' | 'capabilities' | 'memory'>('general')
+  const [category, setCategory] = useState<'general' | 'appearance' | 'models' | 'capabilities' | 'memory'>('general')
   const [capabilities, setCapabilities] = useState<Capability[]>([])
   const [capabilityBusy, setCapabilityBusy] = useState(false)
   const [error, setError] = useState('')
@@ -105,6 +108,7 @@ export default function SettingsPanel(props: Props) {
         <nav className="settings-navigation" aria-label="Settings categories">
           <span className="settings-nav-label">PREFERENCES</span>
           <button type="button" className={category === 'general' ? 'selected' : ''} onClick={() => setCategory('general')}><span>◈</span> General</button>
+          <button type="button" className={category === 'appearance' ? 'selected' : ''} onClick={() => setCategory('appearance')}><span>◐</span> Appearance</button>
           <button type="button" className={category === 'models' ? 'selected' : ''} onClick={() => setCategory('models')}><span>✳</span> Models & Assistants</button>
           <span className="settings-nav-label">WORKSPACE</span>
           <button type="button" className={category === 'capabilities' ? 'selected' : ''} onClick={() => setCategory('capabilities')}><span>⌘</span> Capabilities</button>
@@ -128,6 +132,25 @@ export default function SettingsPanel(props: Props) {
             </section>
           </>}
 
+          {category === 'appearance' && <>
+            <div className="settings-section-heading"><span>LOOK & FEEL</span><h3>Appearance & accessibility</h3><p>Personalise the workspace presentation. These preferences are stored locally in this browser profile.</p></div>
+            <section className="settings-card">
+              <div className="settings-card-heading"><strong>Theme</strong><small>Choose the workspace surface and contrast.</small></div>
+              <label className="settings-field"><span>Colour theme</span><select value={props.appearance.theme} onChange={(event) => props.onAppearanceChange({ ...props.appearance, theme: event.target.value as AppearancePreferences['theme'] })}><option value="dark">Dark</option><option value="dim">Dim</option><option value="light">Light</option></select><small>System font rendering is retained; theme changes only the interface colours.</small></label>
+              <label className="settings-field"><span>Accent colour</span><select value={props.appearance.accent} onChange={(event) => props.onAppearanceChange({ ...props.appearance, accent: event.target.value as AppearancePreferences['accent'] })}><option value="violet">Violet</option><option value="blue">Blue</option><option value="teal">Teal</option><option value="rose">Rose</option></select></label>
+            </section>
+            <section className="settings-card">
+              <div className="settings-card-heading"><strong>Reading & workspace density</strong><small>Adjust message presentation without changing stored content.</small></div>
+              <label className="settings-field"><span>Workspace density</span><select value={props.appearance.density} onChange={(event) => props.onAppearanceChange({ ...props.appearance, density: event.target.value as AppearancePreferences['density'] })}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
+              <label className="settings-field"><span>Chat text size</span><select value={props.appearance.chatSize} onChange={(event) => props.onAppearanceChange({ ...props.appearance, chatSize: event.target.value as AppearancePreferences['chatSize'] })}><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+              <label className="settings-field"><span>Code font</span><select value={props.appearance.codeFont} onChange={(event) => props.onAppearanceChange({ ...props.appearance, codeFont: event.target.value as AppearancePreferences['codeFont'] })}><option value="system">System monospace</option><option value="consolas">Consolas</option><option value="cascadia">Cascadia Code</option></select></label>
+            </section>
+            <section className="settings-card">
+              <div className="settings-card-heading"><strong>Accessibility & keyboard</strong><small>Control motion and workspace shortcuts.</small></div>
+              <div className="settings-setting-row"><div><strong>Reduce motion</strong><p>Minimise interface animations and smooth scrolling.</p></div><Toggle checked={props.appearance.reducedMotion} onChange={(value) => props.onAppearanceChange({ ...props.appearance, reducedMotion: value })} label="Reduce motion" /></div>
+              <div className="settings-setting-row"><div><strong>Keyboard shortcuts</strong><p>Enable Ctrl/⌘ + K for the command palette and Ctrl/⌘ + F for conversation search.</p></div><Toggle checked={props.appearance.shortcutsEnabled} onChange={(value) => props.onAppearanceChange({ ...props.appearance, shortcutsEnabled: value })} label="Enable keyboard shortcuts" /></div>
+            </section>
+          </>}
           {category === 'models' && <>
             <div className="settings-section-heading"><span>MODEL CONFIGURATION</span><h3>Models & assistants</h3><p>Set the defaults used when starting a new conversation. Existing conversations keep their own selections.</p></div>
             <section className="settings-card">
