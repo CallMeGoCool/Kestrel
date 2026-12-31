@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import './StructuredDataBlock.css'
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -34,7 +34,7 @@ function TreeNode({ name, value, depth = 0 }: { name: string; value: JsonValue; 
   const kind = Array.isArray(value) ? 'Array' : 'Object'
   const summary = Array.isArray(value) ? entries.length + ' items' : entries.length + ' keys'
   const scalar = value === null ? 'null' : typeof value === 'string' ? JSON.stringify(value) : String(value)
-  return <div className="aeris-json-node" style={{ '--json-depth': depth } as React.CSSProperties}>
+  return <div className="aeris-json-node" style={{ '--json-depth': depth } as CSSProperties}>
     <div className="aeris-json-row">
       {container
         ? <button type="button" className="aeris-json-toggle" onClick={() => setOpen((current) => !current)} aria-expanded={open} aria-label={(open ? 'Collapse ' : 'Expand ') + name}>{open ? '▾' : '▸'}</button>
