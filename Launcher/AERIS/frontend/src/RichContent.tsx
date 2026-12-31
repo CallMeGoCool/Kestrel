@@ -27,6 +27,7 @@ type ChartSpec = {
 export function MathExpression({ expression, display = false }: { expression: string; display?: boolean }) {
   const html = useMemo(() => {
     try {
+      if (expression.length > 8000) return null
       return katex.renderToString(expression, {
         displayMode: display, throwOnError: false, strict: 'warn',
         trust: false, maxExpand: 1000, maxSize: 20, output: 'htmlAndMathml',
@@ -49,6 +50,7 @@ export function MermaidBlock({ code }: { code: string }) {
     let active = true
     setSvg('')
     setError('')
+    if (code.length > 20000) { setError('This diagram is too large to render.'); return () => { active = false } }
     if (!mermaidConfigured) {
       mermaid.initialize({
         startOnLoad: false, securityLevel: 'strict', theme: 'base',
@@ -97,14 +99,18 @@ function VennDiagram({ spec }: { spec: ChartSpec }) {
   </div>
 }
 function isChartSpec(value: unknown): value is ChartSpec {
-  if (!value || typeof value !== 'object') return false
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const spec = value as Record<string, unknown>
   if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn'].includes(spec.type)) return false
+  if (typeof spec.title === 'string' && spec.title.length > 160) return false
+  if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
+  if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
   if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
-  return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100
+  return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100 && spec.data.every((row) => !!row && typeof row === 'object' && !Array.isArray(row) && Object.values(row).every((item) => typeof item === 'string' || typeof item === 'number'))
 }
 export function ChartBlock({ code }: { code: string }) {
   const parsed = useMemo(() => {
+    if (code.length > 30000) return null
     try { const value: unknown = JSON.parse(code); return isChartSpec(value) ? value : null }
     catch { return null }
   }, [code])
