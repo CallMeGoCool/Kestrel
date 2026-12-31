@@ -328,7 +328,6 @@ function App() {
   const [loading, setLoading] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const messageScrollRef = useRef<HTMLElement | null>(null)
-  const workspaceTopbarRef = useRef<HTMLDivElement | null>(null)
   const shouldAutoScrollRef = useRef(true)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const toolsPopoverRef = useRef<HTMLDivElement | null>(null)
@@ -1723,7 +1722,7 @@ function App() {
         onDrop={handleFileDrop}
       >
         {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files, 4 images · 25 MB each</span></div></div>}
-        <div className="workspace-topbar" ref={workspaceTopbarRef}><div className="workspace-topbar-inner">
+        <div className="workspace-topbar"><div className="workspace-topbar-inner">
         <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span><button type="button" className={'chat-search-toggle' + (chatSearchOpen ? ' active' : '')} title="Search this conversation (Ctrl+F)" aria-label="Search this conversation" aria-expanded={chatSearchOpen} onClick={() => { setChatSearchOpen((open) => !open); setChatSearchQuery(''); setChatSearchIndex(0) }}>⌕</button><button type="button" className={'landmarks-toggle' + (landmarksOpen ? ' active' : '')} title="Jump to a date or heading in this conversation" aria-label="Conversation landmarks" aria-expanded={landmarksOpen} onClick={() => setLandmarksOpen((value) => !value)}>☷</button></div></header>
         {chatSearchOpen && <div className="chat-search-bar" role="search">
           <span className="chat-search-icon" aria-hidden="true">⌕</span>
