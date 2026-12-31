@@ -142,7 +142,8 @@ export function MermaidBlock({ code }: { code: string }) {
   async function copyDiagramSource() {
     try {
       if (svg && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/svg+xml': new Blob([svg], { type: 'image/svg+xml' }) })])
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/svg+xml': new Blob([svg], { type: 'image/svg+xml' }) })]) }
+        catch { if (navigator.clipboard.writeText) await navigator.clipboard.writeText(code); else throw new Error('Clipboard unavailable') }
       } else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code)
       else {
         const fallback = document.createElement('textarea')
