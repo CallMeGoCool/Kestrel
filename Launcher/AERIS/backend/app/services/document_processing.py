@@ -210,6 +210,29 @@ def _extract_office(path: Path, suffix: str) -> str:
                         "".join(node.text or "" for node in item.iter() if node.tag.rsplit("}", 1)[-1] == "t")
                         for item in root
                     ]
+
+                # Keep workbook-defined sheet names and map them to their XML parts.
+                sheet_names: dict[str, str] = {}
+                if "xl/workbook.xml" in names:
+                    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+                    relationships = {}
+                    if "xl/_rels/workbook.xml.rels" in names:
+                        rel_root = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+                        relationships = {
+                            item.attrib.get("Id", ""): item.attrib.get("Target", "")
+                            for item in rel_root
+                        }
+                    for sheet in workbook.iter():
+                        if sheet.tag.rsplit("}", 1)[-1] != "sheet":
+                            continue
+                        rel_id = next((value for key, value in sheet.attrib.items() if key.rsplit("}", 1)[-1] == "id"), "")
+                        target = relationships.get(rel_id, "")
+                        if target:
+                            normalized = target.lstrip("/")
+                            if not normalized.startswith("xl/"):
+                                normalized = "xl/" + normalized
+                            sheet_names[normalized] = sheet.attrib.get("name") or f"Sheet {len(sheet_names) + 1}"
+
                 sheets = sorted(
                     (n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
                     key=lambda n: int(re.search(r"sheet(\d+)", n).group(1)),
@@ -217,14 +240,24 @@ def _extract_office(path: Path, suffix: str) -> str:
                 output = []
                 for index, name in enumerate(sheets):
                     root = ET.fromstring(archive.read(name))
+                    sheet_name = sheet_names.get(name, f"Sheet {index + 1}")
                     rows = []
                     for row in root.iter():
                         if row.tag.rsplit("}", 1)[-1] != "row":
                             continue
-                        cells = []
+                        row_number = row.attrib.get("r", str(len(rows) + 1))
+                        cells_by_column: dict[int, tuple[str, str]] = {}
+                        max_column = 0
                         for cell in row:
                             if cell.tag.rsplit("}", 1)[-1] != "c":
                                 continue
+                            address = cell.attrib.get("r", "")
+                            match = re.match(r"([A-Z]+)(\d+)", address.upper())
+                            if not match:
+                                continue
+                            column_number = 0
+                            for letter in match.group(1):
+                                column_number = column_number * 26 + ord(letter) - 64
                             value_node = next((x for x in cell if x.tag.rsplit("}", 1)[-1] == "v"), None)
                             value = value_node.text if value_node is not None else ""
                             if cell.attrib.get("t") == "inlineStr":
@@ -238,10 +271,28 @@ def _extract_office(path: Path, suffix: str) -> str:
                                     value = shared[int(value)]
                                 except (ValueError, IndexError):
                                     value = ""
-                            cells.append(f"{cell.attrib.get('r', '')}={value}")
-                        if cells:
-                            rows.append(" | ".join(cells))
-                    output.append(f"Sheet {index + 1}\n" + "\n".join(rows))
+                            cells_by_column[column_number] = (address, value)
+                            max_column = max(max_column, column_number)
+                        if not max_column:
+                            continue
+                        cells = []
+                        for column_number in range(1, max_column + 1):
+                            address, value = cells_by_column.get(column_number, ("", ""))
+                            column_name = ""
+                            current = column_number
+                            while current:
+                                current, remainder = divmod(current - 1, 26)
+                                column_name = chr(65 + remainder) + column_name
+                            cells.append({
+                                "address": address or f"{column_name}{row_number}",
+                                "value": value,
+                            })
+                        rows.append({"row": int(row_number), "cells": cells})
+                    output.append(
+                        f"Sheet: {sheet_name}\n"
+                        "[Rows preserve Excel row numbers, cell addresses and empty cells; values are plain text.]\n"
+                        + "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
+                    )
                 return "\n\n".join(output)
     except zipfile.BadZipFile as exc:
         raise AttachmentProcessingError("The Office document is not a valid ZIP-based document.") from exc
