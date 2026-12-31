@@ -860,3 +860,10 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .image-lightbox-close{position:absolute;z-index:1;top:10px;right:10px;display:grid;width:34px;height:34px;place-items:center;border:1px solid #555b70;border-radius:50%;background:#171b28dd;color:#fff;font-size:23px;cursor:pointer}
 .image-lightbox-close:hover{background:#34304c;border-color:#9a8fe3}
 @media(max-width:720px){.image-lightbox-overlay{padding:12px}.image-lightbox-dialog img{max-width:96vw;max-height:82vh}}
+
+.composer-format-toolbar{display:flex;align-items:center;gap:5px;padding:7px 10px 2px;flex-wrap:wrap}
+.composer-format-toolbar>span{margin-right:3px;color:var(--muted,#929bad);font-size:9px;font-weight:650;letter-spacing:.04em;text-transform:uppercase}
+.composer-format-toolbar button{padding:4px 8px;border:1px solid var(--border,#343a49);border-radius:6px;background:var(--surface-2,#1b202b);color:var(--text-secondary,#b8bdca);font:inherit;font-size:10px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.composer-format-toolbar button:hover{border-color:var(--accent,#8175d5);background:var(--surface-3,#25243a);color:var(--text,#eef0f7)}
+.composer-format-toolbar button:focus-visible{outline:2px solid var(--accent,#8175d5);outline-offset:2px}
+.composer-format-toolbar button:disabled{opacity:.45;cursor:not-allowed}
