@@ -916,3 +916,12 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell .document-item-actions button:focus-visible,.aeris-shell .document-item-actions a:focus-visible,.aeris-shell .document-preview-image-button:focus-visible{outline-color:var(--aeris-accent)}
 .aeris-shell .aeris-table-action{border-color:var(--aeris-accent-border)}
 .aeris-shell .aeris-table-action:hover:not(:disabled){border-color:var(--aeris-accent);color:var(--aeris-accent)}
+
+.aeris-shell .chat-image-button.active{border-color:var(--aeris-accent);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .tools-button.active{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .tool-switch.enabled{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .conversation-context-menu button:hover,.aeris-shell .project-context-menu button:hover{background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .command-palette-item.selected,.aeris-shell .command-palette-item:hover{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .project-show-more:hover{color:var(--aeris-accent)}
+.aeris-shell .message-author .message-role-icon{color:var(--aeris-accent)}
+.aeris-shell .aeris-table-selectable td.is-selected,.aeris-shell .aeris-selectable-table td.is-selected,.aeris-shell .aeris-selectable-table th.is-selected{background:var(--aeris-accent-soft)}
