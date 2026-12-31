@@ -1127,8 +1127,10 @@ function App() {
   }
   function handleComposerKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Enter' || event.shiftKey) return
-    const target = event.target instanceof HTMLElement ? event.target : null
-    if (target?.closest('table, pre, [data-composer-visual]')) return
+    const selection = window.getSelection()
+    const anchor = selection?.anchorNode
+    const activeElement = anchor instanceof HTMLElement ? anchor : anchor?.parentElement
+    if (activeElement?.closest('table, pre, [data-composer-visual]')) return
     event.preventDefault()
     void send()
   }
