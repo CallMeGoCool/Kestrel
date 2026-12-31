@@ -255,13 +255,13 @@ function compileNumericExpression(source: string, allowed: Set<string>): Numeric
   function unary(): NumericExpression {
     if (peek() === '+') { take(); return unary() }
     if (peek() === '-') { take(); const value = unary(); return (variables) => -value(variables) }
-    return primary()
+    return power()
   }
   function power(): NumericExpression {
-    const left = unary()
+    const left = primary()
     if (peek() === '^' || peek() === '**') {
       take()
-      const right = power()
+      const right = unary()
       return (variables) => Math.pow(left(variables), right(variables))
     }
     return left
