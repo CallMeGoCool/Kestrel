@@ -119,7 +119,7 @@ _RICH_CONTENT_GUIDANCE = (
     '{"type":"function","expression":"a*x^2","xMin":-5,"xMax":5,"parameters":[{"key":"a","label":"Coefficient","min":-3,"max":3,"default":1}]}; '
     '{"type":"calculator","expression":"principal*(1+rate/100)^years","parameters":[{"key":"principal","min":1,"max":100000,"default":1000},{"key":"rate","min":0,"max":20,"default":5},{"key":"years","min":1,"max":40,"default":10}]}; '
     '{"type":"converter","category":"length","initialValue":3,"from":"km","to":"m"}. '
-    "Use fenced geometry blocks with JSON for simple labelled point, line, circle, rectangle and polygon diagrams; "
+    "Unit converter categories include length, area, mass, time, speed, volume, temperature, energy, power, pressure, frequency, angle and data. Use fenced geometry blocks with JSON for simple labelled point, line, circle, rectangle and polygon diagrams; "
     "coordinates are in a 0–1000 canvas. Prefer Mermaid for complex flowcharts and geometry for mathematical sketches. "
     "Use visuals selectively alongside explanatory text, never invent data, and never emit HTML, JavaScript or raw SVG."
 )
