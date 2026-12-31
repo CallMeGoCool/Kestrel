@@ -87,6 +87,26 @@ function isGeometrySpec(value: unknown): value is GeometrySpec {
   })
 }
 export function GeometryBlock({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  async function copyGeometrySource() {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code)
+      else {
+        const fallback = document.createElement('textarea')
+        fallback.value = code
+        fallback.setAttribute('readonly', '')
+        fallback.style.position = 'fixed'
+        fallback.style.opacity = '0'
+        document.body.appendChild(fallback)
+        fallback.select()
+        const success = document.execCommand('copy')
+        fallback.remove()
+        if (!success) throw new Error('Clipboard unavailable')
+      }
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1400)
+    } catch { setCopied(false) }
+  }
   const parsed = useMemo(() => {
     if (code.length > 20000) return null
     try { const value: unknown = JSON.parse(code); return isGeometrySpec(value) ? value : null }
@@ -96,6 +116,7 @@ export function GeometryBlock({ code }: { code: string }) {
   const width = Math.min(1000, Math.max(100, parsed.width ?? 640))
   const height = Math.min(1000, Math.max(100, parsed.height ?? 400))
   return <section className="aeris-rich-card aeris-geometry-card" aria-label={parsed.title ?? 'Geometry diagram'}>
+    <div className="aeris-diagram-actions"><span>Diagram</span><button type="button" onClick={() => void copyGeometrySource()} title="Copy diagram source">{copied ? 'Copied' : 'Copy'}</button></div>
     {parsed.title && <h4 className="aeris-chart-title">{parsed.title}</h4>}
     <div className="aeris-geometry-canvas"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={parsed.title ?? 'Geometry diagram'}>
       {parsed.shapes.map((shape, index) => {
