@@ -277,7 +277,15 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
       else if (language === 'yaml' || language === 'yml') nodes.push(<StructuredDataBlock code={code} format="yaml" key={prefix + '-yaml-' + index} />)
-      else if (language === 'geometry' || language === 'aeris-geometry') nodes.push(<GeometryBlock code={code} key={prefix + '-geometry-' + index} />)
+      else if (language === 'tsv' || language === 'tab-separated' || language === 'tab-separated-values') {
+        const rows = code.split(/\\r?\\n/).filter((row) => row.length > 0).map((row) => row.split('\\t'))
+        if (rows.length > 1 && rows[0].length > 1) {
+          const width = Math.max(...rows.map((row) => row.length))
+          const padded = rows.map((row) => Array.from({ length: width }, (_, column) => row[column] ?? ''))
+          nodes.push(<InteractiveTable headers={padded[0]} rows={padded.slice(1)} renderCell={(value, cellKey) => renderInline(value, prefix + '-tsv-' + cellKey, searchQuery)} label="Pasted spreadsheet table" key={prefix + '-tsv-' + index} />)
+        } else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-tsv-fallback-' + index} />)
+      }
+            else if (language === 'geometry' || language === 'aeris-geometry') nodes.push(<GeometryBlock code={code} key={prefix + '-geometry-' + index} />)
       else if (language === 'diff' || language === 'patch') nodes.push(<DiffBlock code={code} key={prefix + '-diff-' + index} />)
       else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
       continue

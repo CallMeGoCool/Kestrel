@@ -1160,8 +1160,9 @@ function App() {
     const tsv = rows.map((row) => row.map((cell) => cell.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')
     const field = event.currentTarget
     field.focus()
+    // Keep the source explicit for the model; the renderer turns TSV fences into a table.
     // Native insertion preserves the textarea's undo stack (Ctrl+Z).
-    document.execCommand('insertText', false, tsv)
+    document.execCommand('insertText', false, '```tsv\\n' + tsv + '\\n```')
   }
 
   async function send(contentOverride?: string, persistUserMessage = true) {
