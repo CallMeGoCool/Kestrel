@@ -736,7 +736,7 @@ function App() {
   useEffect(() => {
     if (active?.project_id) {
       setProjectsOpen(true)
-      setExpandedProjectIds((items) => ({ ...items, [active.project_id as string]: true }))
+      setExpandedProjectIds({ [active.project_id]: true })
     } else {
       setProjectsOpen(false)
     }
