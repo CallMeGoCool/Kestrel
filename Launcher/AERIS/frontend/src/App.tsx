@@ -724,7 +724,7 @@ function App() {
 
   useEffect(() => {
     const closeTransientHeaderPanels = (event: PointerEvent) => {
-      if ((event.target as Element | null)?.closest('.chat-header, .chat-search-bar, .conversation-landmarks')) return
+      if ((event.target as Element | null)?.closest('.chat-search-toggle, .landmarks-toggle, .chat-search-bar, .conversation-landmarks')) return
       setChatSearchOpen(false)
       setChatSearchQuery('')
       setLandmarksOpen(false)
