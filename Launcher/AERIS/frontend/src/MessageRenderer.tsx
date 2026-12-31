@@ -191,13 +191,13 @@ function parseList(lines: string[], start: number): { node: ListNode; next: numb
   let index = start
   const items: ListNode['items'] = []
   while (index < lines.length) {
-    const match = lines[index].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)
+    const match = lines[index].match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+(.*)$/)
     if (!match || match[1].length !== baseIndent || (/^\d|^[a-zA-Z][.)]$/.test(match[2])) !== ordered) break
     const item = { text: match[3], continuation: [] as string[], children: [] as ListNode[] }
     index += 1
     while (index < lines.length) {
       const next = lines[index]
-      const nested = next.match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)
+      const nested = next.match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+(.*)$/)
       if (nested) {
         if (nested[1].length > baseIndent) {
           const child = parseList(lines, index)
@@ -209,7 +209,7 @@ function parseList(lines: string[], start: number): { node: ListNode; next: numb
       }
       if (!next.trim()) {
         const lookahead = lines.slice(index + 1).find((line) => line.trim())
-        const nextMatch = lookahead?.match(/^(\s*)([-+*]|\d+[.)])\s+/)
+        const nextMatch = lookahead?.match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+/)
         if (nextMatch && nextMatch[1].length >= baseIndent) { index += 1; continue }
         break
       }
