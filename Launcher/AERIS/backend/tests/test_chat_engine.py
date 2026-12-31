@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
-from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web, _attachment_evidence_instructions, _validated_attachment_selections
+from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web, _attachment_evidence_instructions, _validated_attachment_selections, _RICH_CONTENT_GUIDANCE
 from app.chat.conversations import (
     add_message,
     create_conversation,
@@ -783,6 +783,14 @@ class WebIntentRoutingTests(unittest.TestCase):
         self.assertIn("When multiple files are attached, analyze them together", value)
         self.assertIn("without clear attribution.\n- Be direct", value)
 
+
+
+class RichContentGuidanceTests(unittest.TestCase):
+    def test_model_guidance_lists_supported_local_visual_blocks(self):
+        for capability in ("mermaid", "venn", "timeline", "function", "calculator", "converter", "geometry"):
+            with self.subTest(capability=capability):
+                self.assertIn(capability, _RICH_CONTENT_GUIDANCE)
+        self.assertIn("never emit HTML, JavaScript or raw SVG", _RICH_CONTENT_GUIDANCE)
 
 
 class AttachmentSelectionValidationTests(unittest.TestCase):
