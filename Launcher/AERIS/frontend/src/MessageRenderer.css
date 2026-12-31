@@ -53,3 +53,28 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 
 .aeris-search-highlight{padding:0 1px;border-radius:2px;background:#d6c84a55;color:inherit;box-shadow:0 0 0 1px #d6c84a30}
 .aeris-shell[data-theme="light"] .aeris-search-highlight{background:#f5df70;color:#403719;box-shadow:0 0 0 1px #d0ad2c55}
+
+/* Rich, local-first chat content: KaTeX, Mermaid and structured charts. */
+.aeris-inline-math{white-space:normal;vertical-align:baseline}
+.aeris-display-math{max-width:100%;margin:16px 0;padding:13px 12px;overflow-x:auto;overflow-y:hidden;border:1px solid var(--aeris-rich-border,#35394b);border-radius:9px;background:var(--aeris-rich-bg,#121620);color:var(--aeris-rich-text,#e9e6fa);text-align:center}
+.aeris-display-math .katex-display{margin:.35em 0}
+.aeris-math-fallback{font-family:Cambria,Georgia,serif;white-space:pre-wrap}
+.aeris-rich-card{max-width:100%;margin:14px 0 17px;padding:12px;border:1px solid var(--aeris-rich-border,#35394b);border-radius:10px;background:var(--aeris-rich-bg,#121620);overflow:hidden}
+.aeris-diagram-svg{width:100%;overflow-x:auto;text-align:center}
+.aeris-diagram-svg svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.aeris-rich-loading,.aeris-rich-error{padding:9px 10px;color:var(--aeris-rich-muted,#a9afc1);font-size:12px}
+.aeris-rich-error{color:#e6a0a0}
+.aeris-rich-source-toggle{margin-top:8px;padding:5px 8px;border:1px solid var(--aeris-rich-border,#3c4055);border-radius:6px;background:transparent;color:var(--aeris-rich-muted,#b8b5ce);font-size:11px}
+.aeris-rich-source-toggle:hover{border-color:#8175d5;color:var(--aeris-rich-text,#eeeaff)}
+.aeris-rich-source{max-width:100%;margin:9px 0 0;padding:10px;overflow:auto;border-radius:6px;background:#0b0e15;color:#d4d9e4;font:11px/1.65 Consolas,"Cascadia Code",monospace;white-space:pre}
+.aeris-chart-title{margin:0 0 8px;color:var(--aeris-rich-text,#e9e6fa);font-size:13px;font-weight:650}
+.aeris-chart-canvas{width:100%;min-width:0;height:280px}
+.aeris-chart-card .recharts-text{fill:var(--aeris-chart-axis,#aeb2c5);font-size:11px}
+.aeris-chart-card .recharts-legend-item-text{color:var(--aeris-chart-text,#e9e7f5)!important;font-size:11px}
+.aeris-venn-wrap{width:100%;max-width:440px;margin:0 auto}
+.aeris-venn-wrap svg{display:block;width:100%;height:auto}
+.aeris-venn-label{fill:var(--aeris-rich-text,#e9e6fa);font-size:11px;font-weight:600}
+.aeris-venn-overlap{fill:var(--aeris-rich-text,#fff);font-size:10px;font-weight:700}
+.aeris-shell[data-theme="light"] .aeris-display-math,.aeris-shell[data-theme="light"] .aeris-rich-card{--aeris-rich-bg:#f8f9fc;--aeris-rich-border:#d9deea;--aeris-rich-text:#273149;--aeris-rich-muted:#59657b;--aeris-chart-axis:#667085;--aeris-chart-grid:#e0e5ef;--aeris-chart-tooltip-bg:#fff;--aeris-chart-border:#d9deea;--aeris-chart-text:#273149;background:#f8f9fc;color:#273149}
+.aeris-shell[data-theme="light"] .aeris-rich-source{background:#edf0f6;color:#263247}
+@media(max-width:720px){.aeris-rich-card{padding:8px}.aeris-chart-canvas{height:250px}.aeris-display-math{padding:10px 7px}}

@@ -101,6 +101,21 @@ _GENERATION_SLOT = _GenerationCoordinator()
 
 _URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
+_RICH_CONTENT_INTENT = re.compile(
+    r"\b(?:diagram|chart|graph|equation|formula|math|mathematics|visual|flowchart|"
+    r"ancestry|ancestor|taxonomy|lineage|venn|relationship|related|compare|comparison|"
+    r"difference|versus|vs|process|mechanism|structure|steps|architecture|illustrate|how|why)\b",
+    re.IGNORECASE,
+)
+_RICH_CONTENT_GUIDANCE = (
+    "Local rich output: KaTeX supports $...$ inline and \\[...\\] display math. "
+    "Use fenced mermaid blocks for useful diagrams. Use fenced chart blocks with JSON for "
+    "bar, line, area, pie, donut, scatter, radar or venn charts. Simple chart: "
+    '{"type":"bar","data":[{"label":"A","value":2}]}; Venn: '
+    '{"type":"venn","sets":[{"name":"A"},{"name":"B"}],"overlap":"..."} . '
+    "Use visuals selectively, explain them in text, never invent data, and never emit HTML, JavaScript or raw SVG."
+)
+
 
 def _latest_attachment_ids(conversation_id: str, path: str | Path | None = None) -> list[str]:
     """Return the latest uploaded attachment batch in this conversation."""
@@ -417,6 +432,8 @@ async def stream_chat(
               "metric/SI units (m, cm, km, kg, °C), and Indian number/currency "
               "conventions where appropriate."
         )
+        if _RICH_CONTENT_INTENT.search(user_content or ""):
+            runtime_context += "\n\n" + _RICH_CONTENT_GUIDANCE
         if preserve_native_prompt:
             # The context manager moves this into the current user turn so
             # Ollama can continue applying the selected model's Modelfile SYSTEM.
