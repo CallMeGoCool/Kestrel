@@ -144,6 +144,34 @@ def _latest_attachment_ids(conversation_id: str, path: str | Path | None = None)
     return [row["id"] for row in rows]
 
 
+def _validated_attachment_selections(
+    selections: list[dict[str, Any]] | None,
+    attachment_ids: list[str] | None,
+    *,
+    persist_user_message: bool,
+) -> dict[str, str]:
+    """Map selected table payloads to files explicitly included in this turn."""
+    if not selections:
+        return {}
+    if not persist_user_message:
+        raise ValueError("Table selections can only be supplied with a new user message.")
+    allowed_ids = set(attachment_ids or [])
+    selected_tables: dict[str, str] = {}
+    for selection in selections:
+        if not isinstance(selection, dict):
+            raise ValueError("An attachment table selection is malformed.")
+        file_id = selection.get("file_id")
+        selected_data = selection.get("selected_table_data")
+        if not isinstance(file_id, str) or not file_id or file_id not in allowed_ids:
+            raise ValueError("A table selection must reference a file attached to this message.")
+        if file_id in selected_tables:
+            raise ValueError("Only one table selection can be supplied per attachment.")
+        if not isinstance(selected_data, str) or not selected_data.strip() or len(selected_data) > 8000:
+            raise ValueError("The selected table data is empty or exceeds the size limit.")
+        selected_tables[file_id] = selected_data
+    return selected_tables
+
+
 def _attachment_evidence_instructions() -> str:
     """Keep file-grounded answers factual, critical and traceable."""
     return (
@@ -362,6 +390,7 @@ async def stream_chat(
     web_search: bool = False,
     persist_user_message: bool = True,
     attachment_ids: list[str] | None = None,
+    attachment_selections: list[dict[str, Any]] | None = None,
     path: str | Path | None = None,
 ) -> AsyncIterator[ChatChunk]:
     """
@@ -577,6 +606,11 @@ async def stream_chat(
         document_context = ""
         image_payloads: list[str] = []
         provided_attachment_ids = attachment_ids or []
+        selected_tables = _validated_attachment_selections(
+            attachment_selections,
+            provided_attachment_ids,
+            persist_user_message=persist_user_message,
+        )
         if not persist_user_message and provided_attachment_ids:
             raise ValueError("Attachments can only be added to a new user message.")
         if not persist_user_message:
@@ -610,7 +644,7 @@ async def stream_chat(
                 attachment_items.append(item)
             yield ChatChunk(raw={"processing_stage": "Extracting document text and preparing media…"})
             document_context, image_payloads = await asyncio.to_thread(
-                prepare_chat_attachments, attachment_items, user_content
+                prepare_chat_attachments, attachment_items, user_content, selected_tables
             )
             yield ChatChunk(raw={"processing_stage": "Building model context…"})
             assistant_profile["system_prompt"] = (
