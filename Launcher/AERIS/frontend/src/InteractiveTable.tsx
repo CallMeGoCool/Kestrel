@@ -44,7 +44,7 @@ export default function InteractiveTable({
   useEffect(() => {
     // A cell/range selection is local to this table. Clicking anywhere else
     // (including non-focusable page chrome) clears the highlight immediately.
-    const clearWhenOutside = (event: PointerEvent) => {
+    const clearWhenOutside = (event: globalThis.PointerEvent) => {
       const root = rootRef.current
       if (!root || (event.target instanceof Node && root.contains(event.target))) return
       dragging.current = false
