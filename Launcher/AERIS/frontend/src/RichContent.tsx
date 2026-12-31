@@ -173,10 +173,25 @@ function isChartSpec(value: unknown): value is ChartSpec {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const spec = value as Record<string, unknown>
   if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline', 'calculator', 'converter'].includes(spec.type)) return false
-  if (typeof spec.title === 'string' && spec.title.length > 160) return false
-  if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
-  if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
-  if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
+  if (spec.title !== undefined && (typeof spec.title !== 'string' || spec.title.length > 160)) return false
+  if (spec.overlap !== undefined && (typeof spec.overlap !== 'string' || spec.overlap.length > 300)) return false
+  if (['xKey', 'yKey', 'nameKey', 'valueKey'].some((key) => spec[key] !== undefined && (typeof spec[key] !== 'string' || (spec[key] as string).length > 80))) return false
+  if (spec.series !== undefined && (
+    !Array.isArray(spec.series) || spec.series.length > 6 ||
+    !spec.series.every((item) => {
+      if (!item || typeof item !== 'object') return false
+      const series = item as Record<string, unknown>
+      return typeof series.key === 'string' && series.key.length > 0 && series.key.length <= 80
+        && (series.name === undefined || typeof series.name === 'string' && series.name.length <= 80)
+        && (series.color === undefined || typeof series.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(series.color))
+    })
+  )) return false
+  if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => {
+    if (!set || typeof set !== 'object') return false
+    const item = set as Record<string, unknown>
+    return typeof item.name === 'string' && item.name.length > 0 && item.name.length <= 80
+      && (item.count === undefined || typeof item.count === 'number' && Number.isFinite(item.count) && item.count >= 0)
+  })
   if (spec.type === 'converter') return ['length', 'area', 'mass', 'time', 'temperature', 'speed', 'volume', 'energy', 'power', 'pressure', 'frequency', 'angle', 'data'].includes(String(spec.category)) && (spec.initialValue === undefined || typeof spec.initialValue === 'number' && Number.isFinite(spec.initialValue)) && (spec.from === undefined || typeof spec.from === 'string') && (spec.to === undefined || typeof spec.to === 'string')
   if (spec.type === 'timeline') return Array.isArray(spec.tasks) && spec.tasks.length > 0 && spec.tasks.length <= 30 && spec.tasks.every((task) => !!task && typeof task === 'object' && typeof (task as Record<string, unknown>).name === 'string' && ((task as Record<string, unknown>).name as string).length <= 100 && typeof (task as Record<string, unknown>).start === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).start as string)) && typeof (task as Record<string, unknown>).end === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).end as string)) && Date.parse((task as Record<string, unknown>).end as string) >= Date.parse((task as Record<string, unknown>).start as string) && ((task as Record<string, unknown>).color === undefined || typeof (task as Record<string, unknown>).color === 'string' && /^#[0-9a-f]{3,8}$/i.test((task as Record<string, unknown>).color as string)))
   if (spec.type === 'function' || spec.type === 'calculator') {
@@ -187,7 +202,13 @@ function isChartSpec(value: unknown): value is ChartSpec {
     if (spec.parameters !== undefined && (!Array.isArray(spec.parameters) || spec.parameters.length > 3 || !spec.parameters.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string' && /^[a-z][a-z0-9_]{0,7}$/i.test((item as Record<string, unknown>).key as string) && ['min', 'max', 'default'].every((key) => typeof (item as Record<string, unknown>)[key] === 'number' && Number.isFinite((item as Record<string, unknown>)[key])) && Number((item as Record<string, unknown>).min) < Number((item as Record<string, unknown>).max) && Number((item as Record<string, unknown>).default) >= Number((item as Record<string, unknown>).min) && Number((item as Record<string, unknown>).default) <= Number((item as Record<string, unknown>).max) && ((item as Record<string, unknown>).step === undefined || typeof (item as Record<string, unknown>).step === 'number' && Number.isFinite((item as Record<string, unknown>).step) && Number((item as Record<string, unknown>).step) > 0)))) return false
     return true
   }
-  return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100 && spec.data.every((row) => !!row && typeof row === 'object' && !Array.isArray(row) && Object.values(row).every((item) => typeof item === 'string' || typeof item === 'number'))
+  return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100 && spec.data.every((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+    const values = row as Record<string, unknown>
+    return Object.keys(values).length <= 20 && Object.entries(values).every(([key, item]) =>
+      key.length <= 80 && (typeof item === 'number' && Number.isFinite(item) || typeof item === 'string' && item.length <= 1000),
+    )
+  })
 }
 function TimelineBlock({ spec }: { spec: ChartSpec }) {
   const tasks = spec.tasks ?? []
