@@ -155,15 +155,15 @@ function ComposerBlockPreview({ block }: { block: ComposerFence }) {
   const isTable = ['tsv', 'csv', 'tab-separated', 'tab-separated-values'].includes(language)
   const isVisual = ['mermaid', 'chart', 'aeris-chart', 'geometry', 'aeris-geometry'].includes(language)
   if (isTable) return <div className="composer-structured-card composer-table-card"><MessageRenderer content={block.raw} /></div>
-  if (isVisual) return <div className={'composer-structured-card composer-visual-card' + (expanded ? ' expanded' : '')}>
+  if (isVisual) return <div contentEditable={false} suppressContentEditableWarning className={'composer-structured-card composer-visual-card' + (expanded ? ' expanded' : '')}>
     <button type="button" className="composer-visual-toggle" onClick={() => setExpanded((value) => !value)}>
-      <span><strong>{language === 'mermaid' ? 'Diagram' : language.includes('geometry') ? 'Geometry' : 'Chart'}</strong><small>Structured preview</small></span>
+      <span><strong>{language === 'mermaid' ? 'Diagram' : language.includes('geometry') ? 'Geometry' : 'Chart'}</strong><small>Read-only preview</small></span>
       <span>{expanded ? 'Collapse' : 'Expand preview'} ▾</span>
     </button>
     <div className="composer-visual-content"><MessageRenderer content={block.raw} /></div>
   </div>
-  return <div className="composer-structured-card composer-code-card">
-    <div className="composer-code-heading"><span>{language === 'text' ? 'Code' : language.toUpperCase()}</span><small>Code preview</small></div>
+  return <div contentEditable={false} suppressContentEditableWarning className="composer-structured-card composer-code-card">
+    <div className="composer-code-heading"><span>{language === 'text' ? 'Code' : language.toUpperCase()}</span><small>Read-only code preview</small></div>
     <CodePreview code={block.source} language={language} />
   </div>
 }

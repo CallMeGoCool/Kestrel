@@ -25,6 +25,7 @@ export default function InteractiveTable({
   const [dragRange, setDragRange] = useState<Range | null>(null)
   const [copied, setCopied] = useState(false)
   const anchor = useRef<Cell | null>(null)
+  const rootRef = useRef<HTMLElement | null>(null)
   const dragging = useRef(false)
   const additive = useRef(false)
   const dragRangeRef = useRef<Range | null>(null)
@@ -39,6 +40,25 @@ export default function InteractiveTable({
     const timeout = window.setTimeout(() => setCopied(false), 1400)
     return () => window.clearTimeout(timeout)
   }, [copied])
+
+  useEffect(() => {
+    // A cell/range selection is local to this table. Clicking anywhere else
+    // (including non-focusable page chrome) clears the highlight immediately.
+    const clearWhenOutside = (event: PointerEvent) => {
+      const root = rootRef.current
+      if (!root || (event.target instanceof Node && root.contains(event.target))) return
+      dragging.current = false
+      anchor.current = null
+      additive.current = false
+      dragRangeRef.current = null
+      setDragRange(null)
+      setRanges([])
+      onSelectionChangeRef.current?.(null)
+      if (document.activeElement === root) root.blur()
+    }
+    document.addEventListener('pointerdown', clearWhenOutside, true)
+    return () => document.removeEventListener('pointerdown', clearWhenOutside, true)
+  }, [])
 
   useEffect(() => {
     const finish = () => {
@@ -180,7 +200,7 @@ export default function InteractiveTable({
     event.clipboardData.setData('text/plain', selectedText())
   }
 
-  return <section className="aeris-table-widget" aria-label={label} tabIndex={0} onCopy={handleTableCopy} onPointerDown={(event) => { if (event.target instanceof HTMLTableCellElement) event.currentTarget.focus({ preventScroll: true }) }}>
+  return <section ref={rootRef} className="aeris-table-widget" aria-label={label} tabIndex={0} onCopy={handleTableCopy} onPointerDown={(event) => { if (event.target instanceof HTMLTableCellElement) event.currentTarget.focus({ preventScroll: true }) }}>
     <div className="aeris-table-toolbar">
       <span className="aeris-table-selection-count" aria-live="polite">
         {selectedCount ? selectedCount + (selectedCount === 1 ? ' cell selected' : ' cells selected') : 'Select cells, rows or columns'}
