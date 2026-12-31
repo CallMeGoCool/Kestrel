@@ -23,7 +23,7 @@ CODE_EXTENSIONS = {
 }
 ALLOWED_EXTENSIONS = {
     ".pdf", ".docx", ".pptx", ".xlsx",
-    ".txt", ".md", ".csv", ".json", ".xml", ".html", *CODE_EXTENSIONS,
+    ".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html", *CODE_EXTENSIONS,
     ".png", ".jpg", ".jpeg", ".webp",
     ".mp4", ".mov", ".mkv", ".webm",
     ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac",
@@ -68,7 +68,7 @@ def _validate_signature(data: bytes, suffix: str) -> None:
         raise FileUploadError("The file does not have a valid WEBP signature.")
     if suffix in {".docx", ".pptx", ".xlsx"} and not data.startswith(b"PK\x03\x04"):
         raise FileUploadError("The file does not have a valid Office Open XML signature.")
-    if suffix in ({".txt", ".md", ".csv", ".json", ".xml", ".html"} | CODE_EXTENSIONS):
+    if suffix in ({".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html"} | CODE_EXTENSIONS):
         try:
             data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
