@@ -149,7 +149,11 @@ function findComposerFence(value: string): ComposerFence | null {
 function replaceComposerFenceSuffix(block: ComposerFence, suffix: string) {
   return block.before + block.raw + (suffix ? '\n' + suffix : '')
 }
-function ComposerBlockPreview({ block }: { block: ComposerFence }) {
+function replaceComposerFenceSource(block: ComposerFence, source: string) {
+  const raw = block.raw.replace(/^(`{3,}[\\w+-]*[^\\S\\r\\n]*\\r?\\n)[\\s\\S]*?(\\r?\\n`{3,})$/, (_match, opening: string, closing: string) => opening + source + closing)
+  return block.before + raw + (block.after ? '\\n' + block.after : '')
+}
+function ComposerBlockPreview({ block, onCodeChange }: { block: ComposerFence; onCodeChange: (source: string) => void }) {
   const [expanded, setExpanded] = useState(false)
   const language = block.language
   const isTable = ['tsv', 'csv', 'tab-separated', 'tab-separated-values'].includes(language)
@@ -162,9 +166,31 @@ function ComposerBlockPreview({ block }: { block: ComposerFence }) {
     </button>
     <div className="composer-visual-content"><MessageRenderer content={block.raw} /></div>
   </div>
-  return <div contentEditable={false} suppressContentEditableWarning className="composer-structured-card composer-code-card">
-    <div className="composer-code-heading"><span>{language === 'text' ? 'Code' : language.toUpperCase()}</span><small>Read-only code preview</small></div>
-    <CodePreview code={block.source} language={language} />
+  return <div className="composer-structured-card composer-code-card">
+    <div className="composer-code-heading"><span>{language === 'text' ? 'Code' : language.toUpperCase()}</span><small>Editable code</small></div>
+    <textarea
+      className="composer-code-editor"
+      aria-label={language + ' code editor'}
+      value={block.source}
+      onChange={(event) => onCodeChange(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Tab') {
+          event.preventDefault()
+          const field = event.currentTarget
+          const start = field.selectionStart
+          const end = field.selectionEnd
+          const next = block.source.slice(0, start) + '  ' + block.source.slice(end)
+          onCodeChange(next)
+          requestAnimationFrame(() => field.setSelectionRange(start + 2, start + 2))
+        }
+        if (event.key === 'Enter' && event.shiftKey) event.stopPropagation()
+      }}
+      spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      wrap="off"
+      rows={Math.min(12, Math.max(3, block.source.split('\\n').length))}
+    />
   </div>
 }
 
@@ -1832,7 +1858,7 @@ function App() {
                   const continuation = block ? block.after : draft
                   return <>
                     {block && block.before.trim() && <div className="composer-prefix-preview"><MessageRenderer content={block.before} /></div>}
-                    {block && <ComposerBlockPreview block={block} />}
+                    {block && <ComposerBlockPreview block={block} onCodeChange={(source) => setDraft(replaceComposerFenceSource(block, source))} />}
                     <textarea ref={textareaRef} value={continuation} onChange={(event) => setDraft(block ? replaceComposerFenceSuffix(block, event.target.value) : event.target.value)} onPaste={handleComposerPaste} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (block ? 'Shift + Enter to continue below…' : imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={block ? 1 : 2} disabled={connection !== 'online' || busy || !model} />
                   </>
                 })()}{draftEquation && <div className="composer-equation-preview"><span>Equation preview · original LaTeX will be sent</span><MathExpression expression={draftEquation.expression} display={draftEquation.display} /></div>}{draftHasStructuredPreview && !findComposerFence(draft) && <div className="composer-live-preview" aria-label="Formatted message preview"><span className="composer-preview-label">Formatted preview</span><MessageRenderer content={draft} /></div>}{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} onTableSelection={(selection) => setPendingAttachments((items) => items.map((entry) => entry.file === item.file ? { ...entry, tableSelection: selection?.json } : entry))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
