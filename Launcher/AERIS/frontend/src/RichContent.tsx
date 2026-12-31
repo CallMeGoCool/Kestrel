@@ -65,6 +65,9 @@ function validCoordinate(value: unknown): value is number {
 function isGeometrySpec(value: unknown): value is GeometrySpec {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const spec = value as Record<string, unknown>
+  if (typeof spec.title === 'string' && spec.title.length > 160) return false
+  if (spec.width !== undefined && (typeof spec.width !== 'number' || !Number.isFinite(spec.width) || spec.width < 100 || spec.width > 1000)) return false
+  if (spec.height !== undefined && (typeof spec.height !== 'number' || !Number.isFinite(spec.height) || spec.height < 100 || spec.height > 1000)) return false
   if (!Array.isArray(spec.shapes) || spec.shapes.length < 1 || spec.shapes.length > 100) return false
   return spec.shapes.every((shape) => {
     if (!shape || typeof shape !== 'object' || Array.isArray(shape)) return false
@@ -165,7 +168,7 @@ function VennDiagram({ spec }: { spec: ChartSpec }) {
 function isChartSpec(value: unknown): value is ChartSpec {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const spec = value as Record<string, unknown>
-  if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn'].includes(spec.type)) return false
+  if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline'].includes(spec.type)) return false
   if (typeof spec.title === 'string' && spec.title.length > 160) return false
   if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
   if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
@@ -176,7 +179,7 @@ function isChartSpec(value: unknown): value is ChartSpec {
     if (spec.xMin !== undefined && typeof spec.xMin !== 'number') return false
     if (spec.xMax !== undefined && typeof spec.xMax !== 'number') return false
     if (spec.xMin !== undefined && spec.xMax !== undefined && spec.xMin >= spec.xMax) return false
-    if (spec.parameters !== undefined && (!Array.isArray(spec.parameters) || spec.parameters.length > 3 || !spec.parameters.every((item) => !!item && typeof item === 'object' && /^[a-z][a-z0-9_]{0,7}$/i.test((item as Record<string, unknown>).key as string) && ['min', 'max', 'default'].every((key) => typeof (item as Record<string, unknown>)[key] === 'number') && Number((item as Record<string, unknown>).min) < Number((item as Record<string, unknown>).max) && Number((item as Record<string, unknown>).default) >= Number((item as Record<string, unknown>).min) && Number((item as Record<string, unknown>).default) <= Number((item as Record<string, unknown>).max)))) return false
+    if (spec.parameters !== undefined && (!Array.isArray(spec.parameters) || spec.parameters.length > 3 || !spec.parameters.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string' && /^[a-z][a-z0-9_]{0,7}$/i.test((item as Record<string, unknown>).key as string) && ['min', 'max', 'default'].every((key) => typeof (item as Record<string, unknown>)[key] === 'number' && Number.isFinite((item as Record<string, unknown>)[key])) && Number((item as Record<string, unknown>).min) < Number((item as Record<string, unknown>).max) && Number((item as Record<string, unknown>).default) >= Number((item as Record<string, unknown>).min) && Number((item as Record<string, unknown>).default) <= Number((item as Record<string, unknown>).max) && ((item as Record<string, unknown>).step === undefined || typeof (item as Record<string, unknown>).step === 'number' && Number.isFinite((item as Record<string, unknown>).step) && Number((item as Record<string, unknown>).step) > 0)))) return false
     return true
   }
   return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100 && spec.data.every((row) => !!row && typeof row === 'object' && !Array.isArray(row) && Object.values(row).every((item) => typeof item === 'string' || typeof item === 'number'))
