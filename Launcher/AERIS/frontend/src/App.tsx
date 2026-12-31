@@ -19,11 +19,13 @@ const AUDIO_ATTACHMENT_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a', '.flac', '.
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const WORKSPACE_LAYOUT_STORAGE_KEY = 'aeris.workspace.sidebar-layout.v1'
 const APPEARANCE_STORAGE_KEY = 'aeris.workspace.appearance.v1'
-type AppearancePreferences = { theme: 'system' | 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
+type AppearancePreferences = { theme: 'system' | 'dark' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
 const DEFAULT_APPEARANCE: AppearancePreferences = { theme: 'dark', accent: 'violet', density: 'comfortable', chatSize: 'medium', chatWidth: 'comfortable', codeFont: 'system', reducedMotion: false, shortcutsEnabled: true }
 function readAppearancePreference(): AppearancePreferences {
-  try { return { ...DEFAULT_APPEARANCE, ...JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? '{}') } }
-  catch { return DEFAULT_APPEARANCE }
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? '{}') as Partial<AppearancePreferences>
+    return { ...DEFAULT_APPEARANCE, ...saved, theme: (saved.theme as string) === 'dim' ? 'dark' : saved.theme ?? DEFAULT_APPEARANCE.theme }
+  } catch { return DEFAULT_APPEARANCE }
 }
 
 function readWorkspaceLayoutPreference(key: 'sidebarOpen' | 'inspectorOpen') {
@@ -295,7 +297,7 @@ function App() {
   const [chatSearchQuery, setChatSearchQuery] = useState('')
   const [chatSearchIndex, setChatSearchIndex] = useState(0)
   const chatSearchInputRef = useRef<HTMLInputElement | null>(null)
-  const [projectsOpen, setProjectsOpen] = useState(true)
+  const [projectsOpen, setProjectsOpen] = useState(false)
   const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({})
   const [projectVisibleCounts, setProjectVisibleCounts] = useState<Record<string, number>>({})
   const [recentVisibleCount, setRecentVisibleCount] = useState(8)
@@ -326,6 +328,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const messageScrollRef = useRef<HTMLElement | null>(null)
+  const workspaceTopbarRef = useRef<HTMLDivElement | null>(null)
   const shouldAutoScrollRef = useRef(true)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const toolsPopoverRef = useRef<HTMLDivElement | null>(null)
@@ -721,6 +724,26 @@ function App() {
   }, [active?.id])
 
   useEffect(() => {
+    const closeTransientHeaderPanels = (event: PointerEvent) => {
+      if (workspaceTopbarRef.current?.contains(event.target as Node)) return
+      setChatSearchOpen(false)
+      setChatSearchQuery('')
+      setLandmarksOpen(false)
+    }
+    document.addEventListener('pointerdown', closeTransientHeaderPanels)
+    return () => document.removeEventListener('pointerdown', closeTransientHeaderPanels)
+  }, [])
+
+  useEffect(() => {
+    if (active?.project_id) {
+      setProjectsOpen(true)
+      setExpandedProjectIds((items) => ({ ...items, [active.project_id as string]: true }))
+    } else {
+      setProjectsOpen(false)
+    }
+  }, [active?.id])
+
+  useEffect(() => {
     const container = messageScrollRef.current
     if (!container || !shouldAutoScrollRef.current) return
     const target = Math.max(0, container.scrollHeight - container.clientHeight)
@@ -728,14 +751,14 @@ function App() {
     container.scrollTop = target
     lastMessageScrollTopRef.current = container.scrollTop
     if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
-    setTopbarHidden(false)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
   }, [messages, busy])
 
   useEffect(() => {
     lastMessageScrollTopRef.current = 0
     programmaticScrollTargetRef.current = null
-    setTopbarHidden(false)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
     shouldAutoScrollRef.current = true
   }, [active?.id])
@@ -828,7 +851,9 @@ function App() {
     if (programmaticTarget !== null) {
       lastMessageScrollTopRef.current = currentTop
       if (Math.abs(currentTop - programmaticTarget) <= 3) programmaticScrollTargetRef.current = null
-    } else if (nearBottom || currentTop < 12 || currentTop < previousTop - 6) {
+    } else if (nearBottom) {
+      setTopbarHidden(true)
+    } else if (currentTop < previousTop - 6) {
       setTopbarHidden(false)
     } else if (currentTop > previousTop + 8) {
       setTopbarHidden(true)
@@ -847,7 +872,7 @@ function App() {
     container.scrollTop = target
     lastMessageScrollTopRef.current = container.scrollTop
     if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
-    setTopbarHidden(false)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
   }
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
@@ -1134,16 +1159,9 @@ function App() {
     event.preventDefault()
     const tsv = rows.map((row) => row.map((cell) => cell.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')
     const field = event.currentTarget
-    const start = field.selectionStart
-    const end = field.selectionEnd
-    const wrapped = '```tsv\n' + tsv + '\n```'
-    const next = draft.slice(0, start) + wrapped + draft.slice(end)
-    setDraft(next)
-    window.requestAnimationFrame(() => {
-      field.focus()
-      const caret = start + wrapped.length
-      field.setSelectionRange(caret, caret)
-    })
+    field.focus()
+    // Native insertion preserves the textarea's undo stack (Ctrl+Z).
+    document.execCommand('insertText', false, tsv)
   }
 
   async function send(contentOverride?: string, persistUserMessage = true) {
@@ -1605,7 +1623,8 @@ function App() {
       <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
-        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><button type="button" className="sidebar-search-toggle" title="Filter conversation titles" aria-label="Filter conversation titles" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕</button><button type="button" className="sidebar-command-toggle" title="Open command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => { setCommandPaletteOpen(true); setCommandQuery(''); window.setTimeout(() => commandInputRef.current?.focus(), 0) }}>⌘</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
+        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div></div>
+        <div className="sidebar-utility-row"><button type="button" className="sidebar-search-toggle" title="Filter conversation titles" aria-label="Filter conversation titles" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕ Search</button><button type="button" className="sidebar-command-toggle" title="Open command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => { setCommandPaletteOpen(true); setCommandQuery(''); window.setTimeout(() => commandInputRef.current?.focus(), 0) }}>⌘</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
         <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat{selectedProjectId ? ' in project' : ''}</button>
         {searchOpen && <div className="history-search"><span>⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter conversation titles…" /><button type="button" aria-label="Close search" onClick={() => { setSearchOpen(false); setSearch('') }}>×</button></div>}
         <div className="project-navigation">
@@ -1621,7 +1640,7 @@ function App() {
                   <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
                 </div>
                 {expanded && <div className="project-chat-list">
-                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title + (item.last_message_preview ? '\n' + item.last_message_preview : '')} onClick={() => void openChat(item)}><span>◷</span><span>{item.title}<small>{item.last_message_preview || new Date(item.updated_at).toLocaleDateString('en-IN')}</small></span></button>)}
+                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title} onClick={() => void openChat(item)}><span>◷</span><span>{item.title}</span></button>)}
                   {projectChats.length > visibleCount && <button type="button" className="project-show-more" onClick={() => setProjectVisibleCounts((counts) => ({ ...counts, [project.id]: visibleCount + 4 }))}>Show 4 more</button>}
                   {!projectChats.length && <div className="project-empty">No conversations yet</div>}
                 </div>}
@@ -1633,7 +1652,7 @@ function App() {
         <div className="conversation-list">
           {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.slice(0, recentVisibleCount).map((item) => (
             <div className={'conversation-item ' + (active?.id === item.id ? 'selected' : '') + (item.is_pinned ? ' pinned' : '')} key={item.id} onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}>
-              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title + (item.last_message_preview ? '\n' + item.last_message_preview : '')}><span className="conversation-glyph">◷</span><span className="conversation-open-copy"><strong>{item.title}</strong><small>{item.last_message_preview || new Date(item.updated_at).toLocaleDateString('en-IN')}</small></span></button>
+              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}><span className="conversation-glyph">◷</span><span className="conversation-open-copy"><strong>{item.title}</strong></span></button>
               <div className="conversation-actions">
                 <button className={'conversation-pin' + (item.is_pinned ? ' active' : '')} title={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} onClick={() => void toggleConversationPin(item)}>{item.is_pinned ? '★' : '☆'}</button>
                 <button title="Conversation menu" aria-label={'Menu for ' + item.title} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showConversationMenu(item, rect.right - 210, rect.bottom + 5) }}>···</button>
@@ -1689,7 +1708,7 @@ function App() {
         onDrop={handleFileDrop}
       >
         {isDraggingFiles && <div className="file-drop-overlay" aria-live="polite"><div><strong>{imageMode ? 'File attachments unavailable in Image mode' : 'Drop files to attach'}</strong><span>PDF, Office documents, text files and images · up to 8 files, 4 images · 25 MB each</span></div></div>}
-        <div className="workspace-topbar"><div className="workspace-topbar-inner">
+        <div className="workspace-topbar" ref={workspaceTopbarRef}><div className="workspace-topbar-inner">
         <header className="chat-header"><div className="title-stack"><div className="eyebrow">WORKSPACE <span>/</span> CHAT</div><h1>{active?.title ?? 'New chat'}</h1></div><div className="header-meta"><span className="assistant-chip"><span className="assistant-orb">✳</span>{activeProfileName}</span><span className="header-divider" /><span className="model-caption">{model || 'No model selected'}</span><button type="button" className={'chat-search-toggle' + (chatSearchOpen ? ' active' : '')} title="Search this conversation (Ctrl+F)" aria-label="Search this conversation" aria-expanded={chatSearchOpen} onClick={() => { setChatSearchOpen((open) => !open); setChatSearchQuery(''); setChatSearchIndex(0) }}>⌕</button><button type="button" className={'landmarks-toggle' + (landmarksOpen ? ' active' : '')} title="Jump to a date or heading in this conversation" aria-label="Conversation landmarks" aria-expanded={landmarksOpen} onClick={() => setLandmarksOpen((value) => !value)}>☷</button></div></header>
         {chatSearchOpen && <div className="chat-search-bar" role="search">
           <span className="chat-search-icon" aria-hidden="true">⌕</span>
@@ -1762,7 +1781,7 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><div className="composer-format-toolbar" role="toolbar" aria-label="Insert formatted content"><span>Format</span><small className="composer-paste-hint">Paste tables or screenshots directly</small><button type="button" disabled={connection !== 'online' || busy || !model} onClick={() => insertComposerFormatting('```text\n', '\n```', 'Paste or type code here') } title="Wrap selection in a code block">Code</button><button type="button" onClick={() => insertComposerFormatting('\\[\n', '\n\\]', 'x^2 + y^2 = z^2')} title="Insert a display equation">Equation</button><button type="button" onClick={() => insertComposerFormatting('', '', '| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n')} title="Insert a Markdown table">Table</button><button type="button" onClick={() => insertComposerFormatting('```mermaid\n', '\n```', 'flowchart TD\n  A[Start] --> B[Next step]\n  B --> C[Finish]')} title="Insert a Mermaid diagram">Diagram</button></div><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onPaste={handleComposerPaste} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{draftEquation && <div className="composer-equation-preview"><span>Equation preview · original LaTeX will be sent</span><MathExpression expression={draftEquation.expression} display={draftEquation.display} /></div>}{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} onTableSelection={(selection) => setPendingAttachments((items) => items.map((entry) => entry.file === item.file ? { ...entry, tableSelection: selection?.json } : entry))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onPaste={handleComposerPaste} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{draftEquation && <div className="composer-equation-preview"><span>Equation preview · original LaTeX will be sent</span><MathExpression expression={draftEquation.expression} display={draftEquation.display} /></div>}{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} onTableSelection={(selection) => setPendingAttachments((items) => items.map((entry) => entry.file === item.file ? { ...entry, tableSelection: selection?.json } : entry))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       {documentsOpen && <div className="documents-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDocumentsOpen(false); setDocumentPreview(null) } }}>
