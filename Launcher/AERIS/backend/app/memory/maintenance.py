@@ -8,8 +8,9 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from app.chat.conversations import get_conversation, get_messages
-from app.chat.summaries import get_summary
-from app.chat.summarization import summarize_conversation
+from app.chat.summarization import summarize_conversation_hierarchical
+from app.project_summaries import summarize_project
+from app.projects import list_projects, list_project_conversations
 from app.chat.context_manager import estimate_tokens
 from app.memory.extraction import (
     MEMORY_EXTRACTION_SYSTEM_PROMPT,
@@ -20,12 +21,19 @@ from app.memory.jobs import (
     claim_next_maintenance_job,
     complete_maintenance_job,
     enqueue_existing_conversations,
+    enqueue_conversation_maintenance,
     fail_maintenance_job,
     get_maintenance_state,
+    has_unfinished_maintenance_jobs,
     prune_completed_maintenance_jobs,
     recover_interrupted_jobs,
 )
 from app.models.base import ModelProvider
+from app.services.chat_activity import chat_activity
+
+
+MAINTENANCE_CHAT_IDLE_SECONDS = 120
+OLLAMA_UNLOAD_IDLE_SECONDS = 60
 
 
 logger = logging.getLogger(__name__)
@@ -121,6 +129,11 @@ async def _maintenance_generation_slot(coordinator):
     if coordinator is None:
         yield
         return
+    # Background summarisation/extraction starts only after two quiet minutes.
+    # Re-check before each model stage so a returning user takes priority.
+    await chat_activity.wait_until_idle(
+        idle_seconds=MAINTENANCE_CHAT_IDLE_SECONDS,
+    )
     async with coordinator.maintenance_slot():
         yield
 
@@ -133,7 +146,7 @@ async def process_conversation_maintenance_job(
     generation_coordinator=None,
 ) -> dict[str, Any]:
     """
-    Summarise a conversation and extract memories through the deep checkpoint.
+    Summarise a conversation and extract memories through the newest active segment checkpoint.
 
     The caller must hold the shared model-generation slot. This function is
     intentionally separate so it can be tested without starting the worker.
@@ -185,7 +198,7 @@ async def process_conversation_maintenance_job(
     if history:
         # Release the model slot after summarisation so waiting chats run.
         async with _maintenance_generation_slot(generation_coordinator):
-            await summarize_conversation(
+            await summarize_conversation_hierarchical(
                 conversation_id=conversation_id,
                 history=history,
                 provider=provider,
@@ -193,23 +206,42 @@ async def process_conversation_maintenance_job(
                 context_length=context_length,
                 keep_alive="5m",
                 path=path,
-                raise_on_error=True,
             )
 
-    deep_summary = get_summary(
-        conversation_id,
-        path=path,
-        layer="deep",
+    # Memory extraction follows the newest persisted source message, not the
+    # summary checkpoint. This lets startup backfill cover older/short chats
+    # that predate summary segments or never reached the summarisation threshold.
+    project_summary_updated = False
+    project_id = conversation.get("project_id")
+    if project_id:
+        async with _maintenance_generation_slot(generation_coordinator):
+            project_summary_updated = await summarize_project(
+                project_id,
+                provider,
+                selected_model,
+                context_length,
+                keep_alive="5m",
+                path=path,
+            ) is not None
+
+    target_sequence = max(
+        (
+            message["sequence_number"]
+            for message in history
+            if (
+                isinstance(message.get("sequence_number"), int)
+                and not isinstance(message.get("sequence_number"), bool)
+                and message.get("role") in {"user", "assistant"}
+            )
+        ),
+        default=0,
     )
 
     stats = {
         "conversation_id": conversation_id,
         "status": "completed",
-        "summary_checkpoint": (
-            deep_summary.get("through_sequence")
-            if deep_summary is not None
-            else None
-        ),
+        "summary_checkpoint": target_sequence or None,
+        "project_summary_updated": project_summary_updated,
         "memory_candidates": 0,
         "validated_memories": 0,
         "pending_candidates": 0,
@@ -217,15 +249,7 @@ async def process_conversation_maintenance_job(
         "invalid_candidates": 0,
     }
 
-    if deep_summary is None:
-        return stats
-
-    target_sequence = deep_summary.get("through_sequence")
-    if (
-        not isinstance(target_sequence, int)
-        or isinstance(target_sequence, bool)
-        or target_sequence < 1
-    ):
+    if target_sequence < 1:
         return stats
 
     state = get_maintenance_state(conversation_id, path=path) or {}
@@ -285,6 +309,28 @@ async def process_conversation_maintenance_job(
     return stats
 
 
+def enqueue_project_summary_refreshes(*, path=None) -> int:
+    """Queue one existing member conversation per project for aggregate refresh."""
+    queued = 0
+    for project in list_projects(path=path):
+        for conversation in list_project_conversations(project["id"], path=path):
+            model = conversation.get("model")
+            if not model:
+                continue
+            try:
+                enqueue_conversation_maintenance(
+                    conversation["id"], model, priority=20, path=path
+                )
+                queued += 1
+                break
+            except Exception:
+                logger.exception(
+                    "Could not queue project summary refresh for %s",
+                    project["id"],
+                )
+    return queued
+
+
 async def maintenance_worker_loop(
     provider: ModelProvider,
     stop_event: asyncio.Event,
@@ -305,6 +351,7 @@ async def maintenance_worker_loop(
     await asyncio.to_thread(recover_interrupted_jobs, path=path)
     await asyncio.to_thread(prune_completed_maintenance_jobs, path=path)
     await asyncio.to_thread(enqueue_existing_conversations, path=path)
+    await asyncio.to_thread(enqueue_project_summary_refreshes, path=path)
 
     while not stop_event.is_set():
         job = await asyncio.to_thread(
@@ -313,6 +360,21 @@ async def maintenance_worker_loop(
         )
 
         if job is None:
+            # Only release runners after all queued maintenance is finished
+            # and no interactive chat stream is active.
+            if (
+                not chat_activity.active_count
+                and not await asyncio.to_thread(
+                    has_unfinished_maintenance_jobs,
+                    path=path,
+                )
+            ):
+                from app.services.gpu_resource_manager import gpu_resources
+
+                await gpu_resources.release_ollama_models_if_idle(
+                    idle_seconds=OLLAMA_UNLOAD_IDLE_SECONDS,
+                )
+
             try:
                 await asyncio.wait_for(
                     stop_event.wait(),

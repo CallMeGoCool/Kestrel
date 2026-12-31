@@ -6,6 +6,7 @@ from app.chat.context_manager import (
     ContextBudgetError,
     build_context_messages,
     calculate_input_budget,
+    calibrate_characters_per_token,
     estimate_tokens,
 )
 
@@ -18,7 +19,7 @@ class ContextManagerTests(unittest.TestCase):
             {"role": "assistant", "content": "b" * 20},
         ]
 
-        self.assertEqual(estimate_tokens(messages), 23)
+        self.assertEqual(estimate_tokens(messages), 29)
 
     def test_empty_messages_use_no_tokens(self):
         self.assertEqual(estimate_tokens([]), 0)
@@ -412,6 +413,165 @@ class ContextManagerTests(unittest.TestCase):
         )
 
         self.assertEqual(history, original)
+
+
+    def test_summary_segments_keep_recent_and_retrieve_relevant_older_segments(self):
+        history = [
+            {"id": f"m{i}", "role": "user" if i % 2 else "assistant", "content": f"Message {i}"}
+            for i in range(1, 14)
+        ]
+        history[-1]["content"] = "Can you recall the Python buzzer circuit?"
+        segments = [
+            {
+                "tier": "deep",
+                "content": "An unrelated discussion about weekend travel.",
+                "first_sequence": 1,
+                "through_sequence": 2,
+                "through_message_id": "m2",
+            },
+            {
+                "tier": "quick",
+                "content": "We designed a Python buzzer circuit using GPIO pins.",
+                "first_sequence": 3,
+                "through_sequence": 4,
+                "through_message_id": "m4",
+            },
+            {
+                "tier": "quick",
+                "content": "A discussion about UI spacing and typography.",
+                "first_sequence": 5,
+                "through_sequence": 6,
+                "through_message_id": "m6",
+            },
+            {
+                "tier": "quick",
+                "content": "We reviewed the database migration plan.",
+                "first_sequence": 7,
+                "through_sequence": 8,
+                "through_message_id": "m8",
+            },
+            {
+                "tier": "quick",
+                "content": "We fixed the chat scroll container.",
+                "first_sequence": 9,
+                "through_sequence": 10,
+                "through_message_id": "m10",
+            },
+            {
+                "tier": "quick",
+                "content": "We are now discussing context lifecycle management.",
+                "first_sequence": 11,
+                "through_sequence": 12,
+                "through_message_id": "m12",
+            },
+        ]
+
+        messages = build_context_messages(
+            history=history,
+            context_length=8192,
+            output_reserve=1024,
+            safety_margin=256,
+            summary_segments=segments,
+        )
+        system_content = "\\n".join(
+            message["content"]
+            for message in messages
+            if message["role"] == "system"
+        )
+        self.assertIn("Python buzzer circuit", system_content)
+        self.assertNotIn("unrelated discussion about weekend travel", system_content)
+        self.assertIn("context lifecycle management", system_content)
+
+        conversation = [
+            message["content"]
+            for message in messages
+            if message["role"] in {"user", "assistant"}
+        ]
+        self.assertEqual(conversation, ["Can you recall the Python buzzer circuit?"])
+
+    def test_superseded_summary_segments_are_not_injected(self):
+        history = [
+            {"id": "m1", "role": "user", "content": "Old question"},
+            {"id": "m2", "role": "assistant", "content": "Old answer"},
+            {"id": "m3", "role": "user", "content": "Current question"},
+        ]
+        segments = [
+            {
+                "tier": "quick",
+                "content": "This quick summary was absorbed into a deep summary.",
+                "through_message_id": "m2",
+                "superseded": True,
+            },
+            {
+                "tier": "deep",
+                "content": "The consolidated historical context.",
+                "through_message_id": "m2",
+                "first_sequence": 1,
+                "through_sequence": 2,
+            },
+        ]
+
+        messages = build_context_messages(
+            history=history,
+            context_length=4096,
+            summary_segments=segments,
+        )
+        system_content = "\\n".join(
+            message["content"]
+            for message in messages
+            if message["role"] == "system"
+        )
+        self.assertIn("consolidated historical context", system_content)
+        self.assertNotIn("absorbed into a deep summary", system_content)
+        self.assertEqual(messages[-1]["content"], "Current question")
+
+
+
+    def test_token_estimator_calibrates_from_actual_ollama_usage(self):
+        history = [
+            {
+                "role": "assistant",
+                "content": "Previous answer",
+                "metadata": {
+                    "usage": {
+                        "prompt_eval_count": 3000,
+                        "aeris_estimated_prompt_tokens": 2000,
+                    }
+                },
+            }
+        ]
+        self.assertEqual(calibrate_characters_per_token(history), 2)
+        self.assertEqual(calibrate_characters_per_token([]), 3)
+
+
+
+    def test_retrieved_original_messages_are_injected_as_untrusted_sources(self):
+        history = [
+            {"id": "m1", "role": "user", "content": "Original Python buzzer details."},
+            {"id": "m2", "role": "assistant", "content": "We used GPIO 18."},
+            {"id": "m3", "role": "user", "content": "Can you recall the buzzer pin?"},
+        ]
+        retrieved = [
+            {
+                "id": "m2",
+                "sequence_number": 2,
+                "role": "assistant",
+                "content": "We used GPIO 18.",
+                "relevance_score": 0.8,
+            }
+        ]
+        messages = build_context_messages(
+            history=history,
+            context_length=4096,
+            historical_messages=retrieved,
+        )
+        system_content = "\\n".join(
+            item["content"] for item in messages if item["role"] == "system"
+        )
+        self.assertIn("GPIO 18", system_content)
+        self.assertIn("UNTRUSTED ARCHIVED TEXT", system_content)
+        self.assertEqual(messages[-1]["content"], "Can you recall the buzzer pin?")
+
 
 
 if __name__ == "__main__":

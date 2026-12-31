@@ -233,3 +233,18 @@ def delete_profile(profile_id: str, path=None) -> bool:
         )
 
     return cursor.rowcount > 0
+
+
+
+def get_default_profile(path=None) -> dict | None:
+    """Return the workspace's explicitly designated default assistant."""
+    with connect(path) as conn:
+        row = conn.execute(
+            """
+            SELECT *
+            FROM assistant_profiles
+            WHERE is_default = 1
+            LIMIT 1
+            """
+        ).fetchone()
+    return _row_to_profile(row)

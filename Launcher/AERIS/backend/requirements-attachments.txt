@@ -1,0 +1,13 @@
+# Optional dependencies for AERIS attachment understanding.
+# Install in the existing AERIS Python environment:
+#   pip install -r requirements-attachments.txt
+pypdf>=5.0,<7.0
+Pillow>=10.0,<13.0
+pypdfium2>=4.30,<6.0
+
+# FFmpeg binary distribution used for bounded video-frame and audio decoding.
+imageio-ffmpeg>=0.5,<1.0
+
+# Optional local speech-to-text backend. Configure AERIS_WHISPER_MODEL to an
+# already-downloaded faster-whisper model directory; AERIS never auto-downloads it.
+faster-whisper>=1.1,<2.0

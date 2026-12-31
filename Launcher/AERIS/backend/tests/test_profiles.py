@@ -12,6 +12,7 @@ from app.chat.profiles import (
     get_profile,
     update_profile,
     set_default_profile,
+    get_default_profile,
     delete_profile,
 )
 
@@ -106,6 +107,19 @@ class ProfileTests(unittest.TestCase):
         finally:
             conn.close()
 
+
+    def test_get_default_profile(self):
+        expected = create_profile(
+            "Default",
+            is_default=True,
+            settings={"preserve_model_system_prompt": True},
+            path=self.db_path,
+        )
+
+        actual = get_default_profile(path=self.db_path)
+
+        self.assertEqual(actual["id"], expected["id"])
+        self.assertTrue(actual["is_default"])
 
     def test_delete_profile(self):
         profile = create_profile("Ananya", path=self.db_path)

@@ -678,6 +678,7 @@ def get_memory_candidate(candidate_id: str, path=None):
 def list_memory_candidates(
     *,
     status: str | None = "pending",
+    conversation_id: str | None = None,
     limit: int = 100,
     path=None,
 ) -> list[dict[str, Any]]:
@@ -685,28 +686,28 @@ def list_memory_candidates(
         raise ValueError("Invalid candidate status.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
         raise ValueError("Limit must be between 1 and 500.")
+    if conversation_id is not None and (
+        not isinstance(conversation_id, str) or not conversation_id.strip()
+    ):
+        raise ValueError("Conversation ID cannot be empty.")
+
+    conditions = []
+    params: list[Any] = []
+    if status is not None:
+        conditions.append("status = ?")
+        params.append(status)
+    if conversation_id is not None:
+        conditions.append("source_conversation_id = ?")
+        params.append(conversation_id)
+
+    query = "SELECT * FROM memory_candidates"
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+    params.append(limit)
 
     with connect(path) as conn:
-        if status is None:
-            rows = conn.execute(
-                """
-                SELECT * FROM memory_candidates
-                ORDER BY created_at DESC, rowid DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT * FROM memory_candidates
-                WHERE status = ?
-                ORDER BY created_at DESC, rowid DESC
-                LIMIT ?
-                """,
-                (status, limit),
-            ).fetchall()
-
+        rows = conn.execute(query, params).fetchall()
         return [
             _row_to_candidate(row, _get_sources(conn, row["id"]))
             for row in rows

@@ -47,7 +47,7 @@ def build_chat_messages(
     history: list[dict[str, Any]],
     assistant_profile: dict[str, Any] | None = None,
     memories: list[dict[str, Any]] | None = None,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """
     Construct messages for a model provider.
 
@@ -61,7 +61,7 @@ def build_chat_messages(
     messages.
     """
 
-    messages: list[dict[str, str]] = []
+    messages: list[dict[str, Any]] = []
 
     # 1. Add assistant instructions.
     if assistant_profile is not None:
@@ -99,9 +99,15 @@ def build_chat_messages(
         if not content.strip():
             continue
 
-        messages.append({
+        model_message: dict[str, Any] = {
             "role": role,
             "content": content,
-        })
+        }
+        # Ollama accepts base64 image payloads on user messages. Keep them
+        # model-facing only; they are never written into conversation text.
+        images = message.get("images")
+        if role == "user" and isinstance(images, list) and images:
+            model_message["images"] = images
+        messages.append(model_message)
 
     return messages

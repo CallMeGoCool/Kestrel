@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS conversations (
  assistant_profile_id TEXT REFERENCES assistant_profiles(id) ON DELETE SET NULL,
  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
  model TEXT,
+ is_pinned INTEGER NOT NULL DEFAULT 0 CHECK(is_pinned IN (0,1)),
  metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -56,6 +57,18 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TEXT NOT NULL DEFAULT
         (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE TABLE IF NOT EXISTS project_summaries (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    layer TEXT NOT NULL CHECK(layer IN ('quick', 'deep')),
+    content TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+    updated_at TEXT NOT NULL DEFAULT
+        (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY(project_id, layer)
+);
+CREATE INDEX IF NOT EXISTS idx_project_summaries_updated
+ON project_summaries(project_id, updated_at DESC);
 CREATE TABLE IF NOT EXISTS messages (
  id TEXT PRIMARY KEY,
  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -96,6 +109,29 @@ CREATE TABLE IF NOT EXISTS conversation_summaries (
     updated_at TEXT NOT NULL DEFAULT
         (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE TABLE IF NOT EXISTS conversation_summary_segments (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL
+        REFERENCES conversations(id) ON DELETE CASCADE,
+    tier TEXT NOT NULL CHECK(tier IN ('quick', 'deep')),
+    content TEXT NOT NULL,
+    first_sequence INTEGER NOT NULL CHECK(first_sequence >= 1),
+    through_message_id TEXT NOT NULL,
+    through_sequence INTEGER NOT NULL CHECK(through_sequence >= first_sequence),
+    message_count INTEGER NOT NULL DEFAULT 0 CHECK(message_count >= 0),
+    metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)),
+    superseded_by_id TEXT
+        REFERENCES conversation_summary_segments(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+        DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_summary_segments_active_range
+ON conversation_summary_segments(conversation_id, superseded_by_id, first_sequence, through_sequence);
+
+CREATE INDEX IF NOT EXISTS idx_summary_segments_checkpoint
+ON conversation_summary_segments(conversation_id, through_sequence DESC);
 
 CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
@@ -788,6 +824,29 @@ def initialize_database(path: str | Path | None = None) -> Path:
                 REFERENCES projects(id) ON DELETE SET NULL
             """)
 
+
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_project_updated
+            ON conversations(project_id, updated_at DESC)
+        """)
+
+        # Add persistent conversation pinning without disturbing existing rows.
+        conversation_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(conversations)"
+            ).fetchall()
+        }
+        if "is_pinned" not in conversation_columns:
+            conn.execute("""
+                ALTER TABLE conversations
+                ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0
+                CHECK(is_pinned IN (0,1))
+            """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_pinned_updated
+            ON conversations(is_pinned DESC, updated_at DESC)
+        """)
 
         # Check whether the title lifecycle column exists.
         columns = {

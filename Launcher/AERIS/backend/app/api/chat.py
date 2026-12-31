@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.chat.conversations import get_conversation
 from app.chat.engine import stream_chat
 from app.models.ollama_chat import OllamaChatProvider
+from app.services.chat_activity import chat_activity
 
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,12 @@ class ChatRequestPayload(BaseModel):
     options: dict = Field(default_factory=dict)
 
     keep_alive: str | int | None = "5m"
+
+    web_search: bool = False
+
+    persist_user_message: bool = True
+
+    attachment_ids: list[str] = Field(default_factory=list, max_length=8)
 
 
 def _sse_event(event: str, data: dict) -> str:
@@ -72,67 +79,72 @@ async def send_message(
         )
 
     async def event_stream():
-
-        # Send generation settings before generation begins.
-        yield _sse_event(
-            "meta",
-            {
-                "conversation_id": conversation_id,
-                "model": conversation["model"],
-                "assistant_profile_id": conversation[
-                    "assistant_profile_id"
-                ],
-                "think": payload.think,
-                "stream": True,
-            },
-        )
-
+        chat_activity.begin()
         try:
-            async for chunk in stream_chat(
-                conversation_id=conversation_id,
-                user_content=payload.content,
-                provider=provider,
-                options=payload.options,
-                think=payload.think,
-                keep_alive=payload.keep_alive,
-            ):
+            # Send generation settings before generation begins.
+            yield _sse_event(
+                "meta",
+                {
+                    "conversation_id": conversation_id,
+                    "model": conversation["model"],
+                    "assistant_profile_id": conversation[
+                        "assistant_profile_id"
+                    ],
+                    "think": payload.think,
+                    "stream": True,
+                },
+            )
+
+            try:
+                async for chunk in stream_chat(
+                    conversation_id=conversation_id,
+                    user_content=payload.content,
+                    provider=provider,
+                    options=payload.options,
+                    think=payload.think,
+                    keep_alive=payload.keep_alive,
+                    web_search=payload.web_search,
+                    persist_user_message=payload.persist_user_message,
+                    attachment_ids=payload.attachment_ids,
+                ):
+                    yield _sse_event(
+                        "chunk",
+                        {
+                            "content": chunk.content,
+                            "thinking": chunk.thinking,
+                            "done": chunk.done,
+                            "finish_reason": chunk.finish_reason,
+                            "usage": chunk.usage,
+                            "raw": chunk.raw,
+                        },
+                    )
 
                 yield _sse_event(
-                    "chunk",
+                    "end",
                     {
-                        "content": chunk.content,
-                        "thinking": chunk.thinking,
-                        "done": chunk.done,
-                        "finish_reason": chunk.finish_reason,
-                        "usage": chunk.usage,
-                        "raw": chunk.raw,
+                        "conversation_id": conversation_id,
+                        "status": "completed",
                     },
                 )
 
-            yield _sse_event(
-                "end",
-                {
-                    "conversation_id": conversation_id,
-                    "status": "completed",
-                },
-            )
+            except asyncio.CancelledError:
+                raise
 
-        except asyncio.CancelledError:
-            raise
+            except Exception as exc:
+                logger.exception(
+                    "Chat generation failed for conversation %s",
+                    conversation_id,
+                )
 
-        except Exception as exc:
-            logger.exception(
-                "Chat generation failed for conversation %s",
-                conversation_id,
-            )
-
-            yield _sse_event(
-                "error",
-                {
-                    "message": str(exc),
-                    "conversation_id": conversation_id,
-                },
-            )
+                yield _sse_event(
+                    "error",
+                    {
+                        "message": str(exc),
+                        "conversation_id": conversation_id,
+                    },
+                )
+        finally:
+            chat_activity.end()
 
     return StreamingResponse(
         event_stream(),

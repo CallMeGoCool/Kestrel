@@ -173,7 +173,10 @@ class OllamaChatTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *args):
                 return False
 
-            async def json(self):
+            async def aread(self):
+                return json.dumps(data).encode("utf-8")
+
+            def json(self):
                 return data
 
         class MockClient:
