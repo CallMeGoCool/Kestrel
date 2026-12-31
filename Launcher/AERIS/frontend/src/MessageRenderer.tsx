@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import './MessageRenderer.css'
 import { ChartBlock, MathExpression, MermaidBlock } from './RichContent'
 import InteractiveTable from './InteractiveTable'
+import StructuredDataBlock from './StructuredDataBlock'
 
 type ListNode = { ordered: boolean; items: { text: string; continuation: string[]; children: ListNode[] }[] }
 const KEYWORDS: Record<string, string> = {
@@ -273,6 +274,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       const language = (fence[2] ?? '').toLowerCase()
       if (language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
       else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
+      else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
       else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
       continue
     }
