@@ -77,8 +77,12 @@ function highlightCode(code: string, language: string): ReactNode[] {
 }
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const [copied, setCopied] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [wrap, setWrap] = useState(false)
   const lang = inferLanguage(code, language)
   const lines = code.replace(/\n$/, '').split('\n')
+  const collapsible = lines.length > 18
+  const visibleLines = collapsible && !expanded ? lines.slice(0, 14) : lines
   async function copyCode() {
     try {
       if (navigator.clipboard?.writeText) {
@@ -100,8 +104,15 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
     } catch { setCopied(false) }
   }
   return <div className="aeris-code-block">
-    <div className="aeris-code-toolbar"><span className="aeris-code-language">{lang === 'text' ? 'Code' : lang}</span><button type="button" className="aeris-code-copy" onClick={() => void copyCode()} title="Copy code" aria-label={copied ? "Code copied" : "Copy code"}><span aria-hidden="true">{copied ? '✓' : '▢'}</span>{copied ? 'Copied' : 'Copy'}</button></div>
-    <pre className="aeris-code-pre"><code>{lines.map((line, index) => <span className="aeris-code-line" key={index}>{lines.length > 8 && <span className="aeris-code-line-number" aria-hidden="true">{index + 1}</span>}<span className="aeris-code-line-content">{highlightCode(line, lang)}</span></span>)}</code></pre>
+    <div className="aeris-code-toolbar">
+      <span className="aeris-code-language">{lang === 'text' ? 'Code' : lang}</span>
+      <div className="aeris-code-actions">
+        <button type="button" className={'aeris-code-tool' + (wrap ? ' is-active' : '')} onClick={() => setWrap((value) => !value)} aria-pressed={wrap} title={wrap ? 'Disable line wrapping' : 'Wrap long lines'}>Wrap</button>
+        <button type="button" className="aeris-code-copy" onClick={() => void copyCode()} title="Copy code" aria-label={copied ? "Code copied" : "Copy code"}><span aria-hidden="true">{copied ? '✓' : '▢'}</span>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+    </div>
+    <pre className={'aeris-code-pre' + (wrap ? ' is-wrapped' : '')}><code>{visibleLines.map((line, index) => <span className="aeris-code-line" key={index}><span className="aeris-code-line-number" aria-hidden="true">{index + 1}</span><span className="aeris-code-line-content">{highlightCode(line, lang)}</span></span>)}</code></pre>
+    {collapsible && <button type="button" className="aeris-code-expand" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>{expanded ? 'Show fewer lines' : 'Show all ' + lines.length + ' lines'} <span aria-hidden="true">{expanded ? '↑' : '↓'}</span></button>}
   </div>
 }
 export function CodePreview({ code, language }: { code: string; language: string }) {
