@@ -979,3 +979,30 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell .composer-prefix-preview{margin:4px 0 6px;font-size:11px}
 .aeris-shell .composer-box:has(.composer-structured-card)>textarea{min-height:30px;max-height:110px;padding-top:7px}
 .aeris-shell .composer-box:has(.composer-structured-card)>textarea::placeholder{color:var(--muted);font-size:10px}
+
+
+/* Code blocks remain visually integrated in the composer, but their source is editable. */
+.aeris-shell .composer-code-card .composer-code-editor{
+  display:block;
+  width:100%;
+  min-height:64px;
+  max-height:260px;
+  resize:vertical;
+  overflow:auto;
+  margin:0;
+  padding:9px 10px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  outline:none;
+  background:var(--panel);
+  color:var(--text);
+  font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  font-size:11px;
+  line-height:1.55;
+  tab-size:2;
+  white-space:pre;
+}
+.aeris-shell .composer-code-card .composer-code-editor:focus{
+  border-color:color-mix(in srgb,var(--aeris-accent) 58%,var(--line));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--aeris-accent) 12%,transparent);
+}
