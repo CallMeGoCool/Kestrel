@@ -937,3 +937,26 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell[data-theme=light]{--bg:color-mix(in srgb,var(--aeris-accent) 2%,#eef1f6);--panel:color-mix(in srgb,var(--aeris-accent) 2%,#f8f9fc);--panel2:color-mix(in srgb,var(--aeris-accent) 3%,#f0f3f8)}
 .aeris-shell[data-theme=light] .sidebar,.aeris-shell[data-theme=light] .inspector-panel{background:color-mix(in srgb,var(--aeris-accent) 2%,#f8f9fc)}
 .aeris-shell[data-theme=light] .chat-workspace,.aeris-shell[data-theme=light] .config-strip{background:color-mix(in srgb,var(--aeris-accent) 2%,#f0f3f8)}
+
+
+/* Accent theme coverage for the remaining branded and onboarding surfaces. */
+.aeris-shell .welcome-emblem{border-color:var(--aeris-accent-border);background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--aeris-accent) 48%,#25233d),color-mix(in srgb,var(--aeris-accent) 18%,#171923));box-shadow:0 0 50px color-mix(in srgb,var(--aeris-accent) 16%,transparent);color:var(--aeris-accent)}
+.aeris-shell .welcome-kicker,.aeris-shell .suggestion-grid button>span,.aeris-shell .sidebar-footer .avatar-small,.aeris-shell .shield-icon{color:var(--aeris-accent)}
+.aeris-shell .sidebar-footer .avatar-small{background:var(--aeris-accent-soft)}
+.aeris-shell .suggestion-grid button:hover{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft)}
+.aeris-shell .suggestion-grid button:focus-visible,.aeris-shell .new-chat-button:focus-visible{outline:2px solid var(--aeris-accent);outline-offset:2px}
+.aeris-shell .new-chat-button{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .new-chat-button:hover{background:color-mix(in srgb,var(--aeris-accent) 18%,transparent)}
+.aeris-shell .brand-mark{background:linear-gradient(145deg,color-mix(in srgb,var(--aeris-accent) 72%,white),color-mix(in srgb,var(--aeris-accent) 75%,#242039));box-shadow:0 5px 20px color-mix(in srgb,var(--aeris-accent) 20%,transparent)}
+.aeris-shell .assistant-chip,.aeris-shell .assistant-orb{border-color:var(--aeris-accent-border);color:var(--aeris-accent)}
+.aeris-shell .config-control select:focus,.aeris-shell .tools-button:hover,.aeris-shell .thinking-toggle:focus-visible{border-color:var(--aeris-accent)}
+.aeris-shell .project-picker-dialog button.primary,.aeris-shell .workspace-dialog button.primary,.aeris-shell .project-create-button{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .project-picker-dialog button:hover,.aeris-shell .workspace-dialog button:hover{border-color:var(--aeris-accent-border)}
+.aeris-shell .composer-live-preview{display:flex;flex-direction:column;gap:7px;max-height:230px;margin:9px 0 2px;padding:9px 11px;overflow:auto;border:1px solid var(--aeris-accent-border);border-radius:8px;background:color-mix(in srgb,var(--aeris-accent) 5%,#11151e)}
+.aeris-shell .composer-preview-label{color:var(--aeris-accent);font-size:8px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+.aeris-shell .composer-live-preview .aeris-markdown{min-width:0;color:var(--text);font-size:11px}
+.aeris-shell .composer-live-preview .aeris-markdown>p:first-child{margin-top:0}
+.aeris-shell .composer-live-preview .aeris-markdown>p:last-child{margin-bottom:0}
+.aeris-shell .composer-live-preview .aeris-table-widget{max-width:100%;margin:3px 0}
+.aeris-shell .composer-live-preview .aeris-md-list{margin:3px 0;padding-left:22px}
+.aeris-shell[data-theme="light"] .composer-live-preview{background:color-mix(in srgb,var(--aeris-accent) 4%,#fff)}
