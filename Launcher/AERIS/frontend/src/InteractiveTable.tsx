@@ -3,6 +3,7 @@ import './InteractiveTable.css'
 
 type Cell = { row: number; column: number }
 type Range = { top: number; bottom: number; left: number; right: number }
+export type InteractiveTableSelection = { json: string; tsv: string; cellCount: number }
 function rangeBetween(a: Cell, b: Cell): Range {
   return {
     top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row),
@@ -10,12 +11,13 @@ function rangeBetween(a: Cell, b: Cell): Range {
   }
 }
 export default function InteractiveTable({
-  headers, rows, renderCell, label = 'Table',
+  headers, rows, renderCell, label = 'Table', onSelectionChange,
 }: {
   headers: string[]
   rows: string[][]
   renderCell: (value: string, key: string) => ReactNode
   label?: string
+  onSelectionChange?: (selection: InteractiveTableSelection | null) => void
 }) {
   const columns = headers.length
   const rowCount = rows.length
@@ -26,7 +28,11 @@ export default function InteractiveTable({
   const dragging = useRef(false)
   const additive = useRef(false)
   const dragRangeRef = useRef<Range | null>(null)
+  const rangesRef = useRef<Range[]>(ranges)
+  const onSelectionChangeRef = useRef(onSelectionChange)
   dragRangeRef.current = dragRange
+  rangesRef.current = ranges
+  onSelectionChangeRef.current = onSelectionChange
 
   useEffect(() => {
     if (!copied) return
@@ -39,7 +45,11 @@ export default function InteractiveTable({
       if (!dragging.current) return
       dragging.current = false
       const current = dragRangeRef.current
-      if (current) setRanges((previous) => additive.current ? [...previous, current] : [current])
+      if (current) {
+        const next = additive.current ? [...rangesRef.current, current] : [current]
+        setRanges(next)
+        onSelectionChangeRef.current?.(buildSelection(next))
+      }
       dragRangeRef.current = null
       setDragRange(null)
     }
@@ -63,6 +73,35 @@ export default function InteractiveTable({
   }, [activeRanges])
   const selectedCount = selectedCells.size
 
+  function buildSelection(rangesToSerialize: Range[]): InteractiveTableSelection | null {
+    if (!rangesToSerialize.length) return null
+    const blocks = rangesToSerialize.map((range) => {
+      const columnIndexes = Array.from({ length: Math.max(0, range.right - range.left + 1) }, (_, index) => range.left + index)
+      const selectedRows = Array.from({ length: Math.max(0, range.bottom - Math.max(0, range.top) + 1) }, (_, index) => Math.max(0, range.top) + index)
+      const headerValues = columnIndexes.map((column) => headers[column] ?? '')
+      const values = selectedRows.map((row) => ({
+        row: row + 1,
+        cells: columnIndexes.map((column) => rows[row]?.[column] ?? ''),
+      }))
+      const tsvLines = range.top >= 0
+        ? [headerValues, ...values.map((entry) => entry.cells)]
+        : [...(range.top === -1 ? [headerValues] : []), ...values.map((entry) => entry.cells)]
+      return {
+        range: { top: range.top, bottom: range.bottom, left: range.left, right: range.right },
+        column_indexes: columnIndexes.map((column) => column + 1),
+        headers: headerValues,
+        rows: values,
+        tsv: tsvLines.map((line) => line.map((value) => value.replace(/\\t/g, ' ').replace(/\\r?\\n/g, ' ')).join('\\t')).join('\\n'),
+      }
+    })
+    return {
+      json: JSON.stringify({ type: 'aeris.table-selection.v1', ranges: blocks }),
+      tsv: blocks.map((block) => block.tsv).join('\\n\\n'),
+      cellCount: selectedCells.size,
+    }
+  }
+
+
   function startSelection(cell: Cell, event: PointerEvent<HTMLElement>) {
     if (event.button !== 0) return
     const extend = event.shiftKey && anchor.current !== null
@@ -77,6 +116,7 @@ export default function InteractiveTable({
     if (extend) {
       dragging.current = false
       setRanges([next])
+      onSelectionChangeRef.current?.(buildSelection([next]))
       setDragRange(null)
       dragRangeRef.current = null
     }
@@ -91,7 +131,9 @@ export default function InteractiveTable({
     dragging.current = false
     anchor.current = { row: range.top, column: range.left }
     additive.current = add
-    setRanges((previous) => add ? [...previous, range] : [range])
+    const next = add ? [...rangesRef.current, range] : [range]
+    setRanges(next)
+    onSelectionChangeRef.current?.(buildSelection(next))
     dragRangeRef.current = null
     setDragRange(null)
   }
@@ -137,7 +179,7 @@ export default function InteractiveTable({
         <button type="button" className="aeris-table-action" onClick={copySelection} disabled={!selectedCount} title="Copy selected cells as tab-separated values">
           {copied ? 'Copied' : 'Copy selection'}
         </button>
-        <button type="button" className="aeris-table-action" onClick={() => { setRanges([]); setDragRange(null); dragRangeRef.current = null; anchor.current = null }} disabled={!selectedCount}>
+        <button type="button" className="aeris-table-action" onClick={() => { setRanges([]); setDragRange(null); dragRangeRef.current = null; anchor.current = null; onSelectionChangeRef.current?.(null) }} disabled={!selectedCount}>
           Clear
         </button>
       </div>
