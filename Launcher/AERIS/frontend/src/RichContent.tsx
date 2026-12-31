@@ -117,6 +117,26 @@ export function MermaidBlock({ code }: { code: string }) {
   const [svg, setSvg] = useState('')
   const [error, setError] = useState('')
   const [showSource, setShowSource] = useState(false)
+  const [copied, setCopied] = useState(false)
+  async function copyDiagramSource() {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code)
+      else {
+        const fallback = document.createElement('textarea')
+        fallback.value = code
+        fallback.setAttribute('readonly', '')
+        fallback.style.position = 'fixed'
+        fallback.style.opacity = '0'
+        document.body.appendChild(fallback)
+        fallback.select()
+        const success = document.execCommand('copy')
+        fallback.remove()
+        if (!success) throw new Error('Clipboard unavailable')
+      }
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1400)
+    } catch { setCopied(false) }
+  }
   useEffect(() => {
     let active = true
     setSvg('')
@@ -143,6 +163,7 @@ export function MermaidBlock({ code }: { code: string }) {
     return () => { active = false }
   }, [code, generatedId])
   return <section className="aeris-rich-card aeris-diagram-card" aria-label="Diagram">
+    <div className="aeris-diagram-actions"><span>Diagram</span><button type="button" onClick={() => void copyDiagramSource()} title="Copy diagram source">{copied ? 'Copied' : 'Copy'}</button></div>
     {svg && <div className="aeris-diagram-svg" role="img" aria-label="Rendered Mermaid diagram" dangerouslySetInnerHTML={{ __html: svg }} />}
     {error && <div className="aeris-rich-error">Diagram syntax could not be rendered. The source is available below.</div>}
     {!svg && !error && <div className="aeris-rich-loading">Rendering diagram…</div>}

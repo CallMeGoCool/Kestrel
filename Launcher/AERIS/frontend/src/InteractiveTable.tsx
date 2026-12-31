@@ -180,10 +180,7 @@ export default function InteractiveTable({
       </span>
       <div className="aeris-table-toolbar-actions">
         <button type="button" className="aeris-table-action" onClick={copySelection} disabled={!selectedCount} title="Copy selected cells as tab-separated values">
-          {copied ? 'Copied' : 'Copy selection'}
-        </button>
-        <button type="button" className="aeris-table-action" onClick={() => { setRanges([]); setDragRange(null); dragRangeRef.current = null; anchor.current = null; onSelectionChangeRef.current?.(null) }} disabled={!selectedCount}>
-          Clear
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
     </div>
