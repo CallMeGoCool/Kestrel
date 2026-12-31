@@ -9,9 +9,6 @@ function rangeBetween(a: Cell, b: Cell): Range {
     left: Math.min(a.column, b.column), right: Math.max(a.column, b.column),
   }
 }
-function includes(range: Range, cell: Cell) {
-  return cell.row >= range.top && cell.row <= range.bottom && cell.column >= range.left && cell.column <= range.right
-}
 export default function InteractiveTable({
   headers, rows, renderCell, label = 'Table',
 }: {
