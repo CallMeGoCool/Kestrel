@@ -180,7 +180,7 @@ export default function InteractiveTable({
     event.clipboardData.setData('text/plain', selectedText())
   }
 
-  return <section className="aeris-table-widget" aria-label={label} tabIndex={0} onCopy={handleTableCopy}>
+  return <section className="aeris-table-widget" aria-label={label} tabIndex={0} onCopy={handleTableCopy} onPointerDown={(event) => { if (event.target instanceof HTMLTableCellElement) event.currentTarget.focus({ preventScroll: true }) }}>
     <div className="aeris-table-toolbar">
       <span className="aeris-table-selection-count" aria-live="polite">
         {selectedCount ? selectedCount + (selectedCount === 1 ? ' cell selected' : ' cells selected') : 'Select cells, rows or columns'}
