@@ -134,7 +134,7 @@ function fileExtension(filename: string) {
 
 type ComposerFence = { language: string; source: string; raw: string; before: string; after: string }
 function findComposerFence(value: string): ComposerFence | null {
-  const match = /(^|\\n)(`{3,})([\\w+-]*)[^\\S\\r\\n]*\\r?\\n([\\s\\S]*?)\\r?\\n\\2(?=\\s*(?:\\n|$))/m.exec(value)
+  const match = /(^|\n)(`{3,})([\w+-]*)[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\2(?=\s*(?:\n|$))/m.exec(value)
   if (!match) return null
   const start = match.index + match[1].length
   const end = match.index + match[0].length
@@ -143,11 +143,11 @@ function findComposerFence(value: string): ComposerFence | null {
     source: match[4] ?? '',
     raw: match[0].slice(match[1].length),
     before: value.slice(0, start),
-    after: value.slice(end).replace(/^\\r?\\n/, ''),
+    after: value.slice(end).replace(/^\r?\n/, ''),
   }
 }
 function replaceComposerFenceSuffix(block: ComposerFence, suffix: string) {
-  return block.before + block.raw + (suffix ? '\\n' + suffix : '')
+  return block.before + block.raw + (suffix ? '\n' + suffix : '')
 }
 function ComposerBlockPreview({ block }: { block: ComposerFence }) {
   const [expanded, setExpanded] = useState(false)
@@ -1165,7 +1165,7 @@ function App() {
     const plain = event.clipboardData.getData('text/plain')
     // Preserve fenced source as structured content; the composer presents a
     // rendered block and a separate continuation field instead of raw fences.
-    if (/^\\s*`{3,}[\\w+-]*\\s*\\n[\\s\\S]*?\\n`{3,}\\s*$/.test(plain.trim())) {
+    if (/^\s*`{3,}[\w+-]*\s*\n[\s\S]*?\n`{3,}\s*$/.test(plain.trim())) {
       event.preventDefault()
       const field = event.currentTarget
       field.focus()
