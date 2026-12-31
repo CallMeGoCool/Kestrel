@@ -144,6 +144,7 @@ export default function InteractiveTable({
     return selectedCells.has(row + ':' + column)
   }
   function selectedText() {
+    if (!activeRanges.length) return [headers, ...rows].map((row) => row.join('\t')).join('\n')
     return activeRanges.map((range) => {
       const lines: string[] = []
       for (let row = range.top; row <= range.bottom; row += 1) {
@@ -158,7 +159,6 @@ export default function InteractiveTable({
     }).join('\\n\\n')
   }
   function copySelection() {
-    if (!selectedCells.size) return
     const text = selectedText()
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false))
@@ -186,8 +186,8 @@ export default function InteractiveTable({
         {selectedCount ? selectedCount + (selectedCount === 1 ? ' cell selected' : ' cells selected') : 'Select cells, rows or columns'}
       </span>
       <div className="aeris-table-toolbar-actions">
-        <button type="button" className="aeris-table-action" onClick={copySelection} disabled={!selectedCount} title="Copy selected cells as tab-separated values">
-          {copied ? 'Copied' : 'Copy'}
+        <button type="button" className="aeris-table-action" onClick={copySelection} title={selectedCount ? "Copy selected cells as tab-separated values" : "Copy entire table as tab-separated values"}>
+          {copied ? "Copied" : selectedCount ? "Copy selection" : "Copy table"}
         </button>
       </div>
     </div>
