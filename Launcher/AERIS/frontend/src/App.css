@@ -848,3 +848,15 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .pending-attachment-preview-panel .aeris-code-block{max-width:100%;margin:4px 0 0}
 .pending-attachment-preview-panel .aeris-code-pre{max-height:260px;overflow:auto}
 .aeris-shell[data-theme="light"] .composer-equation-preview{background:#f7f8fb;border-color:#d8deea;color:#283144}
+
+.message-generated-image{padding:0;color:inherit;text-align:left;cursor:zoom-in}
+.message-generated-image:focus-visible,.document-preview-image-button:focus-visible{outline:2px solid #a99cff;outline-offset:3px}
+.document-preview-image-button{display:grid;place-items:center;max-width:100%;max-height:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
+.document-preview-image-button img{max-width:100%;max-height:100%;object-fit:contain}
+.image-lightbox-overlay{position:fixed;z-index:90;inset:0;display:grid;place-items:center;padding:24px;background:#05070bea;backdrop-filter:blur(8px)}
+.image-lightbox-dialog{position:relative;display:flex;max-width:96vw;max-height:94vh;flex-direction:column;align-items:center;gap:10px}
+.image-lightbox-dialog img{display:block;max-width:94vw;max-height:86vh;object-fit:contain;border:1px solid #42465a;border-radius:10px;box-shadow:0 20px 80px #000b}
+.image-lightbox-dialog>span{max-width:80vw;overflow:hidden;color:#c4cada;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.image-lightbox-close{position:absolute;z-index:1;top:10px;right:10px;display:grid;width:34px;height:34px;place-items:center;border:1px solid #555b70;border-radius:50%;background:#171b28dd;color:#fff;font-size:23px;cursor:pointer}
+.image-lightbox-close:hover{background:#34304c;border-color:#9a8fe3}
+@media(max-width:720px){.image-lightbox-overlay{padding:12px}.image-lightbox-dialog img{max-width:96vw;max-height:82vh}}
