@@ -123,7 +123,10 @@ _RICH_CONTENT_GUIDANCE = (
     'A geometry example is {"title":"Triangle","shapes":[{"type":"line","x1":80,"y1":220,"x2":320,"y2":220},{"type":"line","x1":80,"y1":220,"x2":200,"y2":40},{"type":"line","x1":200,"y1":40,"x2":320,"y2":220}]}. '
     "Use fenced geometry blocks with JSON for simple labelled point, line, circle, rectangle and polygon diagrams; "
     "coordinates are in a 0–1000 canvas. Prefer Mermaid for complex flowcharts and geometry for mathematical sketches. "
-    "Use visuals selectively alongside explanatory text, never invent data, and never emit HTML, JavaScript or raw SVG."
+    "Use visuals selectively alongside explanatory text, never invent data, and never emit HTML, JavaScript or raw SVG. "
+    "Choose the visual format automatically; never ask the user to select a diagram, chart or table mode. "
+    "When relationships, comparisons, ancestry or multi-step processes are clearer visually, include a Mermaid flowchart or an appropriate chart alongside the explanation. "
+    "For common-ancestor or taxonomy explanations, use a labelled branching tree; for structured pasted data, preserve rows and columns as a table. "
 )
 
 

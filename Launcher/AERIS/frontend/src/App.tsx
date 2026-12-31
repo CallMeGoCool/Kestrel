@@ -1155,14 +1155,28 @@ function App() {
     if (!rows && plain.includes('\t')) {
       rows = plain.replace(/\r\n?/g, '\n').trimEnd().split('\n').map((line) => line.split('\t'))
     }
-    if (!rows) return
-    event.preventDefault()
-    const tsv = rows.map((row) => row.map((cell) => cell.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')
     const field = event.currentTarget
+    if (rows) {
+      event.preventDefault()
+      const tsv = rows.map((row) => row.map((cell) => cell.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')
+      field.focus()
+      // Keep the source explicit for the model; the renderer turns TSV fences into a table.
+      // Native insertion preserves the textarea's undo stack (Ctrl+Z).
+      document.execCommand('insertText', false, '```tsv\n' + tsv + '\n```')
+      return
+    }
+    const trimmed = plain.trim()
+    const looksLikeMermaid = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram|journey|gantt|pie)\\b/im.test(trimmed)
+    const codeLines = trimmed.split(/\r?\n/)
+    const looksLikeCode = codeLines.length >= 2 && !/^(?:[-*+] |\d+[.)] |[a-zA-Z][.)] )/m.test(trimmed) && (
+      /^(?:import |export |from |def |class |function |const |let |var |interface |type |SELECT |CREATE |INSERT |UPDATE |async |#include|using )/m.test(trimmed)
+      || /[{};]\\s*$/m.test(trimmed) && codeLines.some((line) => /^\\s{2,}\\S/.test(line))
+    )
+    if (!looksLikeMermaid && !looksLikeCode) return
+    event.preventDefault()
+    const language = looksLikeMermaid ? 'mermaid' : /^(?:from |import |def |class )/m.test(trimmed) ? 'python' : /^(?:SELECT |CREATE |INSERT |UPDATE )/im.test(trimmed) ? 'sql' : /^(?:#!.*(?:bash|sh)|echo |cd |npm |git )/m.test(trimmed) ? 'bash' : /^(?:const |let |var |function |export |import |interface |type )/m.test(trimmed) ? 'typescript' : 'text'
     field.focus()
-    // Keep the source explicit for the model; the renderer turns TSV fences into a table.
-    // Native insertion preserves the textarea's undo stack (Ctrl+Z).
-    document.execCommand('insertText', false, '```tsv\n' + tsv + '\n```')
+    document.execCommand('insertText', false, '```' + language + '\n' + trimmed + '\n```')
   }
 
   async function send(contentOverride?: string, persistUserMessage = true) {
