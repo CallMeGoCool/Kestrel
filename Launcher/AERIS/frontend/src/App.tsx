@@ -337,6 +337,7 @@ function App() {
   const lastMessageScrollTopRef = useRef(0)
   const programmaticScrollTargetRef = useRef<number | null>(null)
   const suppressScrollDirectionRef = useRef(false)
+  const scrollDirectionResetTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     try { window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify({ sidebarOpen, inspectorOpen })) } catch { /* Storage may be unavailable in restricted browser contexts. */ }
@@ -757,6 +758,9 @@ function App() {
   }, [messages, busy])
 
   useEffect(() => {
+    if (scrollDirectionResetTimerRef.current !== null) window.clearTimeout(scrollDirectionResetTimerRef.current)
+    scrollDirectionResetTimerRef.current = null
+    suppressScrollDirectionRef.current = false
     lastMessageScrollTopRef.current = 0
     programmaticScrollTargetRef.current = null
     setTopbarHidden(true)
@@ -851,7 +855,7 @@ function App() {
     // overflows. Once it is scrollable, hide the top bar only while the user
     // scrolls down; scrolling up reveals it again, even near the latest message.
     const isScrollable = container.scrollHeight > container.clientHeight + 8
-    if (!isScrollable) {
+    if (!isScrollable && !suppressScrollDirectionRef.current) {
       setTopbarHidden(false)
     } else if (suppressScrollDirectionRef.current) {
       // Ignore the scroll delta caused by the header collapsing after a jump to latest.
@@ -872,6 +876,7 @@ function App() {
     const container = messageScrollRef.current
     if (!container) return
     shouldAutoScrollRef.current = true
+    if (scrollDirectionResetTimerRef.current !== null) window.clearTimeout(scrollDirectionResetTimerRef.current)
     suppressScrollDirectionRef.current = true
     programmaticScrollTargetRef.current = null
     const target = Math.max(0, container.scrollHeight - container.clientHeight)
@@ -879,10 +884,11 @@ function App() {
     lastMessageScrollTopRef.current = container.scrollTop
     setTopbarHidden(true)
     setShowScrollLatest(false)
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+    scrollDirectionResetTimerRef.current = window.setTimeout(() => {
       suppressScrollDirectionRef.current = false
+      scrollDirectionResetTimerRef.current = null
       lastMessageScrollTopRef.current = container.scrollTop
-    }))
+    }, 340)
   }
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
 
