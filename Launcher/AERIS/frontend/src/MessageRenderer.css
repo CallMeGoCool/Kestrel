@@ -103,3 +103,8 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 .aeris-function-note{margin:8px 0 0;color:var(--aeris-rich-muted,#929bad);font-size:9px}
 .aeris-shell[data-theme="light"] .aeris-function-expression code{background:#edf0f6}
 .aeris-shell[data-theme="light"] .aeris-function-controls{background:#edf0f6}
+
+.aeris-geometry-canvas{display:grid;place-items:center;width:100%;min-height:160px;overflow:auto;border:1px solid var(--aeris-rich-border,#343a4b);border-radius:8px;background-image:linear-gradient(to right,#8d92a00b 1px,transparent 1px),linear-gradient(to bottom,#8d92a00b 1px,transparent 1px);background-size:20px 20px}
+.aeris-geometry-canvas svg{display:block;width:100%;max-height:440px}
+.aeris-geometry-canvas text{fill:var(--aeris-rich-text,#e9e6fa);font:12px Inter,"Segoe UI",sans-serif;paint-order:stroke;stroke:var(--aeris-rich-bg,#121620);stroke-width:3px;stroke-linejoin:round}
+.aeris-shell[data-theme="light"] .aeris-geometry-canvas{background-color:#f8f9fc;background-image:linear-gradient(to right,#53617a10 1px,transparent 1px),linear-gradient(to bottom,#53617a10 1px,transparent 1px)}
