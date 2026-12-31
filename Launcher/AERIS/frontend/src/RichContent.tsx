@@ -46,6 +46,62 @@ export function MathExpression({ expression, display = false }: { expression: st
     : <span className="aeris-inline-math" role="math" aria-label={expression} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+
+type GeometryShape =
+  | { type: 'point'; x: number; y: number; label?: string; color?: string }
+  | { type: 'line'; x1: number; y1: number; x2: number; y2: number; label?: string; color?: string }
+  | { type: 'circle'; cx: number; cy: number; r: number; label?: string; color?: string }
+  | { type: 'rect'; x: number; y: number; width: number; height: number; label?: string; color?: string }
+  | { type: 'polygon'; points: Array<{ x: number; y: number }>; label?: string; color?: string }
+type GeometrySpec = { title?: string; width?: number; height?: number; shapes: GeometryShape[] }
+function safeGeometryColor(value: unknown): string {
+  return typeof value === 'string' && /^#[0-9a-f]{3,8}$/i.test(value) ? value : '#8b7cff'
+}
+function validCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000
+}
+function isGeometrySpec(value: unknown): value is GeometrySpec {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const spec = value as Record<string, unknown>
+  if (!Array.isArray(spec.shapes) || spec.shapes.length < 1 || spec.shapes.length > 100) return false
+  return spec.shapes.every((shape) => {
+    if (!shape || typeof shape !== 'object' || Array.isArray(shape)) return false
+    const item = shape as Record<string, unknown>
+    if (item.label !== undefined && (typeof item.label !== 'string' || item.label.length > 80)) return false
+    if (item.color !== undefined && (typeof item.color !== 'string' || !/^#[0-9a-f]{3,8}$/i.test(item.color))) return false
+    if (item.type === 'point') return validCoordinate(item.x) && validCoordinate(item.y)
+    if (item.type === 'line') return [item.x1, item.y1, item.x2, item.y2].every(validCoordinate)
+    if (item.type === 'circle') return validCoordinate(item.cx) && validCoordinate(item.cy) && typeof item.r === 'number' && Number.isFinite(item.r) && item.r > 0 && item.r <= 500
+    if (item.type === 'rect') return validCoordinate(item.x) && validCoordinate(item.y) && typeof item.width === 'number' && item.width > 0 && item.width <= 1000 && typeof item.height === 'number' && item.height > 0 && item.height <= 1000
+    if (item.type === 'polygon') return Array.isArray(item.points) && item.points.length >= 3 && item.points.length <= 50 && item.points.every((point) => !!point && typeof point === 'object' && validCoordinate((point as Record<string, unknown>).x) && validCoordinate((point as Record<string, unknown>).y))
+    return false
+  })
+}
+export function GeometryBlock({ code }: { code: string }) {
+  const parsed = useMemo(() => {
+    if (code.length > 20000) return null
+    try { const value: unknown = JSON.parse(code); return isGeometrySpec(value) ? value : null }
+    catch { return null }
+  }, [code])
+  if (!parsed) return <section className="aeris-rich-card"><div className="aeris-rich-error">Geometry data is invalid. Showing the original source instead.</div><pre className="aeris-rich-source">{code}</pre></section>
+  const width = Math.min(1000, Math.max(100, parsed.width ?? 640))
+  const height = Math.min(1000, Math.max(100, parsed.height ?? 400))
+  return <section className="aeris-rich-card aeris-geometry-card" aria-label={parsed.title ?? 'Geometry diagram'}>
+    {parsed.title && <h4 className="aeris-chart-title">{parsed.title}</h4>}
+    <div className="aeris-geometry-canvas"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={parsed.title ?? 'Geometry diagram'}>
+      {parsed.shapes.map((shape, index) => {
+        const color = safeGeometryColor(shape.color)
+        const label = shape.label
+        if (shape.type === 'point') return <g key={index}><circle cx={shape.x} cy={shape.y} r="5" fill={color}/>{label && <text x={shape.x + 9} y={shape.y - 9}>{label}</text>}</g>
+        if (shape.type === 'line') return <g key={index}><line x1={shape.x1} y1={shape.y1} x2={shape.x2} y2={shape.y2} stroke={color} strokeWidth="2.5"/>{label && <text x={(shape.x1 + shape.x2) / 2 + 5} y={(shape.y1 + shape.y2) / 2 - 7}>{label}</text>}</g>
+        if (shape.type === 'circle') return <g key={index}><circle cx={shape.cx} cy={shape.cy} r={shape.r} fill={color} fillOpacity=".12" stroke={color} strokeWidth="2.5"/>{label && <text x={shape.cx} y={shape.cy - shape.r - 8} textAnchor="middle">{label}</text>}</g>
+        if (shape.type === 'rect') return <g key={index}><rect x={shape.x} y={shape.y} width={shape.width} height={shape.height} fill={color} fillOpacity=".12" stroke={color} strokeWidth="2.5" rx="5"/>{label && <text x={shape.x + shape.width / 2} y={shape.y + shape.height / 2} textAnchor="middle">{label}</text>}</g>
+        return <g key={index}><polygon points={shape.points.map((point) => point.x + ',' + point.y).join(' ')} fill={color} fillOpacity=".14" stroke={color} strokeWidth="2.5"/>{label && <text x={shape.points.reduce((sum, point) => sum + point.x, 0) / shape.points.length} y={shape.points.reduce((sum, point) => sum + point.y, 0) / shape.points.length} textAnchor="middle">{label}</text>}</g>
+      })}
+    </svg></div>
+  </section>
+}
+
 let mermaidConfigured = false
 export function MermaidBlock({ code }: { code: string }) {
   const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
