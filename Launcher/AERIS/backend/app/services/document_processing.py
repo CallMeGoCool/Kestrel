@@ -374,16 +374,19 @@ def extract_document_text(path: str | Path) -> str:
             # Decode source bytes directly so CRLF/LF line endings and indentation
             # survive; do not normalize or reformat the original source.
             result = source.read_bytes().decode("utf-8-sig")
-        elif suffix in {".txt", ".md", ".csv", ".json", ".xml"}:
+        elif suffix in {".txt", ".md", ".csv", ".tsv", ".json", ".xml"}:
             raw = source.read_text(encoding="utf-8-sig", errors="replace")
             if suffix == ".json":
                 try:
                     raw = json.dumps(json.loads(raw), ensure_ascii=False, indent=2)
                 except json.JSONDecodeError:
                     pass
-            elif suffix == ".csv":
-                rows = list(csv.reader(io.StringIO(raw)))
-                raw = "\n".join(" | ".join(row) for row in rows)
+            elif suffix in {".csv", ".tsv"}:
+                delimiter = "\t" if suffix == ".tsv" else ","
+                rows = list(csv.reader(io.StringIO(raw), delimiter=delimiter))
+                raw = "[Tabular data represented as JSON row arrays; each array preserves cell boundaries and empty cells.]\n" + "\n".join(
+                    json.dumps(row, ensure_ascii=False) for row in rows
+                )
             elif suffix == ".xml":
                 raw = _xml_text(raw.encode("utf-8"))
             result = raw
@@ -779,7 +782,11 @@ def _transcribe_video_audio(path: str | Path) -> str | None:
         return "[Video audio was detected but could not be prepared for transcription.]"
 
 
-def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[str, list[str]]:
+def prepare_chat_attachments(
+    items: list[dict[str, Any]],
+    query: str,
+    selected_tables: dict[str, str] | None = None,
+) -> tuple[str, list[str]]:
     """Return bounded text context and ordered image/video-frame payloads for Ollama."""
     documents: list[str] = []
     images: list[str] = []
@@ -789,6 +796,25 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
         path = item.get("storage_path")
         name = item.get("original_name") or "attachment"
         suffix = Path(name).suffix.lower()
+        selected_table = (selected_tables or {}).get(str(item.get("id") or ""))
+        if selected_table:
+            try:
+                selection_data = json.loads(selected_table)
+            except json.JSONDecodeError as exc:
+                raise AttachmentProcessingError("The selected table range is not valid structured data.") from exc
+            if (
+                suffix not in {".csv", ".tsv"}
+                or not isinstance(selection_data, dict)
+                or selection_data.get("type") != "aeris.table-selection.v1"
+                or not isinstance(selection_data.get("ranges"), list)
+                or not selection_data["ranges"]
+            ):
+                raise AttachmentProcessingError("A table selection must reference a CSV/TSV attachment and contain valid selected ranges.")
+            documents.append(
+                f"[User-selected table cells from {name}; only the selected ranges are supplied below.]\n"
+                + json.dumps(selection_data, ensure_ascii=False)
+            )
+            continue
         if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
             if len(images) >= MAX_IMAGES_PER_MESSAGE:
                 raise AttachmentProcessingError(
