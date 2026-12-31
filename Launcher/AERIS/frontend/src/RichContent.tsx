@@ -11,8 +11,9 @@ import 'katex/dist/katex.min.css'
 const COLORS = ['#8b7cff', '#35b8a5', '#f0a35e', '#e477a6', '#6da8e8', '#b3a0e8']
 type ChartRow = Record<string, string | number>
 type ChartSeries = { key: string; name?: string; color?: string }
+type FunctionParameter = { key: string; label?: string; min: number; max: number; step?: number; default: number }
 type ChartSpec = {
-  type: 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'radar' | 'venn'
+  type: 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'radar' | 'venn' | 'function'
   title?: string
   data?: ChartRow[]
   xKey?: string
@@ -22,6 +23,11 @@ type ChartSpec = {
   series?: ChartSeries[]
   sets?: { name: string; count?: number }[]
   overlap?: string
+  expression?: string
+  xMin?: number
+  xMax?: number
+  samples?: number
+  parameters?: FunctionParameter[]
 }
 
 export function MathExpression({ expression, display = false }: { expression: string; display?: boolean }) {
@@ -106,8 +112,141 @@ function isChartSpec(value: unknown): value is ChartSpec {
   if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
   if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
   if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
+  if (spec.type === 'function') {
+    if (typeof spec.expression !== 'string' || !spec.expression.trim() || spec.expression.length > 300) return false
+    if (spec.xMin !== undefined && typeof spec.xMin !== 'number') return false
+    if (spec.xMax !== undefined && typeof spec.xMax !== 'number') return false
+    if (spec.xMin !== undefined && spec.xMax !== undefined && spec.xMin >= spec.xMax) return false
+    if (spec.parameters !== undefined && (!Array.isArray(spec.parameters) || spec.parameters.length > 3 || !spec.parameters.every((item) => !!item && typeof item === 'object' && /^[a-z][a-z0-9_]{0,7}$/i.test((item as Record<string, unknown>).key as string) && ['min', 'max', 'default'].every((key) => typeof (item as Record<string, unknown>)[key] === 'number') && Number((item as Record<string, unknown>).min) < Number((item as Record<string, unknown>).max) && Number((item as Record<string, unknown>).default) >= Number((item as Record<string, unknown>).min) && Number((item as Record<string, unknown>).default) <= Number((item as Record<string, unknown>).max)))) return false
+    return true
+  }
   return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100 && spec.data.every((row) => !!row && typeof row === 'object' && !Array.isArray(row) && Object.values(row).every((item) => typeof item === 'string' || typeof item === 'number'))
 }
+type NumericExpression = (variables: Record<string, number>) => number
+function compileNumericExpression(source: string, allowed: Set<string>): NumericExpression {
+  const tokens = source.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/^(),]/g) ?? []
+  if (!tokens.length || tokens.length > 100 || tokens.join('').replace(/\s/g, '') !== source.replace(/\s/g, '')) throw new Error('Unsupported expression syntax.')
+  let index = 0
+  const peek = () => tokens[index]
+  const take = () => tokens[index++]
+  const functions: Record<string, (value: number) => number> = {
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, sqrt: Math.sqrt, abs: Math.abs,
+    ln: Math.log, log: Math.log10, exp: Math.exp, floor: Math.floor, ceil: Math.ceil,
+  }
+  function primary(): NumericExpression {
+    const token = take()
+    if (!token) throw new Error('Incomplete expression.')
+    if (token === '(') {
+      const value = additive()
+      if (take() !== ')') throw new Error('Missing closing parenthesis.')
+      return value
+    }
+    if (/^(?:\d|\.)/.test(token)) {
+      const value = Number(token)
+      if (!Number.isFinite(value)) throw new Error('Invalid number.')
+      return () => value
+    }
+    if (/^[A-Za-z_]/.test(token)) {
+      if (peek() === '(' && functions[token]) {
+        take()
+        const argument = additive()
+        if (take() !== ')') throw new Error('Function calls accept one argument.')
+        const fn = functions[token]
+        return (variables) => fn(argument(variables))
+      }
+      if (token === 'pi') return () => Math.PI
+      if (token === 'e') return () => Math.E
+      if (!allowed.has(token)) throw new Error('Unknown variable: ' + token)
+      return (variables) => variables[token] ?? 0
+    }
+    throw new Error('Unexpected token: ' + token)
+  }
+  function unary(): NumericExpression {
+    if (peek() === '+') { take(); return unary() }
+    if (peek() === '-') { take(); const value = unary(); return (variables) => -value(variables) }
+    return primary()
+  }
+  function power(): NumericExpression {
+    const left = unary()
+    if (peek() === '^' || peek() === '**') {
+      take()
+      const right = power()
+      return (variables) => Math.pow(left(variables), right(variables))
+    }
+    return left
+  }
+  function multiplicative(): NumericExpression {
+    let left = power()
+    while (peek() === '*' || peek() === '/') {
+      const operator = take()
+      const previous = left
+      const right = power()
+      left = operator === '*' ? (variables) => previous(variables) * right(variables) : (variables) => previous(variables) / right(variables)
+    }
+    return left
+  }
+  function additive(): NumericExpression {
+    let left = multiplicative()
+    while (peek() === '+' || peek() === '-') {
+      const operator = take()
+      const previous = left
+      const right = multiplicative()
+      left = operator === '+' ? (variables) => previous(variables) + right(variables) : (variables) => previous(variables) - right(variables)
+    }
+    return left
+  }
+  const expression = additive()
+  if (index !== tokens.length) throw new Error('Unexpected token: ' + peek())
+  return expression
+}
+
+function FunctionPlot({ spec }: { spec: ChartSpec }) {
+  const parameters = spec.parameters ?? []
+  const [values, setValues] = useState<Record<string, number>>(() => Object.fromEntries(parameters.map((item) => [item.key, item.default])))
+  const compiled = useMemo(() => {
+    try { return { fn: compileNumericExpression(spec.expression ?? '', new Set(['x', ...parameters.map((item) => item.key)])), error: '' } }
+    catch (reason) { return { fn: null, error: reason instanceof Error ? reason.message : 'Invalid expression.' } }
+  }, [spec.expression, parameters.map((item) => item.key).join(',')])
+  const data = useMemo(() => {
+    if (!compiled.fn) return []
+    const min = spec.xMin ?? -10
+    const max = spec.xMax ?? 10
+    const count = Math.min(401, Math.max(40, spec.samples ?? 180))
+    const rows: Array<{ x: number; y: number }> = []
+    for (let index = 0; index <= count; index += 1) {
+      const x = min + (max - min) * index / count
+      try {
+        const y = compiled.fn({ x, ...values })
+        rows.push({ x, y: Number.isFinite(y) && Math.abs(y) < 1e9 ? y : Number.NaN })
+      } catch { rows.push({ x, y: Number.NaN }) }
+    }
+    return rows
+  }, [compiled, spec.xMin, spec.xMax, spec.samples, values])
+  return <section className="aeris-rich-card aeris-chart-card aeris-function-plot" aria-label="Interactive function plot">
+    {spec.title && <h4 className="aeris-chart-title">{spec.title}</h4>}
+    <div className="aeris-function-expression"><span>y =</span> <code>{spec.expression}</code></div>
+    {compiled.error
+      ? <div className="aeris-rich-error">Could not plot this expression: {compiled.error}</div>
+      : <div className="aeris-chart-canvas"><ResponsiveContainer width="100%" height={280}>
+          <LineChart data={data} margin={{ top: 12, right: 16, bottom: 18, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--aeris-chart-grid, #36394a)" />
+            <XAxis type="number" dataKey="x" domain={[spec.xMin ?? -10, spec.xMax ?? 10]} stroke="var(--aeris-chart-axis, #9296aa)" />
+            <YAxis stroke="var(--aeris-chart-axis, #9296aa)" />
+            <Tooltip contentStyle={{ background: 'var(--aeris-chart-tooltip-bg, #171b28)', border: '1px solid var(--aeris-chart-border, #3c4055)', borderRadius: 8, color: 'var(--aeris-chart-text, #e9e7f5)' }} />
+            <Line type="monotone" dataKey="y" stroke={COLORS[0]} strokeWidth={2.5} dot={false} connectNulls={false} />
+          </LineChart>
+        </ResponsiveContainer></div>}
+    {parameters.length > 0 && <div className="aeris-function-controls">
+      {parameters.map((item) => <label key={item.key}>
+        <span>{item.label ?? item.key} <strong>{(values[item.key] ?? item.default).toFixed(2)}</strong></span>
+        <input type="range" min={item.min} max={item.max} step={item.step ?? (item.max - item.min) / 100} value={values[item.key] ?? item.default} onChange={(event) => setValues((previous) => ({ ...previous, [item.key]: Number(event.target.value) }))} />
+      </label>)}
+      <button type="button" onClick={() => setValues(Object.fromEntries(parameters.map((item) => [item.key, item.default])))}>Reset parameters</button>
+    </div>}
+    <p className="aeris-function-note">Adjust the controls to explore the curve. All calculations run locally in your browser.</p>
+  </section>
+}
+
 export function ChartBlock({ code }: { code: string }) {
   const parsed = useMemo(() => {
     if (code.length > 30000) return null
@@ -118,6 +257,7 @@ export function ChartBlock({ code }: { code: string }) {
     <div className="aeris-rich-error">Chart data is invalid. Showing the original source instead.</div>
     <pre className="aeris-rich-source"><code>{code}</code></pre>
   </section>
+  if (parsed.type === 'function') return <FunctionPlot spec={parsed} />
   if (parsed.type === 'venn') return <section className="aeris-rich-card aeris-chart-card">
     {parsed.title && <h4 className="aeris-chart-title">{parsed.title}</h4>}<VennDiagram spec={parsed} />
   </section>
