@@ -53,7 +53,7 @@ class FileStorageTests(unittest.TestCase):
                         path=self.db, data_root=self.data_root)
 
     def test_accepts_utf8_source_code_and_keeps_env_files_blocked(self):
-        source = b"def total(a, b):\\r\\n    return a + b\\r\\n"
+        source = b"def total(a, b):\r\n    return a + b\r\n"
         item = save_upload(
             self.conversation["id"], "calculator.py", source,
             "text/x-python", path=self.db, data_root=self.data_root,
