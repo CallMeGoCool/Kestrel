@@ -960,3 +960,22 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell .composer-live-preview .aeris-table-widget{max-width:100%;margin:3px 0}
 .aeris-shell .composer-live-preview .aeris-md-list{margin:3px 0;padding-left:22px}
 .aeris-shell[data-theme="light"] .composer-live-preview{background:color-mix(in srgb,var(--aeris-accent) 4%,#fff)}
+
+
+/* Structured composer blocks replace raw fenced source with focused previews. */
+.aeris-shell .composer-structured-card{min-width:0;max-width:100%;margin:7px 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--aeris-accent) 4%,var(--panel2));}
+.aeris-shell .composer-table-card{overflow:auto;max-height:230px}
+.aeris-shell .composer-table-card .aeris-table-wrap{margin:0;max-height:210px}
+.aeris-shell .composer-code-heading,.aeris-shell .composer-visual-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;color:var(--aeris-accent);font-size:9px;font-weight:700;letter-spacing:.7px}
+.aeris-shell .composer-code-heading small,.aeris-shell .composer-visual-toggle small{color:var(--muted);font-size:9px;font-weight:500;letter-spacing:0}
+.aeris-shell .composer-code-card .aeris-code-block{margin:0;max-height:190px;overflow:auto}
+.aeris-shell .composer-visual-card{padding:0;overflow:hidden}
+.aeris-shell .composer-visual-toggle{width:100%;margin:0;padding:9px 11px;border:0;background:transparent;text-align:left;cursor:pointer}
+.aeris-shell .composer-visual-toggle>span:first-child{display:flex;flex-direction:column;gap:3px}
+.aeris-shell .composer-visual-toggle>span:last-child{color:var(--muted);font-size:9px;font-weight:500;letter-spacing:0}
+.aeris-shell .composer-visual-content{max-height:88px;overflow:hidden;padding:0 10px 8px;opacity:.78}
+.aeris-shell .composer-visual-card.expanded .composer-visual-content{max-height:240px;overflow:auto;opacity:1}
+.aeris-shell .composer-visual-content .aeris-mermaid,.aeris-shell .composer-visual-content .aeris-chart,.aeris-shell .composer-visual-content .aeris-geometry{max-height:210px}
+.aeris-shell .composer-prefix-preview{margin:4px 0 6px;font-size:11px}
+.aeris-shell .composer-box:has(.composer-structured-card)>textarea{min-height:30px;max-height:110px;padding-top:7px}
+.aeris-shell .composer-box:has(.composer-structured-card)>textarea::placeholder{color:var(--muted);font-size:10px}

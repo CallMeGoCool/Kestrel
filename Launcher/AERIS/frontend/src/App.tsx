@@ -132,6 +132,42 @@ function fileExtension(filename: string) {
   return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
 }
 
+type ComposerFence = { language: string; source: string; raw: string; before: string; after: string }
+function findComposerFence(value: string): ComposerFence | null {
+  const match = /(^|\\n)(`{3,})([\\w+-]*)[^\\S\\r\\n]*\\r?\\n([\\s\\S]*?)\\r?\\n\\2(?=\\s*(?:\\n|$))/m.exec(value)
+  if (!match) return null
+  const start = match.index + match[1].length
+  const end = match.index + match[0].length
+  return {
+    language: (match[3] || 'text').toLowerCase(),
+    source: match[4] ?? '',
+    raw: match[0].slice(match[1].length),
+    before: value.slice(0, start),
+    after: value.slice(end).replace(/^\\r?\\n/, ''),
+  }
+}
+function replaceComposerFenceSuffix(block: ComposerFence, suffix: string) {
+  return block.before + block.raw + (suffix ? '\\n' + suffix : '')
+}
+function ComposerBlockPreview({ block }: { block: ComposerFence }) {
+  const [expanded, setExpanded] = useState(false)
+  const language = block.language
+  const isTable = ['tsv', 'csv', 'tab-separated', 'tab-separated-values'].includes(language)
+  const isVisual = ['mermaid', 'chart', 'aeris-chart', 'geometry', 'aeris-geometry'].includes(language)
+  if (isTable) return <div className="composer-structured-card composer-table-card"><MessageRenderer content={block.raw} /></div>
+  if (isVisual) return <div className={'composer-structured-card composer-visual-card' + (expanded ? ' expanded' : '')}>
+    <button type="button" className="composer-visual-toggle" onClick={() => setExpanded((value) => !value)}>
+      <span><strong>{language === 'mermaid' ? 'Diagram' : language.includes('geometry') ? 'Geometry' : 'Chart'}</strong><small>Structured preview</small></span>
+      <span>{expanded ? 'Collapse' : 'Expand preview'} ▾</span>
+    </button>
+    <div className="composer-visual-content"><MessageRenderer content={block.raw} /></div>
+  </div>
+  return <div className="composer-structured-card composer-code-card">
+    <div className="composer-code-heading"><span>{language === 'text' ? 'Code' : language.toUpperCase()}</span><small>Code preview</small></div>
+    <CodePreview code={block.source} language={language} />
+  </div>
+}
+
 function findDraftEquation(value: string): { expression: string; display: boolean } | null {
   const patterns: { pattern: RegExp; display: boolean }[] = [
     { pattern: /\\\[([\s\S]{1,8000}?)\\\]/, display: true },
@@ -1127,6 +1163,15 @@ function App() {
     }
     const html = event.clipboardData.getData('text/html')
     const plain = event.clipboardData.getData('text/plain')
+    // Preserve fenced source as structured content; the composer presents a
+    // rendered block and a separate continuation field instead of raw fences.
+    if (/^\\s*`{3,}[\\w+-]*\\s*\\n[\\s\\S]*?\\n`{3,}\\s*$/.test(plain.trim())) {
+      event.preventDefault()
+      const field = event.currentTarget
+      field.focus()
+      document.execCommand('insertText', false, plain.trim())
+      return
+    }
     let rows: string[][] | null = null
     if (html && /<table[\s>]/i.test(html)) {
       try {
@@ -1782,7 +1827,15 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onPaste={handleComposerPaste} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{draftEquation && <div className="composer-equation-preview"><span>Equation preview · original LaTeX will be sent</span><MathExpression expression={draftEquation.expression} display={draftEquation.display} /></div>}{draftHasStructuredPreview && <div className="composer-live-preview" aria-label="Formatted message preview"><span className="composer-preview-label">Formatted preview</span><MessageRenderer content={draft} /></div>}{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} onTableSelection={(selection) => setPendingAttachments((items) => items.map((entry) => entry.file === item.file ? { ...entry, tableSelection: selection?.json } : entry))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} />{(() => {
+                  const block = findComposerFence(draft)
+                  const continuation = block ? block.after : draft
+                  return <>
+                    {block && block.before.trim() && <div className="composer-prefix-preview"><MessageRenderer content={block.before} /></div>}
+                    {block && <ComposerBlockPreview block={block} />}
+                    <textarea ref={textareaRef} value={continuation} onChange={(event) => setDraft(block ? replaceComposerFenceSuffix(block, event.target.value) : event.target.value)} onPaste={handleComposerPaste} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (block ? 'Shift + Enter to continue below…' : imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={block ? 1 : 2} disabled={connection !== 'online' || busy || !model} />
+                  </>
+                })()}{draftEquation && <div className="composer-equation-preview"><span>Equation preview · original LaTeX will be sent</span><MathExpression expression={draftEquation.expression} display={draftEquation.display} /></div>}{draftHasStructuredPreview && !findComposerFence(draft) && <div className="composer-live-preview" aria-label="Formatted message preview"><span className="composer-preview-label">Formatted preview</span><MessageRenderer content={draft} /></div>}{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} onTableSelection={(selection) => setPendingAttachments((items) => items.map((entry) => entry.file === item.file ? { ...entry, tableSelection: selection?.json } : entry))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       {documentsOpen && <div className="documents-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDocumentsOpen(false); setDocumentPreview(null) } }}>
