@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import './MessageRenderer.css'
-import { ChartBlock, MathExpression, MermaidBlock } from './RichContent'
+import { ChartBlock, GeometryBlock, MathExpression, MermaidBlock } from './RichContent'
 import InteractiveTable from './InteractiveTable'
 import StructuredDataBlock from './StructuredDataBlock'
 
@@ -275,6 +275,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       if (language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
       else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
+      else if (language === 'geometry' || language === 'aeris-geometry') nodes.push(<GeometryBlock code={code} key={prefix + '-geometry-' + index} />)
       else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
       continue
     }
