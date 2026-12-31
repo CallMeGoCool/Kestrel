@@ -889,3 +889,21 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell .aeris-diagram-actions button:hover{border-color:var(--aeris-accent);color:var(--aeris-accent)}
 .aeris-shell[data-theme=light] .sidebar-utility-row .sidebar-search-toggle{background:#fff;border-color:#d6dce7;color:#59657a}
 .aeris-shell[data-theme=light] .new-chat-button{background:var(--aeris-accent-soft)}
+
+.aeris-shell .assistant-chip{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .assistant-orb,.aeris-shell .eyebrow .active,.aeris-shell .live-badge{color:var(--aeris-accent)}
+.aeris-shell .message-row.search-match{outline-color:var(--aeris-accent);background:linear-gradient(90deg,var(--aeris-accent-soft),transparent 72%)}
+.aeris-shell .message-row.search-match::after{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .chat-search-bar{border-color:var(--aeris-accent-border)}
+.aeris-shell .chat-search-icon,.aeris-shell .aeris-table-axis-button:hover{color:var(--aeris-accent)}
+.aeris-shell .aeris-md-quote{border-left-color:var(--aeris-accent)}
+.aeris-shell .aeris-inline-code{color:var(--aeris-accent)}
+.aeris-shell .composer-equation-preview{border-color:var(--aeris-accent-border)}
+.aeris-shell .composer-box:focus-within{border-color:var(--aeris-accent)}
+.aeris-shell .send-button{background:var(--aeris-accent);border-color:var(--aeris-accent)}
+.aeris-shell .send-button:hover:not(:disabled){filter:brightness(1.08)}
+.aeris-shell .config-control select:focus,.aeris-shell .thinking-toggle:focus-visible,.aeris-shell .tools-button:focus-visible{border-color:var(--aeris-accent)}
+.aeris-shell .project-navigation-heading button:hover{border-color:var(--aeris-accent);color:var(--aeris-accent)}
+.aeris-shell .conversation-item.selected{background:var(--aeris-accent-soft)}
+.aeris-shell .conversation-glyph{color:var(--aeris-accent)}
+.aeris-shell .aeris-md-table th{border-bottom-color:var(--aeris-accent-border)}
