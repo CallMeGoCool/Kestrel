@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from app.chat.conversations import get_conversation
 from app.services.document_processing import AttachmentProcessingError, extract_document_text
 from app.services.file_storage import (
+    CODE_EXTENSIONS,
     FileUploadError,
     MAX_UPLOAD_BYTES,
     delete_upload,
@@ -77,7 +78,7 @@ def preview_conversation_file(conversation_id: str, file_id: str):
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=f"Could not preview this document: {exc}") from exc
         return {"id": file_id, "filename": filename, "text": text[:60_000]}
-    if suffix in {".txt", ".md", ".csv", ".json", ".xml", ".html"}:
+    if suffix in ({".txt", ".md", ".csv", ".json", ".xml", ".html"} | CODE_EXTENSIONS):
         try:
             text = path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError as exc:
