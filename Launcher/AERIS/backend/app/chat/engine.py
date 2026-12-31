@@ -416,6 +416,20 @@ async def stream_chat(
             + "\n\nUser response conventions: use dd/mm/yyyy dates, hh:mm AM/PM, "
               "metric/SI units (m, cm, km, kg, °C), and Indian number/currency "
               "conventions where appropriate."
+            + "\n\nRICH CHAT CONTENT CAPABILITIES (AERIS renders these locally): "
+              "Use standard LaTeX delimiters for mathematics: $...$ inline and $...$ on separate lines for display equations; "
+              "also support \\(...\\) and \\[...\\]. Write valid, conventional LaTeX rather than Unicode approximations. "
+              "When a diagram materially improves an explanation, include a fenced code block labelled mermaid using Mermaid syntax. "
+              "Use flowcharts for processes, decision trees and ancestry/relationship trees; use sequence, class, state, ER, mindmap, "
+              "timeline or Gantt diagrams when they fit. Do not use HTML, JavaScript, raw SVG, or external image URLs to draw diagrams. "
+              "For quantitative data, include a fenced code block labelled chart containing only valid JSON. Supported types: bar, line, area, pie, "
+              "donut, scatter, radar and venn. Simple chart example: "
+              "{\"type\":\"bar\",\"title\":\"Example\",\"data\":[{\"label\":\"Cats\",\"value\":4},{\"label\":\"Fish\",\"value\":3}]}. "
+              "For multi-series charts use {\"type\":\"line\",\"xKey\":\"month\",\"series\":[{\"key\":\"cats\",\"name\":\"Cats\"}],"
+              "\"data\":[{\"month\":\"Jan\",\"cats\":4}]}. For a Venn diagram use "
+              "{\"type\":\"venn\",\"sets\":[{\"name\":\"Cats\"},{\"name\":\"Fishes\"}],\"overlap\":\"Shared ancestor\"}. "
+              "Keep charts and diagrams grounded in the explanation; never invent numerical data, and prefer a concise text explanation "
+              "alongside visuals. Do not force a visual into every answer. Use only these supported fenced formats; never emit raw HTML."
         )
         if preserve_native_prompt:
             # The context manager moves this into the current user turn so

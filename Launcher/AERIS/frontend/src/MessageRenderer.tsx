@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import './MessageRenderer.css'
+import { ChartBlock, MathExpression, MermaidBlock } from './RichContent'
 
 type ListNode = { ordered: boolean; items: { text: string; continuation: string[]; children: ListNode[] }[] }
 const KEYWORDS: Record<string, string> = {
@@ -133,65 +134,22 @@ function renderInlinePlain(text: string, prefix: string, searchQuery = ''): Reac
   return output
 }
 
-function renderMath(expression: string): string {
-  const symbols: Record<string, string> = {
-    to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔',
-    times: '×', cdot: '·', approx: '≈', leq: '≤', le: '≤',
-    geq: '≥', ge: '≥', neq: '≠', pm: '±', infty: '∞',
-    pi: 'π', alpha: 'α', beta: 'β', theta: 'θ', lambda: 'λ',
-    mu: 'μ', Delta: 'Δ', sigma: 'σ', sum: '∑', int: '∫',
-  }
-  let value = expression.trim()
-  value = value.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
-  value = value.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
-  value = value.replace(/\\(?:text|mathrm)\{([^{}]*)\}/g, '$1')
-  value = value.replace(/\\([A-Za-z]+)\b/g, (match, name: string) => symbols[name] ?? match)
-  return value.replace(/\s+/g, ' ').trim()
-}
 function renderInline(text: string, prefix: string, searchQuery = ''): ReactNode[] {
-  const dollar = String.fromCharCode(36)
-  const openParen = '\\('
-  const closeParen = '\\)'
-  const segments: { value: string; math: boolean }[] = []
-  let cursor = 0
-  while (cursor < text.length) {
-    const dollarIndex = text.indexOf(dollar, cursor)
-    const parenIndex = text.indexOf(openParen, cursor)
-    const candidates = [dollarIndex, parenIndex].filter((value) => value >= 0)
-    if (!candidates.length) {
-      segments.push({ value: text.slice(cursor), math: false })
-      break
-    }
-    const startIndex = Math.min(...candidates)
-    if (startIndex > cursor) segments.push({ value: text.slice(cursor, startIndex), math: false })
-    if (startIndex === dollarIndex) {
-      const double = text.startsWith(dollar + dollar, startIndex)
-      const marker = double ? dollar + dollar : dollar
-      const endIndex = text.indexOf(marker, startIndex + marker.length)
-      if (endIndex < 0) {
-        segments.push({ value: text.slice(startIndex), math: false })
-        break
-      }
-      segments.push({ value: text.slice(startIndex + marker.length, endIndex), math: true })
-      cursor = endIndex + marker.length
-    } else {
-      const endIndex = text.indexOf(closeParen, startIndex + openParen.length)
-      if (endIndex < 0) {
-        segments.push({ value: text.slice(startIndex), math: false })
-        break
-      }
-      segments.push({ value: text.slice(startIndex + openParen.length, endIndex), math: true })
-      cursor = endIndex + closeParen.length
-    }
-  }
+  const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$\$(?!\$)[^\n]+?\$\$|(?<!\\)\$(?!\$)(?:\\.|[^$\n])+?\$(?!\$)|\\\([\s\S]+?\\\))/g
   const output: ReactNode[] = []
-  segments.forEach((segment, index) => {
-    if (segment.math) {
-      output.push(<span className="aeris-inline-math" key={prefix + '-math-' + index}>{renderMath(segment.value)}</span>)
-    } else {
-      output.push(...renderInlinePlain(segment.value, prefix + '-text-' + index, searchQuery))
-    }
-  })
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > last) output.push(...renderInlinePlain(text.slice(last, match.index), prefix + '-plain-' + last, searchQuery))
+    const token = match[0]
+    const display = token.startsWith('$$') || token.startsWith('\\[')
+    const expression = token.startsWith('$$') ? token.slice(2, -2)
+      : token.startsWith('\\[') ? token.slice(2, -2)
+        : token.startsWith('\\(') ? token.slice(2, -2) : token.slice(1, -1)
+    output.push(<MathExpression expression={expression} display={display} key={prefix + '-math-' + match.index} />)
+    last = match.index + token.length
+  }
+  if (last < text.length) output.push(...renderInlinePlain(text.slice(last), prefix + '-plain-' + last, searchQuery))
   return output
 }
 
@@ -205,7 +163,7 @@ function isBlockStart(lines: string[], index: number) {
   const line = lines[index] ?? ''
   return /^\s{0,3}(\x60{3,}|~{3,})/.test(line) || /^\s{0,3}#{1,6}\s/.test(line) || /^\s{0,3}>\s?/.test(line)
     || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line) || /^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)
-    || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
+    || line.trimStart().startsWith('$') || line.trimStart().startsWith('\\[') || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
 }
 function parseList(lines: string[], start: number): { node: ListNode; next: number } {
   const first = lines[start].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)!
@@ -261,6 +219,33 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
   while (index < sourceLines.length) {
     const line = sourceLines[index]
     if (!line.trim()) { index += 1; continue }
+    const displayMath = line.match(/^\s{0,3}(\$\$|\\\[)\s*(.*)$/)
+    if (displayMath) {
+      const opening = displayMath[1]
+      const closing = opening === '$$' ? '$$' : '\\]'
+      let expression = displayMath[2] ?? ''
+      const closeAt = expression.indexOf(closing)
+      if (closeAt >= 0) {
+        expression = expression.slice(0, closeAt)
+        index += 1
+      } else {
+        const parts = [expression]
+        index += 1
+        while (index < sourceLines.length) {
+          const closeIndex = sourceLines[index].indexOf(closing)
+          if (closeIndex >= 0) {
+            parts.push(sourceLines[index].slice(0, closeIndex))
+            index += 1
+            break
+          }
+          parts.push(sourceLines[index])
+          index += 1
+        }
+        expression = parts.join('\n')
+      }
+      nodes.push(<MathExpression expression={expression.trim()} display key={prefix + '-display-math-' + index} />)
+      continue
+    }
     const fence = line.match(/^\s{0,3}(\x60{3,}|~{3,})\s*([^\s\x60]*)?.*$/)
     if (fence) {
       const codeLines: string[] = []
@@ -268,7 +253,11 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       const close = new RegExp('^\\s{0,3}' + fence[1][0] + '{' + fence[1].length + ',}\\s*$')
       while (index < sourceLines.length && !close.test(sourceLines[index])) { codeLines.push(sourceLines[index]); index += 1 }
       if (index < sourceLines.length) index += 1
-      nodes.push(<CodeBlock code={codeLines.join('\n')} language={fence[2] ?? ''} key={prefix + '-code-' + index}/>)
+      const code = codeLines.join('\n')
+      const language = (fence[2] ?? '').toLowerCase()
+      if (language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
+      else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
+      else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
       continue
     }
     const heading = line.match(/^\s{0,3}(#{1,6})\s+(.*)$/)

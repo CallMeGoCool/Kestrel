@@ -51,6 +51,6 @@ jobs:
           cache: "npm"
           cache-dependency-path: Launcher/AERIS/frontend/package-lock.json
       - name: Install frontend dependencies
-        run: npm ci
+        run: npm install
       - name: Type-check and build frontend
         run: npm run build
