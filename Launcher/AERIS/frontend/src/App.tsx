@@ -380,7 +380,7 @@ function App() {
   const pendingVideoCount = pendingAttachments.filter((item) => VIDEO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))).length
   const pendingAudioCount = pendingAttachments.filter((item) => AUDIO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))).length
   const draftEquation = findDraftEquation(draft)
-  const draftHasStructuredPreview = /\x60{3,}(?:tsv|tab-separated|tab-separated-values|mermaid|chart|aeris-chart|geometry|aeris-geometry|json|yaml|yml)\\b/i.test(draft) || /(?:^|\\n)\\s*(?:[-+*]\\s+|\\d+[.)]\\s+|[a-zA-Z][.)]\\s+)/m.test(draft) || /(?:^|\\n)\\s*\\|?.+\\|.+(?:\\n)\\s*\\|?[-:| ]+\\|/m.test(draft)
+  const draftHasStructuredPreview = /\x60{3,}(?:tsv|tab-separated|tab-separated-values|mermaid|chart|aeris-chart|geometry|aeris-geometry|json|yaml|yml)\b/i.test(draft) || /(?:^|\n)\s*(?:[-+*]\s+|\d+[.)]\s+|[a-zA-Z][.)]\s+)/m.test(draft) || /(?:^|\n)\s*\|?.+\|.+(?:\n)\s*\|?[-:| ]+\|/m.test(draft)
   const architecture = selected?.metadata?.architecture ?? {}
   const modelMax = useMemo(() => {
     const entry = Object.entries(architecture).find(([key]) => key.endsWith('.context_length'))
