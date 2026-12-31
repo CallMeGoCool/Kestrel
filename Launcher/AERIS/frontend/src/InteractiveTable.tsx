@@ -75,6 +75,7 @@ export default function InteractiveTable({
 
   function buildSelection(rangesToSerialize: Range[]): InteractiveTableSelection | null {
     if (!rangesToSerialize.length) return null
+    const selected = new Set<string>()
     const blocks = rangesToSerialize.map((range) => {
       const columnIndexes = Array.from({ length: Math.max(0, range.right - range.left + 1) }, (_, index) => range.left + index)
       const selectedRows = Array.from({ length: Math.max(0, range.bottom - Math.max(0, range.top) + 1) }, (_, index) => Math.max(0, range.top) + index)
@@ -83,6 +84,9 @@ export default function InteractiveTable({
         row: row + 1,
         cells: columnIndexes.map((column) => rows[row]?.[column] ?? ''),
       }))
+      for (let row = range.top; row <= range.bottom; row += 1) {
+        for (let column = range.left; column <= range.right; column += 1) selected.add(row + ':' + column)
+      }
       const tsvLines = range.top >= 0
         ? [headerValues, ...values.map((entry) => entry.cells)]
         : [...(range.top === -1 ? [headerValues] : []), ...values.map((entry) => entry.cells)]
@@ -91,16 +95,15 @@ export default function InteractiveTable({
         column_indexes: columnIndexes.map((column) => column + 1),
         headers: headerValues,
         rows: values,
-        tsv: tsvLines.map((line) => line.map((value) => value.replace(/\\t/g, ' ').replace(/\\r?\\n/g, ' ')).join('\\t')).join('\\n'),
+        tsv: tsvLines.map((line) => line.map((value) => value.replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t')).join('\n'),
       }
     })
     return {
       json: JSON.stringify({ type: 'aeris.table-selection.v1', ranges: blocks }),
-      tsv: blocks.map((block) => block.tsv).join('\\n\\n'),
-      cellCount: selectedCells.size,
+      tsv: blocks.map((block) => block.tsv).join('\n\n'),
+      cellCount: selected.size,
     }
   }
-
 
   function startSelection(cell: Cell, event: PointerEvent<HTMLElement>) {
     if (event.button !== 0) return
