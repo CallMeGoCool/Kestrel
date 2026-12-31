@@ -203,10 +203,11 @@ function compileNumericExpression(source: string, allowed: Set<string>): Numeric
 function FunctionPlot({ spec }: { spec: ChartSpec }) {
   const parameters = spec.parameters ?? []
   const [values, setValues] = useState<Record<string, number>>(() => Object.fromEntries(parameters.map((item) => [item.key, item.default])))
+  useEffect(() => setValues(Object.fromEntries(parameters.map((item) => [item.key, item.default]))), [parameters])
   const compiled = useMemo(() => {
     try { return { fn: compileNumericExpression(spec.expression ?? '', new Set(['x', ...parameters.map((item) => item.key)])), error: '' } }
     catch (reason) { return { fn: null, error: reason instanceof Error ? reason.message : 'Invalid expression.' } }
-  }, [spec.expression, parameters.map((item) => item.key).join(',')])
+  }, [spec.expression, parameters])
   const data = useMemo(() => {
     if (!compiled.fn) return []
     const min = spec.xMin ?? -10
