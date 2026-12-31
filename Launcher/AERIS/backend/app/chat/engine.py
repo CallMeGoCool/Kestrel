@@ -109,11 +109,18 @@ _RICH_CONTENT_INTENT = re.compile(
 )
 _RICH_CONTENT_GUIDANCE = (
     "Local rich output: KaTeX supports $...$ inline and \\[...\\] display math. "
-    "Use fenced mermaid blocks for useful diagrams. Use fenced chart blocks with JSON for "
-    "bar, line, area, pie, donut, scatter, radar or venn charts. Simple chart: "
-    '{"type":"bar","data":[{"label":"A","value":2}]}; Venn: '
-    '{"type":"venn","sets":[{"name":"A"},{"name":"B"}],"overlap":"..."} . '
-    "Use visuals selectively, explain them in text, never invent data, and never emit HTML, JavaScript or raw SVG."
+    "Use fenced mermaid blocks for flowcharts, sequence diagrams and process maps. "
+    "Use fenced chart blocks with JSON for bar, line, area, pie, donut, scatter, radar, venn, "
+    "timeline, function plots, calculators and unit converters. Examples: "
+    '{"type":"bar","data":[{"label":"A","value":2}]}; '
+    '{"type":"venn","sets":[{"name":"Cats"},{"name":"Fish"}],"overlap":"Shared traits"}; '
+    '{"type":"timeline","tasks":[{"name":"Research","start":"2026-01-01","end":"2026-01-05"}]}; '
+    '{"type":"function","expression":"a*x^2","xMin":-5,"xMax":5,"parameters":[{"key":"a","label":"Coefficient","min":-3,"max":3,"default":1}]}; '
+    '{"type":"calculator","expression":"principal*(1+rate/100)^years","parameters":[{"key":"principal","min":1,"max":100000,"default":1000},{"key":"rate","min":0,"max":20,"default":5},{"key":"years","min":1,"max":40,"default":10}]}; '
+    '{"type":"converter","category":"length","initialValue":3,"from":"km","to":"m"}. '
+    "Use fenced geometry blocks with JSON for simple labelled point, line, circle, rectangle and polygon diagrams; "
+    "coordinates are in a 0–1000 canvas. Prefer Mermaid for complex flowcharts and geometry for mathematical sketches. "
+    "Use visuals selectively alongside explanatory text, never invent data, and never emit HTML, JavaScript or raw SVG."
 )
 
 
