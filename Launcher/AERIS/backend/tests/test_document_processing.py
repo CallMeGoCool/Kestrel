@@ -91,8 +91,30 @@ class DocumentProcessingTests(unittest.TestCase):
                 '<worksheet xmlns="urn:s"><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row></sheetData></worksheet>',
             )
         result = processing.extract_document_text(path)
-        self.assertIn("A1=Revenue", result)
-        self.assertIn("B1=100", result)
+        self.assertIn('"address": "A1", "value": "Revenue"', result)
+        self.assertIn('"address": "B1", "value": "100"', result)
+        self.assertIn("Sheet: Sheet 1", result)
+
+    def test_xlsx_preserves_sheet_names_row_numbers_and_empty_cells(self):
+        path = self.upload_dir / "sparse.xlsx"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(
+                "xl/workbook.xml",
+                '<workbook xmlns="urn:s" xmlns:r="urn:r"><sheets><sheet name="Quarterly Revenue" sheetId="1" r:id="rId1"/></sheets></workbook>',
+            )
+            archive.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<Relationships xmlns="urn:rel"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+            )
+            archive.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<worksheet xmlns="urn:s"><sheetData><row r="4"><c r="A4" t="inlineStr"><is><t>North</t></is></c><c r="C4"><v>42</v></c></row></sheetData></worksheet>',
+            )
+        result = processing.extract_document_text(path)
+        self.assertIn("Sheet: Quarterly Revenue", result)
+        self.assertIn('"row": 4', result)
+        self.assertIn('"address": "B4", "value": ""', result)
+        self.assertIn('"address": "C4", "value": "42"', result)
 
     def test_relevance_selection_prefers_query_matching_chunk(self):
         text = ("Unrelated gardening notes and soil types.\n\n" * 30) + (
