@@ -1,0 +1,83 @@
+import { useState } from 'react'
+import './StructuredDataBlock.css'
+
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
+
+function isContainer(value: JsonValue): value is JsonValue[] | { [key: string]: JsonValue } {
+  return value !== null && typeof value === 'object'
+}
+function countNodes(value: JsonValue, max = 5000): number {
+  const stack: Array<{ value: JsonValue; depth: number }> = [{ value, depth: 0 }]
+  let count = 0
+  while (stack.length) {
+    const current = stack.pop()!
+    count += 1
+    if (count > max || current.depth > 20) return count
+    if (Array.isArray(current.value)) {
+      for (const child of current.value) stack.push({ value: child, depth: current.depth + 1 })
+    } else if (current.value && typeof current.value === 'object') {
+      for (const child of Object.values(current.value)) stack.push({ value: child, depth: current.depth + 1 })
+    }
+  }
+  return count
+}
+function copyText(value: string) {
+  if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(value).catch(() => undefined)
+}
+
+function TreeNode({ name, value, depth = 0 }: { name: string; value: JsonValue; depth?: number }) {
+  const [open, setOpen] = useState(depth === 0)
+  const container = isContainer(value)
+  const entries: Array<[string, JsonValue]> = Array.isArray(value)
+    ? value.map((item, index) => [String(index), item])
+    : container ? Object.entries(value) : []
+  const kind = Array.isArray(value) ? 'Array' : 'Object'
+  const summary = Array.isArray(value) ? entries.length + ' items' : entries.length + ' keys'
+  const scalar = value === null ? 'null' : typeof value === 'string' ? JSON.stringify(value) : String(value)
+  return <div className="aeris-json-node" style={{ '--json-depth': depth } as React.CSSProperties}>
+    <div className="aeris-json-row">
+      {container
+        ? <button type="button" className="aeris-json-toggle" onClick={() => setOpen((current) => !current)} aria-expanded={open} aria-label={(open ? 'Collapse ' : 'Expand ') + name}>{open ? '▾' : '▸'}</button>
+        : <span className="aeris-json-toggle-spacer" />}
+      <span className="aeris-json-key">{name}</span>
+      {container
+        ? <><span className="aeris-json-kind">{kind}</span><span className="aeris-json-summary">{open ? '{' : summary}</span><button type="button" className="aeris-json-copy" onClick={() => copyText(JSON.stringify(value, null, 2))} title={'Copy ' + name}>Copy</button></>
+        : <><span className={'aeris-json-scalar ' + (typeof value)}>{scalar}</span></>}
+    </div>
+    {container && open && <div className="aeris-json-children">
+      {entries.map(([key, child]) => <TreeNode key={key} name={key} value={child} depth={depth + 1} />)}
+      <div className="aeris-json-close">{Array.isArray(value) ? ']' : '}'}</div>
+    </div>}
+  </div>
+}
+
+export default function StructuredDataBlock({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  let parsed: JsonValue | null = null
+  let error = ''
+  if (code.length > 150_000) error = 'This JSON block is too large for the interactive viewer.'
+  else {
+    try {
+      parsed = JSON.parse(code) as JsonValue
+      if (countNodes(parsed) > 5000) error = 'This JSON contains too many nested values for the interactive viewer.'
+    } catch (reason) {
+      error = reason instanceof Error ? reason.message : 'Invalid JSON.'
+    }
+  }
+  if (error || parsed === null && code.trim() !== 'null') {
+    return <div className="aeris-json-fallback">
+      <div className="aeris-json-fallback-label">JSON preview unavailable · source preserved</div>
+      <pre>{code}</pre>
+      {error && <small>{error}</small>}
+    </div>
+  }
+  function copyAll() {
+    copyText(JSON.stringify(parsed, null, 2))
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1400)
+  }
+  return <section className="aeris-json-viewer" aria-label="Interactive JSON viewer">
+    <div className="aeris-json-toolbar"><span>JSON · interactive tree</span><button type="button" onClick={copyAll}>{copied ? 'Copied' : 'Copy JSON'}</button></div>
+    <div className="aeris-json-tree"><TreeNode name="root" value={parsed} /></div>
+  </section>
+}
