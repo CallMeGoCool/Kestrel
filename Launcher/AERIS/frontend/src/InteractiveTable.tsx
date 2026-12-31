@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import './InteractiveTable.css'
 
 type Cell = { row: number; column: number }
@@ -17,7 +17,7 @@ export default function InteractiveTable({
 }: {
   headers: string[]
   rows: string[][]
-  renderCell: (value: string, key: string) => React.ReactNode
+  renderCell: (value: string, key: string) => ReactNode
   label?: string
 }) {
   const columns = headers.length
@@ -28,8 +28,8 @@ export default function InteractiveTable({
   const anchor = useRef<Cell | null>(null)
   const dragging = useRef(false)
   const additive = useRef(false)
-  const rangesRef = useRef<Range[]>([])
-  rangesRef.current = ranges
+  const dragRangeRef = useRef<Range | null>(null)
+  dragRangeRef.current = dragRange
 
   useEffect(() => {
     if (!copied) return
@@ -41,10 +41,10 @@ export default function InteractiveTable({
     const finish = () => {
       if (!dragging.current) return
       dragging.current = false
-      setDragRange((current) => {
-        if (current) setRanges((previous) => additive.current ? [...previous, current] : [current])
-        return null
-      })
+      const current = dragRangeRef.current
+      if (current) setRanges((previous) => additive.current ? [...previous, current] : [current])
+      dragRangeRef.current = null
+      setDragRange(null)
     }
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', finish)
@@ -66,7 +66,7 @@ export default function InteractiveTable({
   }, [activeRanges])
   const selectedCount = selectedCells.size
 
-  function startSelection(cell: Cell, event: React.PointerEvent<HTMLElement>) {
+  function startSelection(cell: Cell, event: PointerEvent<HTMLElement>) {
     if (event.button !== 0) return
     const extend = event.shiftKey && anchor.current !== null
     const add = (event.ctrlKey || event.metaKey) && !extend
@@ -76,17 +76,26 @@ export default function InteractiveTable({
     additive.current = add
     dragging.current = true
     setDragRange(next)
-    if (extend) dragging.current = false
+    dragRangeRef.current = next
+    if (extend) {
+      dragging.current = false
+      setRanges([next])
+      setDragRange(null)
+      dragRangeRef.current = null
+    }
   }
   function extendSelection(cell: Cell) {
     if (!dragging.current || !anchor.current) return
-    setDragRange(rangeBetween(anchor.current, cell))
+    const next = rangeBetween(anchor.current, cell)
+    dragRangeRef.current = next
+    setDragRange(next)
   }
   function selectRange(range: Range, add = false) {
     dragging.current = false
     anchor.current = { row: range.top, column: range.left }
     additive.current = add
     setRanges((previous) => add ? [...previous, range] : [range])
+    dragRangeRef.current = null
     setDragRange(null)
   }
   function isSelected(row: number, column: number) {
@@ -107,7 +116,19 @@ export default function InteractiveTable({
       return lines.join('\n')
     })
     const text = blocks.join('\n\n')
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false))
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false))
+      return
+    }
+    const fallback = document.createElement('textarea')
+    fallback.value = text
+    fallback.setAttribute('readonly', '')
+    fallback.style.position = 'fixed'
+    fallback.style.opacity = '0'
+    document.body.appendChild(fallback)
+    fallback.select()
+    try { setCopied(document.execCommand('copy')) } catch { setCopied(false) }
+    fallback.remove()
   }
 
   return <section className="aeris-table-widget" aria-label={label}>
@@ -119,7 +140,7 @@ export default function InteractiveTable({
         <button type="button" className="aeris-table-action" onClick={copySelection} disabled={!selectedCount} title="Copy selected cells as tab-separated values">
           {copied ? 'Copied' : 'Copy selection'}
         </button>
-        <button type="button" className="aeris-table-action" onClick={() => { setRanges([]); setDragRange(null); anchor.current = null }} disabled={!selectedCount}>
+        <button type="button" className="aeris-table-action" onClick={() => { setRanges([]); setDragRange(null); dragRangeRef.current = null; anchor.current = null }} disabled={!selectedCount}>
           Clear
         </button>
       </div>
