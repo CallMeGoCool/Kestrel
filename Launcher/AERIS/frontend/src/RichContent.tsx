@@ -12,8 +12,9 @@ const COLORS = ['#8b7cff', '#35b8a5', '#f0a35e', '#e477a6', '#6da8e8', '#b3a0e8'
 type ChartRow = Record<string, string | number>
 type ChartSeries = { key: string; name?: string; color?: string }
 type FunctionParameter = { key: string; label?: string; min: number; max: number; step?: number; default: number }
+type TimelineTask = { name: string; start: string; end: string; group?: string; color?: string }
 type ChartSpec = {
-  type: 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'radar' | 'venn' | 'function'
+  type: 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'radar' | 'venn' | 'function' | 'timeline'
   title?: string
   data?: ChartRow[]
   xKey?: string
@@ -28,6 +29,7 @@ type ChartSpec = {
   xMax?: number
   samples?: number
   parameters?: FunctionParameter[]
+  tasks?: TimelineTask[]
 }
 
 export function MathExpression({ expression, display = false }: { expression: string; display?: boolean }) {
@@ -168,6 +170,7 @@ function isChartSpec(value: unknown): value is ChartSpec {
   if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
   if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
   if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
+  if (spec.type === 'timeline') return Array.isArray(spec.tasks) && spec.tasks.length > 0 && spec.tasks.length <= 30 && spec.tasks.every((task) => !!task && typeof task === 'object' && typeof (task as Record<string, unknown>).name === 'string' && ((task as Record<string, unknown>).name as string).length <= 100 && typeof (task as Record<string, unknown>).start === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).start as string)) && typeof (task as Record<string, unknown>).end === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).end as string)) && Date.parse((task as Record<string, unknown>).end as string) >= Date.parse((task as Record<string, unknown>).start as string) && ((task as Record<string, unknown>).color === undefined || typeof (task as Record<string, unknown>).color === 'string' && /^#[0-9a-f]{3,8}$/i.test((task as Record<string, unknown>).color as string)))
   if (spec.type === 'function') {
     if (typeof spec.expression !== 'string' || !spec.expression.trim() || spec.expression.length > 300) return false
     if (spec.xMin !== undefined && typeof spec.xMin !== 'number') return false
@@ -178,6 +181,30 @@ function isChartSpec(value: unknown): value is ChartSpec {
   }
   return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100 && spec.data.every((row) => !!row && typeof row === 'object' && !Array.isArray(row) && Object.values(row).every((item) => typeof item === 'string' || typeof item === 'number'))
 }
+function TimelineBlock({ spec }: { spec: ChartSpec }) {
+  const tasks = spec.tasks ?? []
+  const dated = tasks.map((task) => ({ ...task, startAt: Date.parse(task.start), endAt: Date.parse(task.end) }))
+  const min = Math.min(...dated.map((task) => task.startAt))
+  const max = Math.max(...dated.map((task) => task.endAt), min + 86400000)
+  const span = max - min
+  const format = (value: number) => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return <section className="aeris-rich-card aeris-timeline-card" aria-label={spec.title ?? 'Timeline'}>
+    {spec.title && <h4 className="aeris-chart-title">{spec.title}</h4>}
+    <div className="aeris-timeline-axis"><span>{format(min)}</span><span>{format(max)}</span></div>
+    <div className="aeris-timeline-list">{dated.map((task, index) => {
+      const left = ((task.startAt - min) / span) * 100
+      const width = Math.max(1.2, ((task.endAt - task.startAt) / span) * 100)
+      return <div className="aeris-timeline-row" key={task.name + index}>
+        <div className="aeris-timeline-label"><strong>{task.name}</strong>{task.group && <small>{task.group}</small>}</div>
+        <div className="aeris-timeline-track" title={task.start + ' – ' + task.end}>
+          <span style={{ left: left + '%', width: width + '%', background: task.color ?? COLORS[index % COLORS.length] }} />
+        </div>
+        <time>{format(task.startAt)} – {format(task.endAt)}</time>
+      </div>
+    })}</div>
+  </section>
+}
+
 type NumericExpression = (variables: Record<string, number>) => number
 function compileNumericExpression(source: string, allowed: Set<string>): NumericExpression {
   const tokens = source.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/^(),]/g) ?? []
@@ -314,6 +341,7 @@ export function ChartBlock({ code }: { code: string }) {
     <div className="aeris-rich-error">Chart data is invalid. Showing the original source instead.</div>
     <pre className="aeris-rich-source"><code>{code}</code></pre>
   </section>
+  if (parsed.type === 'timeline') return <TimelineBlock spec={parsed} />
   if (parsed.type === 'function') return <FunctionPlot spec={parsed} />
   if (parsed.type === 'venn') return <section className="aeris-rich-card aeris-chart-card">
     {parsed.title && <h4 className="aeris-chart-title">{parsed.title}</h4>}<VennDiagram spec={parsed} />
