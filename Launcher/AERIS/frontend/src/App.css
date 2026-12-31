@@ -907,3 +907,12 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell .conversation-item.selected{background:var(--aeris-accent-soft)}
 .aeris-shell .conversation-glyph{color:var(--aeris-accent)}
 .aeris-shell .aeris-md-table th{border-bottom-color:var(--aeris-accent-border)}
+
+.aeris-shell .shield-icon,.aeris-shell .typing-caret,.aeris-shell .chat-search-icon,.aeris-shell .command-palette-input>span,.aeris-shell .assistant-orb{color:var(--aeris-accent)}
+.aeris-shell .chat-image-button.active::before{color:var(--aeris-accent)}
+.aeris-shell .generation-indicator[data-stage=work]{color:var(--aeris-accent)}
+.aeris-shell .generation-indicator[data-stage=work] span{background:var(--aeris-accent)}
+.aeris-shell .chat-search-toggle:hover,.aeris-shell .chat-search-toggle.active,.aeris-shell .landmarks-toggle:hover,.aeris-shell .landmarks-toggle.active{border-color:var(--aeris-accent);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .document-item-actions button:focus-visible,.aeris-shell .document-item-actions a:focus-visible,.aeris-shell .document-preview-image-button:focus-visible{outline-color:var(--aeris-accent)}
+.aeris-shell .aeris-table-action{border-color:var(--aeris-accent-border)}
+.aeris-shell .aeris-table-action:hover:not(:disabled){border-color:var(--aeris-accent);color:var(--aeris-accent)}
