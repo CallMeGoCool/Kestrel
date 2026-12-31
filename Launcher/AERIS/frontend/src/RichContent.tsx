@@ -286,8 +286,9 @@ function compileNumericExpression(source: string, allowed: Set<string>): Numeric
   return expression
 }
 
+const EMPTY_FUNCTION_PARAMETERS: FunctionParameter[] = []
 function FunctionPlot({ spec }: { spec: ChartSpec }) {
-  const parameters = spec.parameters ?? []
+  const parameters = spec.parameters ?? EMPTY_FUNCTION_PARAMETERS
   const [values, setValues] = useState<Record<string, number>>(() => Object.fromEntries(parameters.map((item) => [item.key, item.default])))
   useEffect(() => setValues(Object.fromEntries(parameters.map((item) => [item.key, item.default]))), [parameters])
   const compiled = useMemo(() => {
