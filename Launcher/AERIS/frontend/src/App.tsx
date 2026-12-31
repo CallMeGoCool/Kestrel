@@ -1111,7 +1111,7 @@ function App() {
 
   function handleComposerPaste(event: React.ClipboardEvent<HTMLDivElement>) {
     const pastedImages = Array.from(event.clipboardData.items)
-      .filter((item) => item.kind === 'file' && /^image\\/(?:png|jpeg|webp)$/i.test(item.type))
+      .filter((item) => item.kind === 'file' && /^image\/(?:png|jpeg|webp)$/i.test(item.type))
       .map((item) => item.getAsFile())
       .filter((file): file is File => file !== null)
     if (!pastedImages.length) return false
