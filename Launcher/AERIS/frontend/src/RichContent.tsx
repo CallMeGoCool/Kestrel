@@ -301,9 +301,10 @@ const UNIT_GROUPS: Record<string, Array<{ unit: string; factor: number }>> = {
 function UnitConverterBlock({ spec }: { spec: ChartSpec }) {
   const category = spec.category ?? 'length'
   const units = UNIT_GROUPS[category] ?? UNIT_GROUPS.length
+  const available = category === 'temperature' ? ['°C', '°F', 'K'] : units.map((item) => item.unit)
   const [amount, setAmount] = useState(String(spec.initialValue ?? 1))
-  const [from, setFrom] = useState(units.some((item) => item.unit === spec.from) ? spec.from! : units[0].unit)
-  const [to, setTo] = useState(units.some((item) => item.unit === spec.to) ? spec.to! : units[1]?.unit ?? units[0].unit)
+  const [from, setFrom] = useState(available.includes(spec.from ?? '') ? spec.from! : available[0])
+  const [to, setTo] = useState(available.includes(spec.to ?? '') ? spec.to! : available[1] ?? available[0])
   const numeric = Number(amount)
   let result: number | null = null
   if (Number.isFinite(numeric)) {
@@ -317,7 +318,6 @@ function UnitConverterBlock({ spec }: { spec: ChartSpec }) {
       result = numeric * sourceFactor / targetFactor
     }
   }
-  const available = category === 'temperature' ? ['°C', '°F', 'K'] : units.map((item) => item.unit)
   return <section className="aeris-rich-card aeris-converter-card" aria-label={spec.title ?? 'Unit converter'}>
     {spec.title && <h4 className="aeris-chart-title">{spec.title}</h4>}
     <div className="aeris-converter-controls">
