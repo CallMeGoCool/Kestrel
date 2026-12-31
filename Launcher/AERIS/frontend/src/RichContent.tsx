@@ -177,7 +177,7 @@ function isChartSpec(value: unknown): value is ChartSpec {
   if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
   if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
   if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
-  if (spec.type === 'converter') return ['length', 'mass', 'time', 'temperature', 'volume', 'data'].includes(String(spec.category)) && (spec.initialValue === undefined || typeof spec.initialValue === 'number' && Number.isFinite(spec.initialValue)) && (spec.from === undefined || typeof spec.from === 'string') && (spec.to === undefined || typeof spec.to === 'string')
+  if (spec.type === 'converter') return ['length', 'area', 'mass', 'time', 'temperature', 'speed', 'volume', 'energy', 'power', 'pressure', 'frequency', 'angle', 'data'].includes(String(spec.category)) && (spec.initialValue === undefined || typeof spec.initialValue === 'number' && Number.isFinite(spec.initialValue)) && (spec.from === undefined || typeof spec.from === 'string') && (spec.to === undefined || typeof spec.to === 'string')
   if (spec.type === 'timeline') return Array.isArray(spec.tasks) && spec.tasks.length > 0 && spec.tasks.length <= 30 && spec.tasks.every((task) => !!task && typeof task === 'object' && typeof (task as Record<string, unknown>).name === 'string' && ((task as Record<string, unknown>).name as string).length <= 100 && typeof (task as Record<string, unknown>).start === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).start as string)) && typeof (task as Record<string, unknown>).end === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).end as string)) && Date.parse((task as Record<string, unknown>).end as string) >= Date.parse((task as Record<string, unknown>).start as string) && ((task as Record<string, unknown>).color === undefined || typeof (task as Record<string, unknown>).color === 'string' && /^#[0-9a-f]{3,8}$/i.test((task as Record<string, unknown>).color as string)))
   if (spec.type === 'function' || spec.type === 'calculator') {
     if (typeof spec.expression !== 'string' || !spec.expression.trim() || spec.expression.length > 300) return false
@@ -293,19 +293,33 @@ function compileNumericExpression(source: string, allowed: Set<string>): Numeric
 
 const UNIT_GROUPS: Record<string, Array<{ unit: string; factor: number }>> = {
   length: [{ unit: 'm', factor: 1 }, { unit: 'km', factor: 1000 }, { unit: 'cm', factor: .01 }, { unit: 'mm', factor: .001 }, { unit: 'ft', factor: .3048 }, { unit: 'in', factor: .0254 }, { unit: 'mi', factor: 1609.344 }],
+  area: [{ unit: 'm²', factor: 1 }, { unit: 'km²', factor: 1e6 }, { unit: 'cm²', factor: .0001 }, { unit: 'mm²', factor: .000001 }, { unit: 'ha', factor: 10000 }, { unit: 'acre', factor: 4046.8564224 }, { unit: 'ft²', factor: .09290304 }],
   mass: [{ unit: 'kg', factor: 1 }, { unit: 'g', factor: .001 }, { unit: 'mg', factor: .000001 }, { unit: 'lb', factor: .45359237 }, { unit: 'oz', factor: .028349523125 }],
   time: [{ unit: 's', factor: 1 }, { unit: 'min', factor: 60 }, { unit: 'h', factor: 3600 }, { unit: 'day', factor: 86400 }],
+  speed: [{ unit: 'm/s', factor: 1 }, { unit: 'km/h', factor: 1 / 3.6 }, { unit: 'mph', factor: .44704 }, { unit: 'knot', factor: .5144444444 }],
   volume: [{ unit: 'L', factor: 1 }, { unit: 'mL', factor: .001 }, { unit: 'm³', factor: 1000 }, { unit: 'gal (US)', factor: 3.785411784 }],
+  energy: [{ unit: 'J', factor: 1 }, { unit: 'kJ', factor: 1000 }, { unit: 'Wh', factor: 3600 }, { unit: 'kWh', factor: 3.6e6 }, { unit: 'cal', factor: 4.184 }, { unit: 'kcal', factor: 4184 }],
+  power: [{ unit: 'W', factor: 1 }, { unit: 'kW', factor: 1000 }, { unit: 'MW', factor: 1e6 }, { unit: 'hp', factor: 745.699872 }],
+  pressure: [{ unit: 'Pa', factor: 1 }, { unit: 'kPa', factor: 1000 }, { unit: 'MPa', factor: 1e6 }, { unit: 'bar', factor: 100000 }, { unit: 'atm', factor: 101325 }, { unit: 'psi', factor: 6894.757293 }],
+  frequency: [{ unit: 'Hz', factor: 1 }, { unit: 'kHz', factor: 1000 }, { unit: 'MHz', factor: 1e6 }, { unit: 'GHz', factor: 1e9 }],
+  angle: [{ unit: 'rad', factor: 1 }, { unit: '°', factor: Math.PI / 180 }, { unit: 'turn', factor: 2 * Math.PI }],
   data: [{ unit: 'B', factor: 1 }, { unit: 'KB', factor: 1000 }, { unit: 'MB', factor: 1e6 }, { unit: 'GB', factor: 1e9 }, { unit: 'TB', factor: 1e12 }],
 }
 function UnitConverterBlock({ spec }: { spec: ChartSpec }) {
   const category = spec.category ?? 'length'
   const units = UNIT_GROUPS[category] ?? UNIT_GROUPS.length
   const available = category === 'temperature' ? ['°C', '°F', 'K'] : units.map((item) => item.unit)
+  const defaultFrom = available.includes(spec.from ?? '') ? spec.from! : available[0]
+  const defaultTo = available.includes(spec.to ?? '') ? spec.to! : available[1] ?? available[0]
   const [amount, setAmount] = useState(String(spec.initialValue ?? 1))
-  const [from, setFrom] = useState(available.includes(spec.from ?? '') ? spec.from! : available[0])
-  const [to, setTo] = useState(available.includes(spec.to ?? '') ? spec.to! : available[1] ?? available[0])
-  const numeric = Number(amount)
+  const [from, setFrom] = useState(defaultFrom)
+  const [to, setTo] = useState(defaultTo)
+  useEffect(() => {
+    setAmount(String(spec.initialValue ?? 1))
+    setFrom(defaultFrom)
+    setTo(defaultTo)
+  }, [category, spec.initialValue, spec.from, spec.to])
+  const numeric = amount.trim() ? Number(amount) : Number.NaN
   let result: number | null = null
   if (Number.isFinite(numeric)) {
     if (category === 'temperature') {
