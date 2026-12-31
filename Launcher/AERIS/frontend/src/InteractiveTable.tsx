@@ -187,7 +187,7 @@ export default function InteractiveTable({
       </span>
       <div className="aeris-table-toolbar-actions">
         <button type="button" className="aeris-table-action" onClick={copySelection} title={selectedCount ? "Copy selected cells as tab-separated values" : "Copy entire table as tab-separated values"}>
-          {copied ? "Copied" : selectedCount ? "Copy selection" : "Copy table"}
+          {copied ? "Copied" : "Copy"}
         </button>
       </div>
     </div>
