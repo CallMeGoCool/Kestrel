@@ -120,7 +120,9 @@ export function MermaidBlock({ code }: { code: string }) {
   const [copied, setCopied] = useState(false)
   async function copyDiagramSource() {
     try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code)
+      if (svg && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/svg+xml': new Blob([svg], { type: 'image/svg+xml' }) })])
+      } else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code)
       else {
         const fallback = document.createElement('textarea')
         fallback.value = code

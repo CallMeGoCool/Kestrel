@@ -1166,11 +1166,11 @@ function App() {
       return
     }
     const trimmed = plain.trim()
-    const looksLikeMermaid = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram|journey|gantt|pie)\\b/im.test(trimmed)
+    const looksLikeMermaid = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram|journey|gantt|pie)\b/im.test(trimmed)
     const codeLines = trimmed.split(/\r?\n/)
     const looksLikeCode = codeLines.length >= 2 && !/^(?:[-*+] |\d+[.)] |[a-zA-Z][.)] )/m.test(trimmed) && (
       /^(?:import |export |from |def |class |function |const |let |var |interface |type |SELECT |CREATE |INSERT |UPDATE |async |#include|using )/m.test(trimmed)
-      || /[{};]\\s*$/m.test(trimmed) && codeLines.some((line) => /^\\s{2,}\\S/.test(line))
+      || /[{};]\s*$/m.test(trimmed) && codeLines.some((line) => /^\s{2,}\S/.test(line))
     )
     if (!looksLikeMermaid && !looksLikeCode) return
     event.preventDefault()
