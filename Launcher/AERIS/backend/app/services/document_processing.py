@@ -32,6 +32,12 @@ MAX_IMAGES_PER_MESSAGE = 4
 MAX_VIDEO_DURATION_SECONDS = 600
 MAX_AUDIO_DURATION_SECONDS = 1800
 MAX_TRANSCRIPT_CHARS = 30_000
+CODE_EXTENSIONS = {
+    '.py', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.c', '.h', '.cc', '.cpp', '.hpp',
+    '.cs', '.java', '.go', '.rs', '.rb', '.php', '.swift', '.kt', '.kts',
+    '.sh', '.bash', '.ps1', '.bat', '.sql', '.r', '.lua', '.pl', '.vue', '.svelte',
+    '.yaml', '.yml', '.toml', '.ini',
+}
 _WHISPER_MODEL = None
 _WHISPER_MODEL_PATH = None
 _WHISPER_LOCK = threading.Lock()
@@ -364,6 +370,10 @@ def extract_document_text(path: str | Path) -> str:
             result, _, _ = _extract_pdf_text_and_scanned_pages(source)
         elif suffix in {".docx", ".pptx", ".xlsx"}:
             result = _extract_office(source, suffix)
+        elif suffix in CODE_EXTENSIONS:
+            # Decode source bytes directly so CRLF/LF line endings and indentation
+            # survive; do not normalize or reformat the original source.
+            result = source.read_bytes().decode("utf-8-sig")
         elif suffix in {".txt", ".md", ".csv", ".json", ".xml"}:
             raw = source.read_text(encoding="utf-8-sig", errors="replace")
             if suffix == ".json":
@@ -841,6 +851,13 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
             text = extract_document_text(path)
             if not text.strip():
                 documents.append(f"[{name}: no extractable text was found.]")
+            elif suffix in CODE_EXTENSIONS:
+                if len(text) > per_file_budget:
+                    notice = f"[Source truncated: {len(text) - per_file_budget} additional characters were not included to fit the chat context budget.]\n"
+                    source = notice + text[:max(0, per_file_budget - len(notice))]
+                else:
+                    source = text
+                documents.append(f"[Source code: {name}; original line breaks and indentation preserved]\n{source}")
             else:
                 relevant = select_relevant_text(text, query, limit=per_file_budget)
                 documents.append(f"[Document: {name}]\n{relevant}")

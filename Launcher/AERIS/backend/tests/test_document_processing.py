@@ -31,6 +31,24 @@ class DocumentProcessingTests(unittest.TestCase):
         path.write_text("AERIS attachment test", encoding="utf-8")
         self.assertEqual(processing.extract_document_text(path), "AERIS attachment test")
 
+    def test_extracts_source_code_without_normalizing_line_endings(self):
+        path = self.upload_dir / "calculator.py"
+        original = b"def total(a, b):\r\n    return a + b\r\n"
+        path.write_bytes(original)
+        self.assertEqual(processing.extract_document_text(path), original.decode("utf-8"))
+
+    def test_prepares_source_code_with_explicit_truncation(self):
+        path = self.upload_dir / "large.py"
+        source = "def calculate(value):\n    return value * 2\n" * 300
+        path.write_text(source, encoding="utf-8")
+        context, images = processing.prepare_chat_attachments(
+            [{"storage_path": str(path), "original_name": "large.py"}], "review this code",
+        )
+        self.assertIn("[Source code: large.py;", context)
+        self.assertIn("original line breaks and indentation preserved", context)
+        self.assertIn("[Source truncated:", context)
+        self.assertEqual(images, [])
+
     def test_extracts_json_as_readable_text(self):
         path = self.upload_dir / "data.json"
         path.write_text('{"project":"AERIS","ready":true}', encoding="utf-8")

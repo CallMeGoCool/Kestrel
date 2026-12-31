@@ -841,3 +841,10 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .sidebar-command-toggle{display:grid;flex:0 0 27px;width:27px;height:27px;place-items:center;padding:0;border:1px solid #303747;border-radius:7px;background:#171c27;color:#9ba5b6;font-size:12px}
 .sidebar-command-toggle:hover{border-color:#6d63aa;background:#24223a;color:#ddd7ff}
 .aeris-shell[data-theme="light"] .sidebar-command-toggle{border-color:#d6dce7;background:#fff;color:#59657a}
+
+.composer-equation-preview{display:flex;flex-direction:column;gap:7px;margin:9px 0 2px;padding:9px 11px;border:1px solid #3a4050;border-radius:7px;background:#11151e;color:#d9d5ee;overflow-x:auto}
+.composer-equation-preview>span{color:#929bad;font-size:8px;letter-spacing:.25px}
+.composer-equation-preview .aeris-display-math{margin:2px 0;overflow-x:auto}
+.pending-attachment-preview-panel .aeris-code-block{max-width:100%;margin:4px 0 0}
+.pending-attachment-preview-panel .aeris-code-pre{max-height:260px;overflow:auto}
+.aeris-shell[data-theme="light"] .composer-equation-preview{background:#f7f8fb;border-color:#d8deea;color:#283144}

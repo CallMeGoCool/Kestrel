@@ -52,6 +52,18 @@ class FileStorageTests(unittest.TestCase):
             save_upload(self.conversation["id"], "empty.txt", b"",
                         path=self.db, data_root=self.data_root)
 
+    def test_accepts_utf8_source_code_and_keeps_env_files_blocked(self):
+        source = b"def total(a, b):\r\n    return a + b\r\n"
+        item = save_upload(
+            self.conversation["id"], "calculator.py", source,
+            "text/x-python", path=self.db, data_root=self.data_root,
+        )
+        stored = get_upload(item["id"], path=self.db)
+        self.assertEqual(Path(stored["storage_path"]).read_bytes(), source)
+        with self.assertRaises(FileUploadError):
+            save_upload(self.conversation["id"], ".env", b"API_KEY=secret",
+                        path=self.db, data_root=self.data_root)
+
     def test_rejects_oversized_upload(self):
         with self.assertRaises(FileUploadError):
             save_upload(

@@ -104,6 +104,10 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
     <pre className="aeris-code-pre"><code>{lines.map((line, index) => <span className="aeris-code-line" key={index}>{lines.length > 8 && <span className="aeris-code-line-number" aria-hidden="true">{index + 1}</span>}<span className="aeris-code-line-content">{highlightCode(line, lang)}</span></span>)}</code></pre>
   </div>
 }
+export function CodePreview({ code, language }: { code: string; language: string }) {
+  return <CodeBlock code={code} language={language} />
+}
+
 function highlightSearchText(value: string, prefix: string, query: string): ReactNode[] {
   if (!query.trim()) return [value]
   const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
