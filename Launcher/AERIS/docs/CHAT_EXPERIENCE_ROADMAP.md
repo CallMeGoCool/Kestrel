@@ -57,7 +57,9 @@ local visual and functional acceptance testing is complete.
 
 ### Existing or implemented
 - Message actions, edit/regenerate and continue-response actions.
-- Composer formatting helpers for code, equations, tables and Mermaid.
+- Minimal composer with automatic paste detection for tables, screenshots, source code and Mermaid diagrams; no formatting toolbar.
+- Native clipboard insertion for spreadsheet/code transformations, preserving normal undo history.
+- Alphabetic and numeric Markdown list rendering.
 - Loading, empty, error and readable fallback states for rich content.
 - Responsive styling for tables, diagrams, charts and composer controls.
 
