@@ -1106,22 +1106,6 @@ function App() {
     setConversationMenu(null)
   }
 
-  function insertComposerFormatting(before: string, after: string, placeholder: string) {
-    const field = textareaRef.current
-    const start = field?.selectionStart ?? draft.length
-    const end = field?.selectionEnd ?? draft.length
-    const selected = draft.slice(start, end)
-    const insertion = before || after ? (selected || placeholder) : placeholder
-    const next = draft.slice(0, start) + before + insertion + after + draft.slice(end)
-    setDraft(next)
-    window.requestAnimationFrame(() => {
-      if (!field) return
-      field.focus()
-      const selectionStart = start + before.length
-      field.setSelectionRange(selectionStart, selectionStart + insertion.length)
-    })
-  }
-
   function handleComposerPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
     const pastedImages = Array.from(event.clipboardData.items)
       .filter((item) => item.kind === 'file' && /^image\/(?:png|jpeg|webp)$/i.test(item.type))
