@@ -14,7 +14,7 @@ type ChartSeries = { key: string; name?: string; color?: string }
 type FunctionParameter = { key: string; label?: string; min: number; max: number; step?: number; default: number }
 type TimelineTask = { name: string; start: string; end: string; group?: string; color?: string }
 type ChartSpec = {
-  type: 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'radar' | 'venn' | 'function' | 'timeline'
+  type: 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'radar' | 'venn' | 'function' | 'timeline' | 'calculator'
   title?: string
   data?: ChartRow[]
   xKey?: string
@@ -168,13 +168,13 @@ function VennDiagram({ spec }: { spec: ChartSpec }) {
 function isChartSpec(value: unknown): value is ChartSpec {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const spec = value as Record<string, unknown>
-  if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline'].includes(spec.type)) return false
+  if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline', 'calculator'].includes(spec.type)) return false
   if (typeof spec.title === 'string' && spec.title.length > 160) return false
   if (spec.overlap !== undefined && typeof spec.overlap !== 'string') return false
   if (spec.series !== undefined && (!Array.isArray(spec.series) || spec.series.length > 6 || !spec.series.every((item) => !!item && typeof item === 'object' && typeof (item as Record<string, unknown>).key === 'string'))) return false
   if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
   if (spec.type === 'timeline') return Array.isArray(spec.tasks) && spec.tasks.length > 0 && spec.tasks.length <= 30 && spec.tasks.every((task) => !!task && typeof task === 'object' && typeof (task as Record<string, unknown>).name === 'string' && ((task as Record<string, unknown>).name as string).length <= 100 && typeof (task as Record<string, unknown>).start === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).start as string)) && typeof (task as Record<string, unknown>).end === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).end as string)) && Date.parse((task as Record<string, unknown>).end as string) >= Date.parse((task as Record<string, unknown>).start as string) && ((task as Record<string, unknown>).color === undefined || typeof (task as Record<string, unknown>).color === 'string' && /^#[0-9a-f]{3,8}$/i.test((task as Record<string, unknown>).color as string)))
-  if (spec.type === 'function') {
+  if (spec.type === 'function' || spec.type === 'calculator') {
     if (typeof spec.expression !== 'string' || !spec.expression.trim() || spec.expression.length > 300) return false
     if (spec.xMin !== undefined && typeof spec.xMin !== 'number') return false
     if (spec.xMax !== undefined && typeof spec.xMax !== 'number') return false
@@ -286,6 +286,32 @@ function compileNumericExpression(source: string, allowed: Set<string>): Numeric
   return expression
 }
 
+function CalculatorBlock({ spec }: { spec: ChartSpec }) {
+  const parameters = spec.parameters ?? EMPTY_FUNCTION_PARAMETERS
+  const [values, setValues] = useState<Record<string, number>>(() => Object.fromEntries(parameters.map((item) => [item.key, item.default])))
+  useEffect(() => setValues(Object.fromEntries(parameters.map((item) => [item.key, item.default]))), [parameters])
+  const result = useMemo(() => {
+    try {
+      const calculate = compileNumericExpression(spec.expression ?? '', new Set(parameters.map((item) => item.key)))
+      const value = calculate(values)
+      return Number.isFinite(value) ? { value, error: '' } : { value: null, error: 'The result is not a finite number.' }
+    } catch (reason) {
+      return { value: null, error: reason instanceof Error ? reason.message : 'Invalid expression.' }
+    }
+  }, [spec.expression, parameters, values])
+  return <section className="aeris-rich-card aeris-calculator-card" aria-label={spec.title ?? 'Interactive calculator'}>
+    {spec.title && <h4 className="aeris-chart-title">{spec.title}</h4>}
+    <div className="aeris-function-expression"><span>Expression</span><code>{spec.expression}</code></div>
+    {parameters.length > 0 && <div className="aeris-calculator-inputs">{parameters.map((item) => <label key={item.key}>
+      <span>{item.label ?? item.key}</span>
+      <input type="number" min={item.min} max={item.max} step={item.step ?? 'any'} value={values[item.key] ?? item.default} onChange={(event) => setValues((previous) => ({ ...previous, [item.key]: Math.min(item.max, Math.max(item.min, Number(event.target.value))) }))} />
+    </label>)}</div>}
+    <div className="aeris-calculator-result"><span>Result</span><strong>{result.error || result.value?.toLocaleString(undefined, { maximumSignificantDigits: 12 })}</strong></div>
+    <button type="button" className="aeris-calculator-reset" onClick={() => setValues(Object.fromEntries(parameters.map((item) => [item.key, item.default])))}>Reset values</button>
+    <p className="aeris-function-note">Calculated locally in your browser. No message is sent when values change.</p>
+  </section>
+}
+
 const EMPTY_FUNCTION_PARAMETERS: FunctionParameter[] = []
 function FunctionPlot({ spec }: { spec: ChartSpec }) {
   const parameters = spec.parameters ?? EMPTY_FUNCTION_PARAMETERS
@@ -346,6 +372,7 @@ export function ChartBlock({ code }: { code: string }) {
     <pre className="aeris-rich-source"><code>{code}</code></pre>
   </section>
   if (parsed.type === 'timeline') return <TimelineBlock spec={parsed} />
+  if (parsed.type === 'calculator') return <CalculatorBlock spec={parsed} />
   if (parsed.type === 'function') return <FunctionPlot spec={parsed} />
   if (parsed.type === 'venn') return <section className="aeris-rich-card aeris-chart-card">
     {parsed.title && <h4 className="aeris-chart-title">{parsed.title}</h4>}<VennDiagram spec={parsed} />
