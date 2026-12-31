@@ -127,6 +127,42 @@ processing dependencies are listed in
 See [Multimodal attachments](docs/multimodal.md) for the detailed processing
 pipeline, limits, dependencies and remaining Milestone 4 work.
 
+## Rich chat content and structured input
+
+The chat renderer supports local, lightweight rich content without routing
+ordinary diagrams or charts through Image Studio:
+
+- KaTeX renders inline and display equations.
+- Mermaid renders flowcharts, sequence diagrams and process maps with strict
+  rendering security and HTML labels disabled.
+- Recharts renders bar, line, area, pie, donut, scatter and radar charts.
+- Additional chart blocks provide Venn diagrams, timelines, interactive
+  function plots, parameterized calculators and unit converters.
+- Geometry blocks render simple labelled points, lines, circles, rectangles
+  and polygons as native SVG shapes.
+- Markdown tables are interactive: select individual cells, drag ranges,
+  extend selections, add multiple ranges, or select complete rows and columns.
+  Selected data can be copied as tab-separated values.
+- JSON/YAML data blocks and unified diff/patch blocks receive dedicated
+  readable previews.
+
+The chat composer includes small formatting helpers for code, equations,
+Markdown tables and Mermaid diagrams. Pasting a spreadsheet table converts
+its clipboard data into a fenced TSV block; pasted PNG/JPEG/WEBP screenshots
+are added as image attachments. Original text and LaTeX syntax remain in the
+message sent to the model.
+
+CSV/TSV attachment previews support independent cell, row and column
+selection, including multiple ranges. The selected ranges are passed to the
+document processor as structured table data, so the model receives the
+selected cells (with their column headings) rather than the entire table.
+Other document attachments continue through their normal document extraction
+path.
+
+These renderers use local frontend libraries and validated data formats.
+They do not require ComfyUI, accept raw model-supplied HTML/JavaScript, or
+execute mathematical expressions as JavaScript.
+
 ## Chat web-tool routing
 
 When Web Search is enabled, the selected local chat model first decides whether
