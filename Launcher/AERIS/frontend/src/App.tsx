@@ -725,7 +725,7 @@ function App() {
 
   useEffect(() => {
     const closeTransientHeaderPanels = (event: PointerEvent) => {
-      if (workspaceTopbarRef.current?.contains(event.target as Node)) return
+      if ((event.target as Element | null)?.closest('.chat-header, .chat-search-bar, .conversation-landmarks')) return
       setChatSearchOpen(false)
       setChatSearchQuery('')
       setLandmarksOpen(false)
@@ -741,7 +741,7 @@ function App() {
     } else {
       setProjectsOpen(false)
     }
-  }, [active?.id])
+  }, [active?.id, active?.project_id])
 
   useEffect(() => {
     const container = messageScrollRef.current
