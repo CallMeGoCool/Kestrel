@@ -101,6 +101,34 @@ _GENERATION_SLOT = _GenerationCoordinator()
 
 _URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
+_RICH_CONTENT_INTENT = re.compile(
+    r"\b(?:diagram|chart|graph|equation|formula|math|mathematics|visual|flowchart|"
+    r"ancestry|ancestor|taxonomy|lineage|venn|relationship|related|compare|comparison|"
+    r"difference|versus|vs|process|mechanism|structure|steps|architecture|illustrate|"
+    r"plot|calculate|calculator|convert|conversion|unit|timeline|gantt|geometry|triangle|draw|how|why)\b",
+    re.IGNORECASE,
+)
+_RICH_CONTENT_GUIDANCE = (
+    "Local rich output: KaTeX supports $...$ inline and \\[...\\] display math. "
+    "Use fenced mermaid blocks for flowcharts, sequence diagrams and process maps. "
+    "Use fenced chart blocks with JSON for bar, line, area, pie, donut, scatter, radar, venn, "
+    "timeline, function plots, calculators and unit converters. Examples: "
+    '{"type":"bar","data":[{"label":"A","value":2}]}; '
+    '{"type":"venn","sets":[{"name":"Cats"},{"name":"Fish"}],"overlap":"Shared traits"}; '
+    '{"type":"timeline","tasks":[{"name":"Research","start":"2026-01-01","end":"2026-01-05"}]}; '
+    '{"type":"function","expression":"a*x^2","xMin":-5,"xMax":5,"parameters":[{"key":"a","label":"Coefficient","min":-3,"max":3,"default":1}]}; '
+    '{"type":"calculator","expression":"principal*(1+rate/100)^years","parameters":[{"key":"principal","min":1,"max":100000,"default":1000},{"key":"rate","min":0,"max":20,"default":5},{"key":"years","min":1,"max":40,"default":10}]}; '
+    '{"type":"converter","category":"length","initialValue":3,"from":"km","to":"m"}. '
+    "Unit converter categories include length, area, mass, time, speed, volume, temperature, energy, power, pressure, frequency, angle and data. "
+    'A geometry example is {"title":"Triangle","shapes":[{"type":"line","x1":80,"y1":220,"x2":320,"y2":220},{"type":"line","x1":80,"y1":220,"x2":200,"y2":40},{"type":"line","x1":200,"y1":40,"x2":320,"y2":220}]}. '
+    "Use fenced geometry blocks with JSON for simple labelled point, line, circle, rectangle and polygon diagrams; "
+    "coordinates are in a 0–1000 canvas. Prefer Mermaid for complex flowcharts and geometry for mathematical sketches. "
+    "Use visuals selectively alongside explanatory text, never invent data, and never emit HTML, JavaScript or raw SVG. "
+    "Choose the visual format automatically; never ask the user to select a diagram, chart or table mode. "
+    "When relationships, comparisons, ancestry or multi-step processes are clearer visually, include a Mermaid flowchart or an appropriate chart alongside the explanation. "
+    "For common-ancestor or taxonomy explanations, use a labelled branching tree; for structured pasted data, preserve rows and columns as a table. "
+)
+
 
 def _latest_attachment_ids(conversation_id: str, path: str | Path | None = None) -> list[str]:
     """Return the latest uploaded attachment batch in this conversation."""
@@ -127,6 +155,34 @@ def _latest_attachment_ids(conversation_id: str, path: str | Path | None = None)
             (conversation_id, latest["message_id"]),
         ).fetchall()
     return [row["id"] for row in rows]
+
+
+def _validated_attachment_selections(
+    selections: list[dict[str, Any]] | None,
+    attachment_ids: list[str] | None,
+    *,
+    persist_user_message: bool,
+) -> dict[str, str]:
+    """Map selected table payloads to files explicitly included in this turn."""
+    if not selections:
+        return {}
+    if not persist_user_message:
+        raise ValueError("Table selections can only be supplied with a new user message.")
+    allowed_ids = set(attachment_ids or [])
+    selected_tables: dict[str, str] = {}
+    for selection in selections:
+        if not isinstance(selection, dict):
+            raise ValueError("An attachment table selection is malformed.")
+        file_id = selection.get("file_id")
+        selected_data = selection.get("selected_table_data")
+        if not isinstance(file_id, str) or not file_id or file_id not in allowed_ids:
+            raise ValueError("A table selection must reference a file attached to this message.")
+        if file_id in selected_tables:
+            raise ValueError("Only one table selection can be supplied per attachment.")
+        if not isinstance(selected_data, str) or not selected_data.strip() or len(selected_data) > 8000:
+            raise ValueError("The selected table data is empty or exceeds the size limit.")
+        selected_tables[file_id] = selected_data
+    return selected_tables
 
 
 def _attachment_evidence_instructions() -> str:
@@ -347,6 +403,7 @@ async def stream_chat(
     web_search: bool = False,
     persist_user_message: bool = True,
     attachment_ids: list[str] | None = None,
+    attachment_selections: list[dict[str, Any]] | None = None,
     path: str | Path | None = None,
 ) -> AsyncIterator[ChatChunk]:
     """
@@ -417,6 +474,8 @@ async def stream_chat(
               "metric/SI units (m, cm, km, kg, °C), and Indian number/currency "
               "conventions where appropriate."
         )
+        if _RICH_CONTENT_INTENT.search(user_content or ""):
+            runtime_context += "\n\n" + _RICH_CONTENT_GUIDANCE
         if preserve_native_prompt:
             # The context manager moves this into the current user turn so
             # Ollama can continue applying the selected model's Modelfile SYSTEM.
@@ -560,6 +619,11 @@ async def stream_chat(
         document_context = ""
         image_payloads: list[str] = []
         provided_attachment_ids = attachment_ids or []
+        selected_tables = _validated_attachment_selections(
+            attachment_selections,
+            provided_attachment_ids,
+            persist_user_message=persist_user_message,
+        )
         if not persist_user_message and provided_attachment_ids:
             raise ValueError("Attachments can only be added to a new user message.")
         if not persist_user_message:
@@ -593,7 +657,7 @@ async def stream_chat(
                 attachment_items.append(item)
             yield ChatChunk(raw={"processing_stage": "Extracting document text and preparing media…"})
             document_context, image_payloads = await asyncio.to_thread(
-                prepare_chat_attachments, attachment_items, user_content
+                prepare_chat_attachments, attachment_items, user_content, selected_tables
             )
             yield ChatChunk(raw={"processing_stage": "Building model context…"})
             assistant_profile["system_prompt"] = (

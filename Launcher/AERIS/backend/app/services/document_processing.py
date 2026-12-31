@@ -32,6 +32,12 @@ MAX_IMAGES_PER_MESSAGE = 4
 MAX_VIDEO_DURATION_SECONDS = 600
 MAX_AUDIO_DURATION_SECONDS = 1800
 MAX_TRANSCRIPT_CHARS = 30_000
+CODE_EXTENSIONS = {
+    '.py', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.c', '.h', '.cc', '.cpp', '.hpp',
+    '.cs', '.java', '.go', '.rs', '.rb', '.php', '.swift', '.kt', '.kts',
+    '.sh', '.bash', '.ps1', '.bat', '.sql', '.r', '.lua', '.pl', '.vue', '.svelte',
+    '.yaml', '.yml', '.toml', '.ini',
+}
 _WHISPER_MODEL = None
 _WHISPER_MODEL_PATH = None
 _WHISPER_LOCK = threading.Lock()
@@ -204,6 +210,29 @@ def _extract_office(path: Path, suffix: str) -> str:
                         "".join(node.text or "" for node in item.iter() if node.tag.rsplit("}", 1)[-1] == "t")
                         for item in root
                     ]
+
+                # Keep workbook-defined sheet names and map them to their XML parts.
+                sheet_names: dict[str, str] = {}
+                if "xl/workbook.xml" in names:
+                    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+                    relationships = {}
+                    if "xl/_rels/workbook.xml.rels" in names:
+                        rel_root = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+                        relationships = {
+                            item.attrib.get("Id", ""): item.attrib.get("Target", "")
+                            for item in rel_root
+                        }
+                    for sheet in workbook.iter():
+                        if sheet.tag.rsplit("}", 1)[-1] != "sheet":
+                            continue
+                        rel_id = next((value for key, value in sheet.attrib.items() if key.rsplit("}", 1)[-1] == "id"), "")
+                        target = relationships.get(rel_id, "")
+                        if target:
+                            normalized = target.lstrip("/")
+                            if not normalized.startswith("xl/"):
+                                normalized = "xl/" + normalized
+                            sheet_names[normalized] = sheet.attrib.get("name") or f"Sheet {len(sheet_names) + 1}"
+
                 sheets = sorted(
                     (n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
                     key=lambda n: int(re.search(r"sheet(\d+)", n).group(1)),
@@ -211,14 +240,24 @@ def _extract_office(path: Path, suffix: str) -> str:
                 output = []
                 for index, name in enumerate(sheets):
                     root = ET.fromstring(archive.read(name))
+                    sheet_name = sheet_names.get(name, f"Sheet {index + 1}")
                     rows = []
                     for row in root.iter():
                         if row.tag.rsplit("}", 1)[-1] != "row":
                             continue
-                        cells = []
+                        row_number = row.attrib.get("r", str(len(rows) + 1))
+                        cells_by_column: dict[int, tuple[str, str]] = {}
+                        max_column = 0
                         for cell in row:
                             if cell.tag.rsplit("}", 1)[-1] != "c":
                                 continue
+                            address = cell.attrib.get("r", "")
+                            match = re.match(r"([A-Z]+)(\d+)", address.upper())
+                            if not match:
+                                continue
+                            column_number = 0
+                            for letter in match.group(1):
+                                column_number = column_number * 26 + ord(letter) - 64
                             value_node = next((x for x in cell if x.tag.rsplit("}", 1)[-1] == "v"), None)
                             value = value_node.text if value_node is not None else ""
                             if cell.attrib.get("t") == "inlineStr":
@@ -232,10 +271,28 @@ def _extract_office(path: Path, suffix: str) -> str:
                                     value = shared[int(value)]
                                 except (ValueError, IndexError):
                                     value = ""
-                            cells.append(f"{cell.attrib.get('r', '')}={value}")
-                        if cells:
-                            rows.append(" | ".join(cells))
-                    output.append(f"Sheet {index + 1}\n" + "\n".join(rows))
+                            cells_by_column[column_number] = (address, value)
+                            max_column = max(max_column, column_number)
+                        if not max_column:
+                            continue
+                        cells = []
+                        for column_number in range(1, max_column + 1):
+                            address, value = cells_by_column.get(column_number, ("", ""))
+                            column_name = ""
+                            current = column_number
+                            while current:
+                                current, remainder = divmod(current - 1, 26)
+                                column_name = chr(65 + remainder) + column_name
+                            cells.append({
+                                "address": address or f"{column_name}{row_number}",
+                                "value": value,
+                            })
+                        rows.append({"row": int(row_number), "cells": cells})
+                    output.append(
+                        f"Sheet: {sheet_name}\n"
+                        "[Rows preserve Excel row numbers, cell addresses and empty cells; values are plain text.]\n"
+                        + "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
+                    )
                 return "\n\n".join(output)
     except zipfile.BadZipFile as exc:
         raise AttachmentProcessingError("The Office document is not a valid ZIP-based document.") from exc
@@ -364,16 +421,23 @@ def extract_document_text(path: str | Path) -> str:
             result, _, _ = _extract_pdf_text_and_scanned_pages(source)
         elif suffix in {".docx", ".pptx", ".xlsx"}:
             result = _extract_office(source, suffix)
-        elif suffix in {".txt", ".md", ".csv", ".json", ".xml"}:
+        elif suffix in CODE_EXTENSIONS:
+            # Decode source bytes directly so CRLF/LF line endings and indentation
+            # survive; do not normalize or reformat the original source.
+            result = source.read_bytes().decode("utf-8-sig")
+        elif suffix in {".txt", ".md", ".csv", ".tsv", ".json", ".xml"}:
             raw = source.read_text(encoding="utf-8-sig", errors="replace")
             if suffix == ".json":
                 try:
                     raw = json.dumps(json.loads(raw), ensure_ascii=False, indent=2)
                 except json.JSONDecodeError:
                     pass
-            elif suffix == ".csv":
-                rows = list(csv.reader(io.StringIO(raw)))
-                raw = "\n".join(" | ".join(row) for row in rows)
+            elif suffix in {".csv", ".tsv"}:
+                delimiter = "\t" if suffix == ".tsv" else ","
+                rows = list(csv.reader(io.StringIO(raw), delimiter=delimiter))
+                raw = "[Tabular data represented as JSON row arrays; each array preserves cell boundaries and empty cells.]\n" + "\n".join(
+                    json.dumps(row, ensure_ascii=False) for row in rows
+                )
             elif suffix == ".xml":
                 raw = _xml_text(raw.encode("utf-8"))
             result = raw
@@ -769,7 +833,11 @@ def _transcribe_video_audio(path: str | Path) -> str | None:
         return "[Video audio was detected but could not be prepared for transcription.]"
 
 
-def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[str, list[str]]:
+def prepare_chat_attachments(
+    items: list[dict[str, Any]],
+    query: str,
+    selected_tables: dict[str, str] | None = None,
+) -> tuple[str, list[str]]:
     """Return bounded text context and ordered image/video-frame payloads for Ollama."""
     documents: list[str] = []
     images: list[str] = []
@@ -779,6 +847,25 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
         path = item.get("storage_path")
         name = item.get("original_name") or "attachment"
         suffix = Path(name).suffix.lower()
+        selected_table = (selected_tables or {}).get(str(item.get("id") or ""))
+        if selected_table:
+            try:
+                selection_data = json.loads(selected_table)
+            except json.JSONDecodeError as exc:
+                raise AttachmentProcessingError("The selected table range is not valid structured data.") from exc
+            if (
+                suffix not in {".csv", ".tsv"}
+                or not isinstance(selection_data, dict)
+                or selection_data.get("type") != "aeris.table-selection.v1"
+                or not isinstance(selection_data.get("ranges"), list)
+                or not selection_data["ranges"]
+            ):
+                raise AttachmentProcessingError("A table selection must reference a CSV/TSV attachment and contain valid selected ranges.")
+            documents.append(
+                f"[User-selected table cells from {name}; only the selected ranges are supplied below.]\n"
+                + json.dumps(selection_data, ensure_ascii=False)
+            )
+            continue
         if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
             if len(images) >= MAX_IMAGES_PER_MESSAGE:
                 raise AttachmentProcessingError(
@@ -841,6 +928,13 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
             text = extract_document_text(path)
             if not text.strip():
                 documents.append(f"[{name}: no extractable text was found.]")
+            elif suffix in CODE_EXTENSIONS:
+                if len(text) > per_file_budget:
+                    notice = f"[Source truncated: {len(text) - per_file_budget} additional characters were not included to fit the chat context budget.]\n"
+                    source = notice + text[:max(0, per_file_budget - len(notice))]
+                else:
+                    source = text
+                documents.append(f"[Source code: {name}; original line breaks and indentation preserved]\n{source}")
             else:
                 relevant = select_relevant_text(text, query, limit=per_file_budget)
                 documents.append(f"[Document: {name}]\n{relevant}")

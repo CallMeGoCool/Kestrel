@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from app.database import initialize_database
-from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web, _attachment_evidence_instructions
+from app.chat.engine import stream_chat, _obvious_no_search_request, _obvious_search_request, _is_current_time_request, _extract_weather_location, _runtime_time_context, _explicitly_disables_web, _attachment_evidence_instructions, _validated_attachment_selections, _RICH_CONTENT_GUIDANCE
 from app.chat.conversations import (
     add_message,
     create_conversation,
@@ -782,6 +782,55 @@ class WebIntentRoutingTests(unittest.TestCase):
         self.assertIn("Do not use conversation memories", value)
         self.assertIn("When multiple files are attached, analyze them together", value)
         self.assertIn("without clear attribution.\n- Be direct", value)
+
+
+
+class RichContentGuidanceTests(unittest.TestCase):
+    def test_model_guidance_lists_supported_local_visual_blocks(self):
+        for capability in ("mermaid", "venn", "timeline", "function", "calculator", "converter", "geometry"):
+            with self.subTest(capability=capability):
+                self.assertIn(capability, _RICH_CONTENT_GUIDANCE)
+        self.assertIn("never emit HTML, JavaScript or raw SVG", _RICH_CONTENT_GUIDANCE)
+
+
+class AttachmentSelectionValidationTests(unittest.TestCase):
+    def test_accepts_selected_ranges_only_for_attached_files(self):
+        selection = {
+            "file_id": "upload-1",
+            "selected_table_data": '{"type":"aeris.table-selection.v1","ranges":[{}]}',
+        }
+        self.assertEqual(
+            _validated_attachment_selections([selection], ["upload-1"], persist_user_message=True),
+            {"upload-1": selection["selected_table_data"]},
+        )
+
+    def test_rejects_selection_for_file_not_attached_to_this_message(self):
+        selection = {"file_id": "other-file", "selected_table_data": "{}"}
+        with self.assertRaisesRegex(ValueError, "attached to this message"):
+            _validated_attachment_selections([selection], ["upload-1"], persist_user_message=True)
+
+    def test_rejects_duplicate_selection_for_same_file(self):
+        selection = {"file_id": "upload-1", "selected_table_data": "{}"}
+        with self.assertRaisesRegex(ValueError, "Only one table selection"):
+            _validated_attachment_selections([selection, selection], ["upload-1"], persist_user_message=True)
+
+    def test_rejects_table_selection_during_retry(self):
+        selection = {"file_id": "upload-1", "selected_table_data": "{}"}
+        with self.assertRaisesRegex(ValueError, "new user message"):
+            _validated_attachment_selections([selection], ["upload-1"], persist_user_message=False)
+
+    def test_rejects_empty_or_oversized_selection_payload(self):
+        for value in ("", " " , "x" * 8001):
+            with self.subTest(value_length=len(value)):
+                selection = {"file_id": "upload-1", "selected_table_data": value}
+                with self.assertRaisesRegex(ValueError, "empty or exceeds"):
+                    _validated_attachment_selections([selection], ["upload-1"], persist_user_message=True)
+
+    def test_empty_selection_list_is_a_no_op(self):
+        self.assertEqual(
+            _validated_attachment_selections([], [], persist_user_message=True),
+            {},
+        )
 
 
 class ExistingUserMessageRetryTests(unittest.IsolatedAsyncioTestCase):

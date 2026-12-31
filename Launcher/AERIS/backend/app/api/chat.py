@@ -25,6 +25,13 @@ router = APIRouter(
 provider = OllamaChatProvider()
 
 
+class AttachmentSelectionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_id: str = Field(min_length=1, max_length=128)
+    selected_table_data: str = Field(min_length=1, max_length=8000)
+
+
 class ChatRequestPayload(BaseModel):
     """Settings supplied by the developer UI."""
 
@@ -43,6 +50,7 @@ class ChatRequestPayload(BaseModel):
     persist_user_message: bool = True
 
     attachment_ids: list[str] = Field(default_factory=list, max_length=8)
+    attachment_selections: list[AttachmentSelectionPayload] = Field(default_factory=list, max_length=8)
 
 
 def _sse_event(event: str, data: dict) -> str:
@@ -106,6 +114,7 @@ async def send_message(
                     web_search=payload.web_search,
                     persist_user_message=payload.persist_user_message,
                     attachment_ids=payload.attachment_ids,
+                    attachment_selections=[item.model_dump() for item in payload.attachment_selections],
                 ):
                     yield _sse_event(
                         "chunk",

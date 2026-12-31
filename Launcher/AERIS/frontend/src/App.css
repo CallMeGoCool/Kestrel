@@ -58,8 +58,8 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .inspector-pre,.memory-card,.context-card{overflow-wrap:anywhere}
 .composer-zone{flex:0 0 auto}
 .composer-box textarea{min-height:48px;max-height:180px;overflow-y:auto;overscroll-behavior:contain}
-.scroll-latest-button{position:sticky;bottom:12px;left:50%;z-index:3;display:block;margin:12px auto 0;padding:8px 12px;border:1px solid #514b80;border-radius:20px;background:#24203a;color:#d4ceff;box-shadow:0 5px 18px #0006;font-size:10px;font-weight:600}
-.scroll-latest-button:hover{border-color:#8d80e6;background:#302a4b}
+.scroll-latest-button{position:sticky;bottom:12px;left:50%;z-index:3;display:block;margin:12px auto 0;padding:8px 12px;border:1px solid color-mix(in srgb,var(--aeris-accent) 58%,var(--line));border-radius:20px;background:color-mix(in srgb,var(--aeris-accent) 14%,var(--panel));color:var(--aeris-accent);box-shadow:0 5px 18px #0006;font-size:10px;font-weight:600;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.scroll-latest-button:hover{border-color:var(--aeris-accent);background:color-mix(in srgb,var(--aeris-accent) 23%,var(--panel))}
 .message-scroll::-webkit-scrollbar,.conversation-list::-webkit-scrollbar,.inspector-content::-webkit-scrollbar,.inspector-pre::-webkit-scrollbar,.aeris-code-pre::-webkit-scrollbar,.aeris-table-wrap::-webkit-scrollbar{width:8px;height:8px}
 .message-scroll::-webkit-scrollbar-track,.conversation-list::-webkit-scrollbar-track,.inspector-content::-webkit-scrollbar-track,.inspector-pre::-webkit-scrollbar-track,.aeris-code-pre::-webkit-scrollbar-track,.aeris-table-wrap::-webkit-scrollbar-track{background:transparent}
 .message-scroll::-webkit-scrollbar-thumb,.conversation-list::-webkit-scrollbar-thumb,.inspector-content::-webkit-scrollbar-thumb,.inspector-pre::-webkit-scrollbar-thumb,.aeris-code-pre::-webkit-scrollbar-thumb,.aeris-table-wrap::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:10px;background:#3b4152;background-clip:padding-box}
@@ -779,10 +779,6 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell[data-code-font="consolas"] .aeris-code-pre,.aeris-shell[data-code-font="consolas"] .aeris-inline-code{font-family:Consolas,"Courier New",monospace}
 .aeris-shell[data-code-font="cascadia"] .aeris-code-pre,.aeris-shell[data-code-font="cascadia"] .aeris-inline-code{font-family:"Cascadia Code",Consolas,monospace}
 .aeris-shell[data-reduced-motion="true"] *,.aeris-shell[data-reduced-motion="true"] *::before,.aeris-shell[data-reduced-motion="true"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
-.aeris-shell[data-theme="dim"]{filter:none;background:#151923}
-.aeris-shell[data-theme="dim"] .sidebar,.aeris-shell[data-theme="dim"] .inspector-panel{background:#141a25}
-.aeris-shell[data-theme="dim"] .chat-workspace{background:#1a202c}
-.aeris-shell[data-theme="dim"] .workspace-topbar{background:#1a202cf2}
 .aeris-shell[data-theme="light"]{background:#eef1f6;color:#202737}
 .aeris-shell[data-theme="light"] .sidebar,.aeris-shell[data-theme="light"] .inspector-panel{background:#f8f9fc;color:#283144;border-color:#d8deea}
 .aeris-shell[data-theme="light"] .chat-workspace{background:#f0f3f8;color:#283144}
@@ -841,3 +837,172 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .sidebar-command-toggle{display:grid;flex:0 0 27px;width:27px;height:27px;place-items:center;padding:0;border:1px solid #303747;border-radius:7px;background:#171c27;color:#9ba5b6;font-size:12px}
 .sidebar-command-toggle:hover{border-color:#6d63aa;background:#24223a;color:#ddd7ff}
 .aeris-shell[data-theme="light"] .sidebar-command-toggle{border-color:#d6dce7;background:#fff;color:#59657a}
+
+.composer-equation-preview{display:flex;flex-direction:column;gap:7px;margin:9px 0 2px;padding:9px 11px;border:1px solid #3a4050;border-radius:7px;background:#11151e;color:#d9d5ee;overflow-x:auto}
+.composer-equation-preview>span{color:#929bad;font-size:8px;letter-spacing:.25px}
+.composer-equation-preview .aeris-display-math{margin:2px 0;overflow-x:auto}
+.pending-attachment-preview-panel .aeris-code-block{max-width:100%;margin:4px 0 0}
+.pending-attachment-preview-panel .aeris-code-pre{max-height:260px;overflow:auto}
+.aeris-shell[data-theme="light"] .composer-equation-preview{background:#f7f8fb;border-color:#d8deea;color:#283144}
+
+.message-generated-image{padding:0;color:inherit;text-align:left;cursor:zoom-in}
+.message-generated-image:focus-visible,.document-preview-image-button:focus-visible{outline:2px solid #a99cff;outline-offset:3px}
+.document-preview-image-button{display:grid;place-items:center;max-width:100%;max-height:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
+.document-preview-image-button img{max-width:100%;max-height:100%;object-fit:contain}
+.image-lightbox-overlay{position:fixed;z-index:90;inset:0;display:grid;place-items:center;padding:24px;background:#05070bea;backdrop-filter:blur(8px)}
+.image-lightbox-dialog{position:relative;display:flex;max-width:96vw;max-height:94vh;flex-direction:column;align-items:center;gap:10px}
+.image-lightbox-dialog img{display:block;max-width:94vw;max-height:86vh;object-fit:contain;border:1px solid #42465a;border-radius:10px;box-shadow:0 20px 80px #000b}
+.image-lightbox-dialog>span{max-width:80vw;overflow:hidden;color:#c4cada;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.image-lightbox-close{position:absolute;z-index:1;top:10px;right:10px;display:grid;width:34px;height:34px;place-items:center;border:1px solid #555b70;border-radius:50%;background:#171b28dd;color:#fff;font-size:23px;cursor:pointer}
+.image-lightbox-close:hover{background:#34304c;border-color:#9a8fe3}
+@media(max-width:720px){.image-lightbox-overlay{padding:12px}.image-lightbox-dialog img{max-width:96vw;max-height:82vh}}
+
+.composer-format-toolbar{display:flex;align-items:center;gap:5px;padding:7px 10px 2px;flex-wrap:wrap}
+.composer-format-toolbar>span{margin-right:3px;color:var(--muted,#929bad);font-size:9px;font-weight:650;letter-spacing:.04em;text-transform:uppercase}
+.composer-format-toolbar button{padding:4px 8px;border:1px solid var(--border,#343a49);border-radius:6px;background:var(--surface-2,#1b202b);color:var(--text-secondary,#b8bdca);font:inherit;font-size:10px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.composer-format-toolbar button:hover{border-color:var(--accent,#8175d5);background:var(--surface-3,#25243a);color:var(--text,#eef0f7)}
+.composer-format-toolbar button:focus-visible{outline:2px solid var(--accent,#8175d5);outline-offset:2px}
+.composer-format-toolbar button:disabled{opacity:.45;cursor:not-allowed}
+
+.composer-format-toolbar .composer-paste-hint{margin-left:auto;color:var(--muted,#929bad);font-size:9px;font-weight:400;letter-spacing:0;text-transform:none}
+@media(max-width:520px){.composer-format-toolbar .composer-paste-hint{display:none}}
+
+/* Cleaner brand header and shared accent colour tokens. */
+.aeris-shell{--aeris-accent-soft:color-mix(in srgb,var(--aeris-accent,#8b7cff) 16%,transparent);--aeris-accent-border:color-mix(in srgb,var(--aeris-accent,#8b7cff) 42%,#303747)}
+.sidebar .brand-row{padding-bottom:12px}
+.sidebar-utility-row{display:flex;align-items:center;gap:7px;margin:0 3px 13px}
+.sidebar-utility-row .sidebar-search-toggle{display:flex;align-items:center;justify-content:center;gap:5px;flex:1;width:auto;height:29px;margin:0;padding:0 8px;border:1px solid #303747;background:#171c27;color:#aab3c2;font-size:10px}
+.sidebar-utility-row .sidebar-search-toggle:hover,.sidebar-utility-row .sidebar-search-toggle[aria-expanded=true]{border-color:var(--aeris-accent);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.sidebar-utility-row .connection-pill{margin-left:auto}
+.aeris-shell .brand-mark{background:linear-gradient(145deg,color-mix(in srgb,var(--aeris-accent) 55%,white),var(--aeris-accent));box-shadow:0 5px 20px color-mix(in srgb,var(--aeris-accent) 24%,transparent)}
+.aeris-shell .new-chat-button{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .new-chat-button:hover{background:color-mix(in srgb,var(--aeris-accent) 25%,transparent)}
+.aeris-shell .new-chat-button kbd{border-color:var(--aeris-accent-border);color:var(--aeris-accent)}
+.aeris-shell .conversation-glyph,.aeris-shell .project-navigation-item>span,.aeris-shell .project-navigation-item:hover,.aeris-shell .project-navigation-row.selected .project-navigation-item{color:var(--aeris-accent)}
+.aeris-shell .project-navigation-item:hover,.aeris-shell .project-navigation-row.selected{background:var(--aeris-accent-soft)}
+.aeris-shell .sidebar-command-toggle:hover{border-color:var(--aeris-accent);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .aeris-markdown a,.aeris-shell .aeris-markdown li::marker,.aeris-shell .aeris-task-box,.aeris-shell .aeris-inline-math{color:var(--aeris-accent)}
+.aeris-shell .aeris-rich-source-toggle:hover,.aeris-shell .aeris-code-copy:hover,.aeris-shell .aeris-code-tool:hover{border-color:var(--aeris-accent);color:var(--aeris-accent)}
+.aeris-shell .aeris-function-controls input[type=range]{accent-color:var(--aeris-accent)}
+.aeris-shell .aeris-diagram-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;color:var(--aeris-rich-muted,#a9afc1);font-size:10px}
+.aeris-shell .aeris-diagram-actions button{padding:5px 9px;border:1px solid var(--aeris-rich-border,#3c4055);border-radius:6px;background:transparent;color:var(--aeris-rich-text,#e9e6fa);font-size:10px}
+.aeris-shell .aeris-diagram-actions button:hover{border-color:var(--aeris-accent);color:var(--aeris-accent)}
+.aeris-shell[data-theme=light] .sidebar-utility-row .sidebar-search-toggle{background:#fff;border-color:#d6dce7;color:#59657a}
+.aeris-shell[data-theme=light] .new-chat-button{background:var(--aeris-accent-soft)}
+
+.aeris-shell .assistant-chip{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .assistant-orb,.aeris-shell .eyebrow .active,.aeris-shell .live-badge{color:var(--aeris-accent)}
+.aeris-shell .message-row.search-match{outline-color:var(--aeris-accent);background:linear-gradient(90deg,var(--aeris-accent-soft),transparent 72%)}
+.aeris-shell .message-row.search-match::after{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .chat-search-bar{border-color:var(--aeris-accent-border)}
+.aeris-shell .chat-search-icon,.aeris-shell .aeris-table-axis-button:hover{color:var(--aeris-accent)}
+.aeris-shell .aeris-md-quote{border-left-color:var(--aeris-accent)}
+.aeris-shell .aeris-inline-code{color:var(--aeris-accent)}
+.aeris-shell .composer-equation-preview{border-color:var(--aeris-accent-border)}
+.aeris-shell .composer-box:focus-within{border-color:var(--aeris-accent)}
+.aeris-shell .send-button{background:var(--aeris-accent);border-color:var(--aeris-accent)}
+.aeris-shell .send-button:hover:not(:disabled){filter:brightness(1.08)}
+.aeris-shell .config-control select:focus,.aeris-shell .thinking-toggle:focus-visible,.aeris-shell .tools-button:focus-visible{border-color:var(--aeris-accent)}
+.aeris-shell .project-navigation-heading button:hover{border-color:var(--aeris-accent);color:var(--aeris-accent)}
+.aeris-shell .conversation-item.selected{background:var(--aeris-accent-soft)}
+.aeris-shell .conversation-glyph{color:var(--aeris-accent)}
+.aeris-shell .aeris-md-table th{border-bottom-color:var(--aeris-accent-border)}
+
+.aeris-shell .shield-icon,.aeris-shell .typing-caret,.aeris-shell .chat-search-icon,.aeris-shell .command-palette-input>span,.aeris-shell .assistant-orb{color:var(--aeris-accent)}
+.aeris-shell .chat-image-button.active::before{color:var(--aeris-accent)}
+.aeris-shell .generation-indicator[data-stage=work]{color:var(--aeris-accent)}
+.aeris-shell .generation-indicator[data-stage=work] span{background:var(--aeris-accent)}
+.aeris-shell .chat-search-toggle:hover,.aeris-shell .chat-search-toggle.active,.aeris-shell .landmarks-toggle:hover,.aeris-shell .landmarks-toggle.active{border-color:var(--aeris-accent);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .document-item-actions button:focus-visible,.aeris-shell .document-item-actions a:focus-visible,.aeris-shell .document-preview-image-button:focus-visible{outline-color:var(--aeris-accent)}
+.aeris-shell .aeris-table-action{border-color:var(--aeris-accent-border)}
+.aeris-shell .aeris-table-action:hover:not(:disabled){border-color:var(--aeris-accent);color:var(--aeris-accent)}
+
+.aeris-shell .chat-image-button.active{border-color:var(--aeris-accent);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .tools-button.active{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .tool-switch.enabled{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .conversation-context-menu button:hover,.aeris-shell .project-context-menu button:hover{background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .command-palette-item.selected,.aeris-shell .command-palette-item:hover{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .project-show-more:hover{color:var(--aeris-accent)}
+.aeris-shell .message-author .message-role-icon{color:var(--aeris-accent)}
+.aeris-shell .aeris-table-selectable td.is-selected,.aeris-shell .aeris-selectable-table td.is-selected,.aeris-shell .aeris-selectable-table th.is-selected{background:var(--aeris-accent-soft)}
+
+/* Let the chosen accent tint the workspace surfaces very subtly, not just the primary button. */
+.aeris-shell{--bg:color-mix(in srgb,var(--aeris-accent) 2%,#0c0e13);--panel:color-mix(in srgb,var(--aeris-accent) 3%,#11141b);--panel2:color-mix(in srgb,var(--aeris-accent) 4%,#151923)}
+.aeris-shell .sidebar,.aeris-shell .inspector-panel{background:color-mix(in srgb,var(--aeris-accent) 3%,#10131a)}
+.aeris-shell .chat-workspace{background:color-mix(in srgb,var(--aeris-accent) 2%,#0f1218)}
+.aeris-shell .config-strip{background:color-mix(in srgb,var(--aeris-accent) 3%,#10131a)}
+.aeris-shell .aeris-code-language,.aeris-shell .aeris-code-expand,.aeris-shell .aeris-code-tool.is-active{color:var(--aeris-accent)}
+.aeris-shell .aeris-code-tool.is-active{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft)}
+.aeris-shell .aeris-markdown em{color:var(--aeris-accent)}
+.aeris-shell[data-theme=light]{--bg:color-mix(in srgb,var(--aeris-accent) 2%,#eef1f6);--panel:color-mix(in srgb,var(--aeris-accent) 2%,#f8f9fc);--panel2:color-mix(in srgb,var(--aeris-accent) 3%,#f0f3f8)}
+.aeris-shell[data-theme=light] .sidebar,.aeris-shell[data-theme=light] .inspector-panel{background:color-mix(in srgb,var(--aeris-accent) 2%,#f8f9fc)}
+.aeris-shell[data-theme=light] .chat-workspace,.aeris-shell[data-theme=light] .config-strip{background:color-mix(in srgb,var(--aeris-accent) 2%,#f0f3f8)}
+
+
+/* Accent theme coverage for the remaining branded and onboarding surfaces. */
+.aeris-shell .welcome-emblem{border-color:var(--aeris-accent-border);background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--aeris-accent) 48%,#25233d),color-mix(in srgb,var(--aeris-accent) 18%,#171923));box-shadow:0 0 50px color-mix(in srgb,var(--aeris-accent) 16%,transparent);color:var(--aeris-accent)}
+.aeris-shell .welcome-kicker,.aeris-shell .suggestion-grid button>span,.aeris-shell .sidebar-footer .avatar-small,.aeris-shell .shield-icon{color:var(--aeris-accent)}
+.aeris-shell .sidebar-footer .avatar-small{background:var(--aeris-accent-soft)}
+.aeris-shell .suggestion-grid button:hover{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft)}
+.aeris-shell .suggestion-grid button:focus-visible,.aeris-shell .new-chat-button:focus-visible{outline:2px solid var(--aeris-accent);outline-offset:2px}
+.aeris-shell .new-chat-button{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .new-chat-button:hover{background:color-mix(in srgb,var(--aeris-accent) 18%,transparent)}
+.aeris-shell .brand-mark{background:linear-gradient(145deg,color-mix(in srgb,var(--aeris-accent) 72%,white),color-mix(in srgb,var(--aeris-accent) 75%,#242039));box-shadow:0 5px 20px color-mix(in srgb,var(--aeris-accent) 20%,transparent)}
+.aeris-shell .assistant-chip,.aeris-shell .assistant-orb{border-color:var(--aeris-accent-border);color:var(--aeris-accent)}
+.aeris-shell .config-control select:focus,.aeris-shell .tools-button:hover,.aeris-shell .thinking-toggle:focus-visible{border-color:var(--aeris-accent)}
+.aeris-shell .project-picker-dialog button.primary,.aeris-shell .workspace-dialog button.primary,.aeris-shell .project-create-button{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.aeris-shell .project-picker-dialog button:hover,.aeris-shell .workspace-dialog button:hover{border-color:var(--aeris-accent-border)}
+.aeris-shell .composer-live-preview{display:flex;flex-direction:column;gap:7px;max-height:230px;margin:9px 0 2px;padding:9px 11px;overflow:auto;border:1px solid var(--aeris-accent-border);border-radius:8px;background:color-mix(in srgb,var(--aeris-accent) 5%,#11151e)}
+.aeris-shell .composer-preview-label{color:var(--aeris-accent);font-size:8px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+.aeris-shell .composer-live-preview .aeris-markdown{min-width:0;color:var(--text);font-size:11px}
+.aeris-shell .composer-live-preview .aeris-markdown>p:first-child{margin-top:0}
+.aeris-shell .composer-live-preview .aeris-markdown>p:last-child{margin-bottom:0}
+.aeris-shell .composer-live-preview .aeris-table-widget{max-width:100%;margin:3px 0}
+.aeris-shell .composer-live-preview .aeris-md-list{margin:3px 0;padding-left:22px}
+.aeris-shell[data-theme="light"] .composer-live-preview{background:color-mix(in srgb,var(--aeris-accent) 4%,#fff)}
+
+
+/* Structured composer blocks replace raw fenced source with focused previews. */
+.aeris-shell .composer-structured-card{min-width:0;max-width:100%;margin:7px 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--aeris-accent) 4%,var(--panel2));}
+.aeris-shell .composer-table-card{overflow:auto;max-height:230px}
+.aeris-shell .composer-table-card .aeris-table-wrap{margin:0;max-height:210px}
+.aeris-shell .composer-code-heading,.aeris-shell .composer-visual-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;color:var(--aeris-accent);font-size:9px;font-weight:700;letter-spacing:.7px}
+.aeris-shell .composer-code-heading small,.aeris-shell .composer-visual-toggle small{color:var(--muted);font-size:9px;font-weight:500;letter-spacing:0}
+.aeris-shell .composer-code-card .aeris-code-block{margin:0;max-height:190px;overflow:auto}
+.aeris-shell .composer-visual-card{padding:0;overflow:hidden}
+.aeris-shell .composer-visual-toggle{width:100%;margin:0;padding:9px 11px;border:0;background:transparent;text-align:left;cursor:pointer}
+.aeris-shell .composer-visual-toggle>span:first-child{display:flex;flex-direction:column;gap:3px}
+.aeris-shell .composer-visual-toggle>span:last-child{color:var(--muted);font-size:9px;font-weight:500;letter-spacing:0}
+.aeris-shell .composer-visual-content{max-height:88px;overflow:hidden;padding:0 10px 8px;opacity:.78}
+.aeris-shell .composer-visual-card.expanded .composer-visual-content{max-height:240px;overflow:auto;opacity:1}
+.aeris-shell .composer-visual-content .aeris-mermaid,.aeris-shell .composer-visual-content .aeris-chart,.aeris-shell .composer-visual-content .aeris-geometry{max-height:210px}
+.aeris-shell .composer-prefix-preview{margin:4px 0 6px;font-size:11px}
+.aeris-shell .composer-box:has(.composer-structured-card)>textarea{min-height:30px;max-height:110px;padding-top:7px}
+.aeris-shell .composer-box:has(.composer-structured-card)>textarea::placeholder{color:var(--muted);font-size:10px}
+
+
+/* Code blocks remain visually integrated in the composer, but their source is editable. */
+.aeris-shell .composer-code-card .composer-code-editor{
+  display:block;
+  width:100%;
+  min-height:64px;
+  max-height:260px;
+  resize:vertical;
+  overflow:auto;
+  margin:0;
+  padding:9px 10px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  outline:none;
+  background:var(--panel);
+  color:var(--text);
+  font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  font-size:11px;
+  line-height:1.55;
+  tab-size:2;
+  white-space:pre;
+}
+.aeris-shell .composer-code-card .composer-code-editor:focus{
+  border-color:color-mix(in srgb,var(--aeris-accent) 58%,var(--line));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--aeris-accent) 12%,transparent);
+}

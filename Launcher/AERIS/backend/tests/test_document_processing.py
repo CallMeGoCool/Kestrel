@@ -1,5 +1,6 @@
 """Tests for bounded document extraction and image preprocessing."""
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,24 @@ class DocumentProcessingTests(unittest.TestCase):
         path = self.upload_dir / "notes.txt"
         path.write_text("AERIS attachment test", encoding="utf-8")
         self.assertEqual(processing.extract_document_text(path), "AERIS attachment test")
+
+    def test_extracts_source_code_without_normalizing_line_endings(self):
+        path = self.upload_dir / "calculator.py"
+        original = b"def total(a, b):\r\n    return a + b\r\n"
+        path.write_bytes(original)
+        self.assertEqual(processing.extract_document_text(path), original.decode("utf-8"))
+
+    def test_prepares_source_code_with_explicit_truncation(self):
+        path = self.upload_dir / "large.py"
+        source = "def calculate(value):\n    return value * 2\n" * 300
+        path.write_text(source, encoding="utf-8")
+        context, images = processing.prepare_chat_attachments(
+            [{"storage_path": str(path), "original_name": "large.py"}], "review this code",
+        )
+        self.assertIn("[Source code: large.py;", context)
+        self.assertIn("original line breaks and indentation preserved", context)
+        self.assertIn("[Source truncated:", context)
+        self.assertEqual(images, [])
 
     def test_extracts_json_as_readable_text(self):
         path = self.upload_dir / "data.json"
@@ -73,8 +92,30 @@ class DocumentProcessingTests(unittest.TestCase):
                 '<worksheet xmlns="urn:s"><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row></sheetData></worksheet>',
             )
         result = processing.extract_document_text(path)
-        self.assertIn("A1=Revenue", result)
-        self.assertIn("B1=100", result)
+        self.assertIn('"address": "A1", "value": "Revenue"', result)
+        self.assertIn('"address": "B1", "value": "100"', result)
+        self.assertIn("Sheet: Sheet 1", result)
+
+    def test_xlsx_preserves_sheet_names_row_numbers_and_empty_cells(self):
+        path = self.upload_dir / "sparse.xlsx"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(
+                "xl/workbook.xml",
+                '<workbook xmlns="urn:s" xmlns:r="urn:r"><sheets><sheet name="Quarterly Revenue" sheetId="1" r:id="rId1"/></sheets></workbook>',
+            )
+            archive.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<Relationships xmlns="urn:rel"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+            )
+            archive.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<worksheet xmlns="urn:s"><sheetData><row r="4"><c r="A4" t="inlineStr"><is><t>North</t></is></c><c r="C4"><v>42</v></c></row></sheetData></worksheet>',
+            )
+        result = processing.extract_document_text(path)
+        self.assertIn("Sheet: Quarterly Revenue", result)
+        self.assertIn('"row": 4', result)
+        self.assertIn('"address": "B4", "value": ""', result)
+        self.assertIn('"address": "C4", "value": "42"', result)
 
     def test_relevance_selection_prefers_query_matching_chunk(self):
         text = ("Unrelated gardening notes and soil types.\n\n" * 30) + (
@@ -305,6 +346,43 @@ class DocumentProcessingTests(unittest.TestCase):
         with self.assertRaises(processing.AttachmentProcessingError):
             processing.extract_document_text(path)
 
+
+
+    def test_selected_csv_ranges_are_the_only_table_content_prepared_for_chat(self):
+        path = self.upload_dir / "scores.csv"
+        path.write_text("Name,Score\\nAda,98\\nGrace,95\\n", encoding="utf-8")
+        selection = {
+            "type": "aeris.table-selection.v1",
+            "ranges": [{
+                "range": {"top": 1, "bottom": 1, "left": 0, "right": 1},
+                "column_indexes": [1, 2],
+                "headers": ["Name", "Score"],
+                "rows": [{"row": 2, "cells": ["Ada", "98"]}],
+                "tsv": "Name\\tScore\\nAda\\t98",
+            }],
+        }
+        context, images = processing.prepare_chat_attachments(
+            [{"id": "upload-1", "storage_path": str(path), "original_name": "scores.csv"}],
+            "Review the selected row",
+            selected_tables={"upload-1": json.dumps(selection)},
+        )
+        self.assertIn("User-selected table cells from scores.csv", context)
+        self.assertIn('"row": 2', context)
+        self.assertIn('"Ada"', context)
+        self.assertNotIn("Grace", context)
+        self.assertEqual(images, [])
+
+    def test_rejects_table_selection_for_non_csv_attachment(self):
+        selection = json.dumps({
+            "type": "aeris.table-selection.v1",
+            "ranges": [{"rows": [{"row": 2, "cells": ["Ada"]}]}],
+        })
+        with self.assertRaisesRegex(processing.AttachmentProcessingError, "CSV/TSV"):
+            processing.prepare_chat_attachments(
+                [{"id": "upload-1", "storage_path": str(self.upload_dir / "scores.xlsx"), "original_name": "scores.xlsx"}],
+                "Review the selected row",
+                selected_tables={"upload-1": selection},
+            )
 
 if __name__ == "__main__":
     unittest.main()

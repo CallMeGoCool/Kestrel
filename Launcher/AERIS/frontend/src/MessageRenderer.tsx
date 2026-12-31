@@ -1,7 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import './MessageRenderer.css'
+import { ChartBlock, GeometryBlock, MathExpression, MermaidBlock } from './RichContent'
+import InteractiveTable from './InteractiveTable'
+import StructuredDataBlock from './StructuredDataBlock'
+import DiffBlock from './DiffBlock'
 
-type ListNode = { ordered: boolean; items: { text: string; continuation: string[]; children: ListNode[] }[] }
+type ListNode = { ordered: boolean; markerType?: 'a' | 'A'; items: { text: string; continuation: string[]; children: ListNode[] }[] }
 const KEYWORDS: Record<string, string> = {
   python: 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield self True False None',
   javascript: 'async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof var void while with yield',
@@ -75,8 +79,12 @@ function highlightCode(code: string, language: string): ReactNode[] {
 }
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const [copied, setCopied] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [wrap, setWrap] = useState(false)
   const lang = inferLanguage(code, language)
   const lines = code.replace(/\n$/, '').split('\n')
+  const collapsible = lines.length > 18
+  const visibleLines = collapsible && !expanded ? lines.slice(0, 14) : lines
   async function copyCode() {
     try {
       if (navigator.clipboard?.writeText) {
@@ -98,10 +106,21 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
     } catch { setCopied(false) }
   }
   return <div className="aeris-code-block">
-    <div className="aeris-code-toolbar"><span className="aeris-code-language">{lang === 'text' ? 'Code' : lang}</span><button type="button" className="aeris-code-copy" onClick={() => void copyCode()} title="Copy code" aria-label={copied ? "Code copied" : "Copy code"}><span aria-hidden="true">{copied ? '✓' : '▢'}</span>{copied ? 'Copied' : 'Copy'}</button></div>
-    <pre className="aeris-code-pre"><code>{lines.map((line, index) => <span className="aeris-code-line" key={index}>{lines.length > 8 && <span className="aeris-code-line-number" aria-hidden="true">{index + 1}</span>}<span className="aeris-code-line-content">{highlightCode(line, lang)}</span></span>)}</code></pre>
+    <div className="aeris-code-toolbar">
+      <span className="aeris-code-language">{lang === 'text' ? 'Code' : lang}</span>
+      <div className="aeris-code-actions">
+        <button type="button" className={'aeris-code-tool' + (wrap ? ' is-active' : '')} onClick={() => setWrap((value) => !value)} aria-pressed={wrap} title={wrap ? 'Disable line wrapping' : 'Wrap long lines'}>Wrap</button>
+        <button type="button" className="aeris-code-copy" onClick={() => void copyCode()} title="Copy code" aria-label={copied ? "Code copied" : "Copy code"}><span aria-hidden="true">{copied ? '✓' : '▢'}</span>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+    </div>
+    <pre className={'aeris-code-pre' + (wrap ? ' is-wrapped' : '')}><code>{visibleLines.map((line, index) => <span className="aeris-code-line" key={index}><span className="aeris-code-line-number" aria-hidden="true">{index + 1}</span><span className="aeris-code-line-content">{highlightCode(line, lang)}</span></span>)}</code></pre>
+    {collapsible && <button type="button" className="aeris-code-expand" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>{expanded ? 'Show fewer lines' : 'Show all ' + lines.length + ' lines'} <span aria-hidden="true">{expanded ? '↑' : '↓'}</span></button>}
   </div>
 }
+export function CodePreview({ code, language }: { code: string; language: string }) {
+  return <CodeBlock code={code} language={language} />
+}
+
 function highlightSearchText(value: string, prefix: string, query: string): ReactNode[] {
   if (!query.trim()) return [value]
   const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -133,65 +152,22 @@ function renderInlinePlain(text: string, prefix: string, searchQuery = ''): Reac
   return output
 }
 
-function renderMath(expression: string): string {
-  const symbols: Record<string, string> = {
-    to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔',
-    times: '×', cdot: '·', approx: '≈', leq: '≤', le: '≤',
-    geq: '≥', ge: '≥', neq: '≠', pm: '±', infty: '∞',
-    pi: 'π', alpha: 'α', beta: 'β', theta: 'θ', lambda: 'λ',
-    mu: 'μ', Delta: 'Δ', sigma: 'σ', sum: '∑', int: '∫',
-  }
-  let value = expression.trim()
-  value = value.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
-  value = value.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
-  value = value.replace(/\\(?:text|mathrm)\{([^{}]*)\}/g, '$1')
-  value = value.replace(/\\([A-Za-z]+)\b/g, (match, name: string) => symbols[name] ?? match)
-  return value.replace(/\s+/g, ' ').trim()
-}
 function renderInline(text: string, prefix: string, searchQuery = ''): ReactNode[] {
-  const dollar = String.fromCharCode(36)
-  const openParen = '\\('
-  const closeParen = '\\)'
-  const segments: { value: string; math: boolean }[] = []
-  let cursor = 0
-  while (cursor < text.length) {
-    const dollarIndex = text.indexOf(dollar, cursor)
-    const parenIndex = text.indexOf(openParen, cursor)
-    const candidates = [dollarIndex, parenIndex].filter((value) => value >= 0)
-    if (!candidates.length) {
-      segments.push({ value: text.slice(cursor), math: false })
-      break
-    }
-    const startIndex = Math.min(...candidates)
-    if (startIndex > cursor) segments.push({ value: text.slice(cursor, startIndex), math: false })
-    if (startIndex === dollarIndex) {
-      const double = text.startsWith(dollar + dollar, startIndex)
-      const marker = double ? dollar + dollar : dollar
-      const endIndex = text.indexOf(marker, startIndex + marker.length)
-      if (endIndex < 0) {
-        segments.push({ value: text.slice(startIndex), math: false })
-        break
-      }
-      segments.push({ value: text.slice(startIndex + marker.length, endIndex), math: true })
-      cursor = endIndex + marker.length
-    } else {
-      const endIndex = text.indexOf(closeParen, startIndex + openParen.length)
-      if (endIndex < 0) {
-        segments.push({ value: text.slice(startIndex), math: false })
-        break
-      }
-      segments.push({ value: text.slice(startIndex + openParen.length, endIndex), math: true })
-      cursor = endIndex + closeParen.length
-    }
-  }
+  const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$\$(?!\$)[^\n]+?\$\$|(?<!\\)\$(?!\$)(?:\\.|[^$\n])+?\$(?!\$)|\\\([\s\S]+?\\\))/g
   const output: ReactNode[] = []
-  segments.forEach((segment, index) => {
-    if (segment.math) {
-      output.push(<span className="aeris-inline-math" key={prefix + '-math-' + index}>{renderMath(segment.value)}</span>)
-    } else {
-      output.push(...renderInlinePlain(segment.value, prefix + '-text-' + index, searchQuery))
-    }
-  })
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > last) output.push(...renderInlinePlain(text.slice(last, match.index), prefix + '-plain-' + last, searchQuery))
+    const token = match[0]
+    const display = token.startsWith('$$') || token.startsWith('\\[')
+    const expression = token.startsWith('$$') ? token.slice(2, -2)
+      : token.startsWith('\\[') ? token.slice(2, -2)
+        : token.startsWith('\\(') ? token.slice(2, -2) : token.slice(1, -1)
+    output.push(<MathExpression expression={expression} display={display} key={prefix + '-math-' + match.index} />)
+    last = match.index + token.length
+  }
+  if (last < text.length) output.push(...renderInlinePlain(text.slice(last), prefix + '-plain-' + last, searchQuery))
   return output
 }
 
@@ -204,23 +180,24 @@ function isTableDivider(line: string) {
 function isBlockStart(lines: string[], index: number) {
   const line = lines[index] ?? ''
   return /^\s{0,3}(\x60{3,}|~{3,})/.test(line) || /^\s{0,3}#{1,6}\s/.test(line) || /^\s{0,3}>\s?/.test(line)
-    || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line) || /^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)
-    || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
+    || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line) || /^\s{0,3}(?:[-+*]|\d+[.)]|[a-zA-Z][.)])\s+/.test(line)
+    || line.trimStart().startsWith(String.fromCharCode(36).repeat(2)) || line.trimStart().startsWith('\\[') || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
 }
 function parseList(lines: string[], start: number): { node: ListNode; next: number } {
-  const first = lines[start].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)!
+  const first = lines[start].match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+(.*)$/)!
   const baseIndent = first[1].length
-  const ordered = /^\d/.test(first[2])
+  const ordered = /^\d|^[a-zA-Z][.)]$/.test(first[2])
+  const markerType = /^[a-z]/.test(first[2]) ? 'a' : /^[A-Z]/.test(first[2]) ? 'A' : undefined
   let index = start
   const items: ListNode['items'] = []
   while (index < lines.length) {
-    const match = lines[index].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)
-    if (!match || match[1].length !== baseIndent || /^\d/.test(match[2]) !== ordered) break
+    const match = lines[index].match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+(.*)$/)
+    if (!match || match[1].length !== baseIndent || (/^\d|^[a-zA-Z][.)]$/.test(match[2])) !== ordered) break
     const item = { text: match[3], continuation: [] as string[], children: [] as ListNode[] }
     index += 1
     while (index < lines.length) {
       const next = lines[index]
-      const nested = next.match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)
+      const nested = next.match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+(.*)$/)
       if (nested) {
         if (nested[1].length > baseIndent) {
           const child = parseList(lines, index)
@@ -232,7 +209,7 @@ function parseList(lines: string[], start: number): { node: ListNode; next: numb
       }
       if (!next.trim()) {
         const lookahead = lines.slice(index + 1).find((line) => line.trim())
-        const nextMatch = lookahead?.match(/^(\s*)([-+*]|\d+[.)])\s+/)
+        const nextMatch = lookahead?.match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+/)
         if (nextMatch && nextMatch[1].length >= baseIndent) { index += 1; continue }
         break
       }
@@ -242,11 +219,11 @@ function parseList(lines: string[], start: number): { node: ListNode; next: numb
     }
     items.push(item)
   }
-  return { node: { ordered, items }, next: index }
+  return { node: { ordered, markerType, items }, next: index }
 }
 function renderList(node: ListNode, prefix: string, searchQuery = ''): ReactNode {
   const Tag = node.ordered ? 'ol' : 'ul'
-  return <Tag key={prefix}>{node.items.map((item, index) => {
+  return <Tag key={prefix} {...(node.markerType ? { type: node.markerType } : {})}>{node.items.map((item, index) => {
     const task = item.text.match(/^\[([ xX])\]\s+(.*)$/)
     return <li key={prefix + '-' + index}>
       {task ? <><span className="aeris-task-box" aria-label={task[1] === ' ' ? 'Not completed' : 'Completed'}>{task[1] === ' ' ? ' ' : '✓'}</span>{renderInline(task[2], prefix + index, searchQuery)}</> : renderInline(item.text, prefix + index, searchQuery)}
@@ -261,6 +238,33 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
   while (index < sourceLines.length) {
     const line = sourceLines[index]
     if (!line.trim()) { index += 1; continue }
+    const displayMath = line.match(/^\s{0,3}(\$\$|\\\[)\s*(.*)$/)
+    if (displayMath) {
+      const opening = displayMath[1]
+      const closing = opening === '$$' ? '$$' : '\\]'
+      let expression = displayMath[2] ?? ''
+      const closeAt = expression.indexOf(closing)
+      if (closeAt >= 0) {
+        expression = expression.slice(0, closeAt)
+        index += 1
+      } else {
+        const parts = [expression]
+        index += 1
+        while (index < sourceLines.length) {
+          const closeIndex = sourceLines[index].indexOf(closing)
+          if (closeIndex >= 0) {
+            parts.push(sourceLines[index].slice(0, closeIndex))
+            index += 1
+            break
+          }
+          parts.push(sourceLines[index])
+          index += 1
+        }
+        expression = parts.join('\n')
+      }
+      nodes.push(<MathExpression expression={expression.trim()} display key={prefix + '-display-math-' + index} />)
+      continue
+    }
     const fence = line.match(/^\s{0,3}(\x60{3,}|~{3,})\s*([^\s\x60]*)?.*$/)
     if (fence) {
       const codeLines: string[] = []
@@ -268,7 +272,23 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       const close = new RegExp('^\\s{0,3}' + fence[1][0] + '{' + fence[1].length + ',}\\s*$')
       while (index < sourceLines.length && !close.test(sourceLines[index])) { codeLines.push(sourceLines[index]); index += 1 }
       if (index < sourceLines.length) index += 1
-      nodes.push(<CodeBlock code={codeLines.join('\n')} language={fence[2] ?? ''} key={prefix + '-code-' + index}/>)
+      const code = codeLines.join('\n')
+      const language = (fence[2] ?? '').toLowerCase()
+      if (language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
+      else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
+      else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
+      else if (language === 'yaml' || language === 'yml') nodes.push(<StructuredDataBlock code={code} format="yaml" key={prefix + '-yaml-' + index} />)
+      else if (language === 'tsv' || language === 'tab-separated' || language === 'tab-separated-values') {
+        const rows = code.split(/\r?\n/).filter((row) => row.length > 0).map((row) => row.split('\t'))
+        if (rows.length > 1 && rows[0].length > 1) {
+          const width = Math.max(...rows.map((row) => row.length))
+          const padded = rows.map((row) => Array.from({ length: width }, (_, column) => row[column] ?? ''))
+          nodes.push(<InteractiveTable headers={padded[0]} rows={padded.slice(1)} renderCell={(value, cellKey) => renderInline(value, prefix + '-tsv-' + cellKey, searchQuery)} label="Pasted spreadsheet table" key={prefix + '-tsv-' + index} />)
+        } else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-tsv-fallback-' + index} />)
+      }
+            else if (language === 'geometry' || language === 'aeris-geometry') nodes.push(<GeometryBlock code={code} key={prefix + '-geometry-' + index} />)
+      else if (language === 'diff' || language === 'patch') nodes.push(<DiffBlock code={code} key={prefix + '-diff-' + index} />)
+      else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
       continue
     }
     const heading = line.match(/^\s{0,3}(#{1,6})\s+(.*)$/)
@@ -292,10 +312,10 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       const rows: string[][] = []
       index += 2
       while (index < sourceLines.length && sourceLines[index].trim() && sourceLines[index].includes('|')) { rows.push(splitTableRow(sourceLines[index])); index += 1 }
-      nodes.push(<div className="aeris-table-wrap" key={prefix + '-table-' + index}><table className="aeris-md-table"><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderInline(cell, prefix + 'th' + cellIndex, searchQuery)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '', prefix + rowIndex + '-' + cellIndex, searchQuery)}</td>)}</tr>)}</tbody></table></div>)
+      nodes.push(<InteractiveTable headers={headers} rows={rows} key={prefix + '-table-' + index} label={'Markdown table with ' + headers.length + ' columns and ' + rows.length + ' rows'} renderCell={(value, key) => renderInline(value, prefix + '-table-' + key, searchQuery)} />)
       continue
     }
-    if (/^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)) {
+    if (/^\s{0,3}(?:[-+*]|\d+[.)]|[a-zA-Z][.)])\s+/.test(line)) {
       const list = parseList(sourceLines, index)
       nodes.push(renderList(list.node, prefix + '-list-' + index, searchQuery))
       index = Math.max(index + 1, list.next)

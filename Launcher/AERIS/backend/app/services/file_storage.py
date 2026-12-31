@@ -15,9 +15,15 @@ from app.chat.conversations import get_conversation
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
+CODE_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".c", ".h", ".cc", ".cpp", ".hpp",
+    ".cs", ".java", ".go", ".rs", ".rb", ".php", ".swift", ".kt", ".kts",
+    ".sh", ".bash", ".ps1", ".bat", ".sql", ".r", ".lua", ".pl", ".vue", ".svelte",
+    ".yaml", ".yml", ".toml", ".ini",
+}
 ALLOWED_EXTENSIONS = {
     ".pdf", ".docx", ".pptx", ".xlsx",
-    ".txt", ".md", ".csv", ".json", ".xml", ".html",
+    ".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html", *CODE_EXTENSIONS,
     ".png", ".jpg", ".jpeg", ".webp",
     ".mp4", ".mov", ".mkv", ".webm",
     ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac",
@@ -43,7 +49,7 @@ def _safe_name(filename: str) -> tuple[str, str]:
     if suffix not in ALLOWED_EXTENSIONS:
         raise FileUploadError(
             "Unsupported file type. Supported: PDF, DOCX, PPTX, XLSX, "
-            "TXT, Markdown, CSV, JSON, XML, HTML, PNG, JPG, WEBP, MP4, MOV, MKV, WEBM, WAV, MP3, M4A, FLAC, OGG, OPUS and AAC."
+            "TXT, Markdown, CSV, JSON, XML, HTML, source-code/configuration files, PNG, JPG, WEBP, MP4, MOV, MKV, WEBM, WAV, MP3, M4A, FLAC, OGG, OPUS and AAC."
         )
     stem = Path(leaf).stem.strip() or "attachment"
     return (stem[:120] + suffix, suffix)
@@ -62,7 +68,7 @@ def _validate_signature(data: bytes, suffix: str) -> None:
         raise FileUploadError("The file does not have a valid WEBP signature.")
     if suffix in {".docx", ".pptx", ".xlsx"} and not data.startswith(b"PK\x03\x04"):
         raise FileUploadError("The file does not have a valid Office Open XML signature.")
-    if suffix in {".txt", ".md", ".csv", ".json", ".xml", ".html"}:
+    if suffix in ({".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html"} | CODE_EXTENSIONS):
         try:
             data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:

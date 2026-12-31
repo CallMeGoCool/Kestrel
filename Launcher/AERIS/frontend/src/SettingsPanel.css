@@ -401,3 +401,22 @@
 .settings-navigation>button:focus-visible,.settings-field select:focus-visible{outline:2px solid var(--aeris-accent,#8b7cff);outline-offset:2px}
 .settings-field select{cursor:pointer}
 .settings-card .settings-field:last-child{padding-bottom:3px}
+
+.settings-window .settings-navigation>button.selected{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.settings-window .settings-navigation>button>span,.settings-window .settings-navigation>button.selected>span{color:var(--aeris-accent)}
+.settings-window .settings-switch.enabled{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft)}
+.settings-window .settings-switch.enabled>span{background:var(--aeris-accent)}
+.settings-window .settings-field select:focus{border-color:var(--aeris-accent)}
+.settings-window button:focus-visible,.settings-window select:focus-visible{outline-color:var(--aeris-accent)}
+
+
+/* Use the workspace accent consistently across settings branding and actions. */
+.settings-kicker,.settings-section-heading>span{color:var(--aeris-accent)}
+.settings-window-header{background:linear-gradient(115deg,color-mix(in srgb,var(--aeris-accent) 10%,#191a2a),#121722 65%)}
+.settings-window-header .settings-kicker{color:var(--aeris-accent)}
+.settings-close:hover,.settings-window button:hover{border-color:var(--aeris-accent-border)}
+.settings-navigation>button.selected{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft);color:var(--aeris-accent)}
+.settings-navigation>button.selected>span,.settings-navigation>button>span{color:var(--aeris-accent)}
+.settings-window .settings-switch.enabled{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft)}
+.settings-window .settings-switch.enabled>span{background:var(--aeris-accent)}
+.settings-window .settings-field select:focus{border-color:var(--aeris-accent)}

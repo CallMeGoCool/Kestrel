@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import './App.css'
-import MessageRenderer from './MessageRenderer'
+import MessageRenderer, { CodePreview } from './MessageRenderer'
+import ComposerEditor from './ComposerEditor'
+import { MathExpression } from './RichContent'
+import StructuredTablePreview from './StructuredTablePreview'
+import type { InteractiveTableSelection } from './InteractiveTable'
 import ComfyUIPanel from './ComfyUIPanel'
 import MemoryPanel from './MemoryPanel'
 import SettingsPanel from './SettingsPanel'
@@ -9,16 +13,20 @@ const API = import.meta.env.VITE_AERIS_API_URL ?? 'http://127.0.0.1:8001'
 const MAX_PENDING_ATTACHMENTS = 8
 const MAX_PENDING_IMAGES = 4
 const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
+const TABLE_ATTACHMENT_EXTENSIONS = new Set(['.csv', '.tsv'])
+const CODE_ATTACHMENT_EXTENSIONS = new Set(['.py', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.java', '.go', '.rs', '.rb', '.php', '.swift', '.kt', '.kts', '.sh', '.bash', '.ps1', '.bat', '.sql', '.r', '.lua', '.pl', '.vue', '.svelte', '.yaml', '.yml', '.toml', '.ini'])
 const VIDEO_ATTACHMENT_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm'])
 const AUDIO_ATTACHMENT_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a', '.flac', '.ogg', '.opus', '.aac'])
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const WORKSPACE_LAYOUT_STORAGE_KEY = 'aeris.workspace.sidebar-layout.v1'
 const APPEARANCE_STORAGE_KEY = 'aeris.workspace.appearance.v1'
-type AppearancePreferences = { theme: 'system' | 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
+type AppearancePreferences = { theme: 'system' | 'dark' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
 const DEFAULT_APPEARANCE: AppearancePreferences = { theme: 'dark', accent: 'violet', density: 'comfortable', chatSize: 'medium', chatWidth: 'comfortable', codeFont: 'system', reducedMotion: false, shortcutsEnabled: true }
 function readAppearancePreference(): AppearancePreferences {
-  try { return { ...DEFAULT_APPEARANCE, ...JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? '{}') } }
-  catch { return DEFAULT_APPEARANCE }
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? '{}') as Partial<AppearancePreferences>
+    return { ...DEFAULT_APPEARANCE, ...saved, theme: (saved.theme as string) === 'dim' ? 'dark' : saved.theme ?? DEFAULT_APPEARANCE.theme }
+  } catch { return DEFAULT_APPEARANCE }
 }
 
 function readWorkspaceLayoutPreference(key: 'sidebarOpen' | 'inspectorOpen') {
@@ -29,7 +37,7 @@ function readWorkspaceLayoutPreference(key: 'sidebarOpen' | 'inspectorOpen') {
 }
 const ACCEPTED_ATTACHMENT_EXTENSIONS = new Set([
   '.pdf', '.docx', '.pptx', '.xlsx', '.txt', '.md', '.csv', '.json',
-  '.xml', '.html', '.png', '.jpg', '.jpeg', '.webp',
+  '.xml', '.html', '.tsv', ...CODE_ATTACHMENT_EXTENSIONS, '.png', '.jpg', '.jpeg', '.webp',
   '.mp4', '.mov', '.mkv', '.webm', '.wav', '.mp3', '.m4a', '.flac', '.ogg', '.opus', '.aac',
 ])
 const ACCEPTED_ATTACHMENT_INPUT = [...ACCEPTED_ATTACHMENT_EXTENSIONS].join(',')
@@ -39,7 +47,7 @@ type Conversation = { id: string; title: string; assistant_profile_id: string | 
 type Project = { id: string; name: string; description: string; metadata: Record<string, unknown>; conversation_count: number; last_activity_at: string | null; created_at: string; updated_at: string }
 type ProjectSummary = { project_id: string; layer: 'quick' | 'deep'; content: string; metadata: Record<string, unknown>; updated_at: string }
 type Message = { id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; metadata: Record<string, unknown>; parts?: unknown[] }
-type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed' }
+type PendingAttachment = { file: File; id?: string; uploadProgress?: number; uploadStatus?: 'uploading' | 'uploaded' | 'failed'; tableSelection?: string }
 type ExistingAttachment = { id: string; original_name: string; mime_type?: string | null; size_bytes: number; created_at?: string; metadata?: Record<string, unknown>; kind?: 'upload' | 'generated' }
 type DocumentPreview = { item: ExistingAttachment; kind: 'text' | 'image' | 'pdf' | 'video' | 'audio'; text?: string; src?: string }
 type WorkspaceDialog = { title: string; message: string; input?: boolean; confirmLabel: string; destructive?: boolean; onConfirm: (value: string) => Promise<void> }
@@ -125,6 +133,21 @@ function fileExtension(filename: string) {
   return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
 }
 
+function findDraftEquation(value: string): { expression: string; display: boolean } | null {
+  const patterns: { pattern: RegExp; display: boolean }[] = [
+    { pattern: /\\\[([\s\S]{1,8000}?)\\\]/, display: true },
+    { pattern: /\$\$([\s\S]{1,8000}?)\$\$/, display: true },
+    { pattern: /\\\(([\s\S]{1,8000}?)\\\)/, display: false },
+    { pattern: /(?<!\\)\$(?!\$)([^$\n]{1,8000})\$(?!\$)/, display: false },
+  ]
+  for (const item of patterns) {
+    const match = item.pattern.exec(value)
+    const expression = match?.[1]?.trim()
+    if (expression && (item.display || /[\\_^{}=]/.test(expression))) return { expression, display: item.display }
+  }
+  return null
+}
+
 function isExplicitDocumentCreationRequest(prompt: string) {
   const value = prompt.trim().toLowerCase()
   if (!value || /^(how|what|why|when|where)\b/.test(value)) return false
@@ -132,20 +155,24 @@ function isExplicitDocumentCreationRequest(prompt: string) {
   return /\b(?:create|make|generate|produce|export|save|prepare)\b.{0,100}\b(?:file|document|docx|pdf|txt|text file|markdown|\bmd\b|csv|html|spreadsheet|workbook|xlsx|presentation)\b/.test(value)
 }
 
-function PendingAttachmentChip({ item, disabled, onRemove }: {
+function PendingAttachmentChip({ item, disabled, onRemove, onTableSelection }: {
   item: PendingAttachment
   disabled: boolean
   onRemove: () => void
+  onTableSelection: (selection: InteractiveTableSelection | null) => void
 }) {
   const previewRef = useRef<HTMLImageElement | null>(null)
   const isImage = IMAGE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
   const isPdf = fileExtension(item.file.name) === '.pdf'
   const isVideo = VIDEO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
   const isAudio = AUDIO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
+  const isCode = CODE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
+  const isTable = TABLE_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))
   const pdfPreviewRef = useRef<HTMLIFrameElement | null>(null)
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null)
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [codeText, setCodeText] = useState('')
   useEffect(() => {
     if (!isImage) return
     const url = URL.createObjectURL(item.file)
@@ -155,6 +182,12 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
       URL.revokeObjectURL(url)
     }
   }, [item.file, isImage])
+  useEffect(() => {
+    if (!isCode) return
+    let active = true
+    void item.file.text().then((value) => { if (active) setCodeText(value) }).catch(() => { if (active) setCodeText('Unable to read this source file as UTF-8 text.') })
+    return () => { active = false }
+  }, [item.file, isCode])
   useEffect(() => {
     if (!isPdf && !isVideo && !isAudio) return
     const url = URL.createObjectURL(item.file)
@@ -189,15 +222,19 @@ function PendingAttachmentChip({ item, disabled, onRemove }: {
           aria-valuenow={item.uploadProgress ?? 0}
         ><span style={{ width: (item.uploadProgress ?? 0) + '%' }} /></span>}
       </span>
-      {(isPdf || isVideo || isAudio) && <button
+      {(isPdf || isVideo || isAudio || isCode || isTable) && <button
         type="button"
         className="attachment-preview-toggle"
         onClick={() => setPreviewOpen((open) => !open)}
         aria-expanded={previewOpen}
       >{previewOpen ? 'Hide' : 'Preview'}</button>}
       <button type="button" aria-label={'Remove ' + item.file.name} onClick={onRemove} disabled={disabled}>×</button>
-      {(isPdf || isVideo || isAudio) && <div className="pending-attachment-preview-panel" hidden={!previewOpen}>
-        {isPdf
+      {(isPdf || isVideo || isAudio || isCode || isTable) && <div className="pending-attachment-preview-panel" hidden={!previewOpen}>
+        {isTable
+          ? <StructuredTablePreview file={item.file} onSelectionChange={onTableSelection} />
+          : isCode
+          ? <CodePreview code={codeText} language={fileExtension(item.file.name).slice(1)} />
+          : isPdf
           ? <iframe ref={pdfPreviewRef} title={'PDF preview: ' + item.file.name} />
           : isVideo
             ? <video ref={videoPreviewRef} controls preload="metadata">Your browser cannot preview this video.</video>
@@ -223,6 +260,7 @@ function App() {
   const [thinking, setThinking] = useState(false)
   const [workspacePreferences, setWorkspacePreferences] = useState<WorkspacePreferences>({ model: null, assistant_profile_id: null, thinking: false, context_by_model: {} })
   const [draft, setDraft] = useState('')
+  const [composerResetKey, setComposerResetKey] = useState(0)
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
   const [availableAttachments, setAvailableAttachments] = useState<ExistingAttachment[]>([])
   const [generatedFiles, setGeneratedFiles] = useState<ExistingAttachment[]>([])
@@ -236,6 +274,7 @@ function App() {
   const [generatedExpanded, setGeneratedExpanded] = useState(true)
   const [uploadedVisibleCount, setUploadedVisibleCount] = useState(4)
   const [documentPreview, setDocumentPreview] = useState<DocumentPreview | null>(null)
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
   const [documentPreviewLoading, setDocumentPreviewLoading] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(() => readWorkspaceLayoutPreference('sidebarOpen'))
   const [inspectorOpen, setInspectorOpen] = useState(() => readWorkspaceLayoutPreference('inspectorOpen'))
@@ -260,7 +299,7 @@ function App() {
   const [chatSearchQuery, setChatSearchQuery] = useState('')
   const [chatSearchIndex, setChatSearchIndex] = useState(0)
   const chatSearchInputRef = useRef<HTMLInputElement | null>(null)
-  const [projectsOpen, setProjectsOpen] = useState(true)
+  const [projectsOpen, setProjectsOpen] = useState(false)
   const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({})
   const [projectVisibleCounts, setProjectVisibleCounts] = useState<Record<string, number>>({})
   const [recentVisibleCount, setRecentVisibleCount] = useState(8)
@@ -292,12 +331,12 @@ function App() {
   const abortRef = useRef<AbortController | null>(null)
   const messageScrollRef = useRef<HTMLElement | null>(null)
   const shouldAutoScrollRef = useRef(true)
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const toolsPopoverRef = useRef<HTMLDivElement | null>(null)
   const toolsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [showScrollLatest, setShowScrollLatest] = useState(false)
   const lastMessageScrollTopRef = useRef(0)
   const programmaticScrollTargetRef = useRef<number | null>(null)
+  const suppressScrollDirectionRef = useRef(false)
 
   useEffect(() => {
     try { window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify({ sidebarOpen, inspectorOpen })) } catch { /* Storage may be unavailable in restricted browser contexts. */ }
@@ -342,6 +381,7 @@ function App() {
   const pendingPdfCount = pendingAttachments.filter((item) => fileExtension(item.file.name) === '.pdf').length
   const pendingVideoCount = pendingAttachments.filter((item) => VIDEO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))).length
   const pendingAudioCount = pendingAttachments.filter((item) => AUDIO_ATTACHMENT_EXTENSIONS.has(fileExtension(item.file.name))).length
+  const draftEquation = findDraftEquation(draft)
   const architecture = selected?.metadata?.architecture ?? {}
   const modelMax = useMemo(() => {
     const entry = Object.entries(architecture).find(([key]) => key.endsWith('.context_length'))
@@ -554,6 +594,15 @@ function App() {
   }, [conversationMenu])
 
   useEffect(() => {
+    if (!lightboxImage) return
+    function closeLightbox(event: KeyboardEvent) {
+      if (event.key === 'Escape') setLightboxImage(null)
+    }
+    document.addEventListener('keydown', closeLightbox)
+    return () => document.removeEventListener('keydown', closeLightbox)
+  }, [lightboxImage])
+
+  useEffect(() => {
     if (!documentsOpen && !workspaceDialog) return
     function closeWorkspaceOverlays(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
@@ -676,6 +725,26 @@ function App() {
   }, [active?.id])
 
   useEffect(() => {
+    const closeTransientHeaderPanels = (event: PointerEvent) => {
+      if ((event.target as Element | null)?.closest('.chat-search-toggle, .landmarks-toggle, .chat-search-bar, .conversation-landmarks')) return
+      setChatSearchOpen(false)
+      setChatSearchQuery('')
+      setLandmarksOpen(false)
+    }
+    document.addEventListener('pointerdown', closeTransientHeaderPanels)
+    return () => document.removeEventListener('pointerdown', closeTransientHeaderPanels)
+  }, [])
+
+  useEffect(() => {
+    if (active?.project_id) {
+      setProjectsOpen(true)
+      setExpandedProjectIds({ [active.project_id]: true })
+    } else {
+      setProjectsOpen(false)
+    }
+  }, [active?.id, active?.project_id])
+
+  useEffect(() => {
     const container = messageScrollRef.current
     if (!container || !shouldAutoScrollRef.current) return
     const target = Math.max(0, container.scrollHeight - container.clientHeight)
@@ -683,14 +752,14 @@ function App() {
     container.scrollTop = target
     lastMessageScrollTopRef.current = container.scrollTop
     if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
-    setTopbarHidden(false)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
   }, [messages, busy])
 
   useEffect(() => {
     lastMessageScrollTopRef.current = 0
     programmaticScrollTargetRef.current = null
-    setTopbarHidden(false)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
     shouldAutoScrollRef.current = true
   }, [active?.id])
@@ -778,12 +847,18 @@ function App() {
     const previousTop = lastMessageScrollTopRef.current
     const programmaticTarget = programmaticScrollTargetRef.current
 
-    // Initial positioning and the jump-to-latest control must not be mistaken
-    // for the user's scroll direction (which used to make the bar flicker).
-    if (programmaticTarget !== null) {
+    // Keep model/context controls available until the message pane genuinely
+    // overflows. Once it is scrollable, hide the top bar only while the user
+    // scrolls down; scrolling up reveals it again, even near the latest message.
+    const isScrollable = container.scrollHeight > container.clientHeight + 8
+    if (!isScrollable) {
+      setTopbarHidden(false)
+    } else if (suppressScrollDirectionRef.current) {
+      // Ignore the scroll delta caused by the header collapsing after a jump to latest.
+    } else if (programmaticTarget !== null) {
       lastMessageScrollTopRef.current = currentTop
       if (Math.abs(currentTop - programmaticTarget) <= 3) programmaticScrollTargetRef.current = null
-    } else if (nearBottom || currentTop < 12 || currentTop < previousTop - 6) {
+    } else if (currentTop < previousTop - 6) {
       setTopbarHidden(false)
     } else if (currentTop > previousTop + 8) {
       setTopbarHidden(true)
@@ -797,13 +872,17 @@ function App() {
     const container = messageScrollRef.current
     if (!container) return
     shouldAutoScrollRef.current = true
+    suppressScrollDirectionRef.current = true
+    programmaticScrollTargetRef.current = null
     const target = Math.max(0, container.scrollHeight - container.clientHeight)
-    programmaticScrollTargetRef.current = target
     container.scrollTop = target
     lastMessageScrollTopRef.current = container.scrollTop
-    if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
-    setTopbarHidden(false)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      suppressScrollDirectionRef.current = false
+      lastMessageScrollTopRef.current = container.scrollTop
+    }))
   }
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
 
@@ -871,13 +950,13 @@ function App() {
     abortRef.current?.abort()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setActive(null); setMessages([]); setUsage(null); setDraft(''); setPendingAttachments([]); setAvailableAttachments([]); setSelectedExistingAttachmentIds([]); setError(''); setBusy(false)
+    setActive(null); setMessages([]); setUsage(null); setDraft(''); setComposerResetKey((value) => value + 1); setPendingAttachments([]); setAvailableAttachments([]); setSelectedExistingAttachmentIds([]); setError(''); setBusy(false)
     const defaultModel = workspacePreferences.model ?? models[0]?.name ?? ''
     setModel(defaultModel)
     setContextLimit(workspacePreferences.context_by_model[defaultModel] ?? 4096)
     setProfile(workspacePreferences.assistant_profile_id ?? profiles.find((item) => item.is_default)?.id ?? '')
     setSummary(null); setProjectSummaries([]); setTab('context'); setToolsOpen(false)
-    textareaRef.current?.focus()
+    requestAnimationFrame(() => document.querySelector<HTMLDivElement>('.composer-rich-editor')?.focus())
   }
   async function openChat(item: Conversation) {
     if (busy) return
@@ -1037,6 +1116,32 @@ function App() {
     setConversationMenu(null)
   }
 
+  function handleComposerPaste(event: React.ClipboardEvent<HTMLDivElement>) {
+    const pastedImages = Array.from(event.clipboardData.items)
+      .filter((item) => item.kind === 'file' && /^image\/(?:png|jpeg|webp)$/i.test(item.type))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null)
+    if (!pastedImages.length) return false
+    event.preventDefault()
+    const stamp = Date.now()
+    addPendingAttachments(pastedImages.map((file, index) => {
+      const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1]
+      return new File([file], 'pasted-image-' + stamp + '-' + (index + 1) + '.' + extension, {
+        type: file.type, lastModified: stamp,
+      })
+    }))
+    return true
+  }
+  function handleComposerKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Enter' || event.shiftKey) return
+    const selection = window.getSelection()
+    const anchor = selection?.anchorNode
+    const activeElement = anchor instanceof HTMLElement ? anchor : anchor?.parentElement
+    if (activeElement?.closest('table, pre, [data-composer-visual]')) return
+    event.preventDefault()
+    void send()
+  }
+
   async function send(contentOverride?: string, persistUserMessage = true) {
     const queuedAttachments = persistUserMessage ? pendingAttachments : []
     const typedContent = (contentOverride ?? draft).trim()
@@ -1086,7 +1191,7 @@ function App() {
     const localUserId = 'local-' + Date.now()
     shouldAutoScrollRef.current = true
     setShowScrollLatest(false)
-    setDraft(''); setError(''); setBusy(true); setUsage(null); setProcessingStage('')
+    setDraft(''); setComposerResetKey((value) => value + 1); setError(''); setBusy(true); setUsage(null); setProcessingStage('')
     if (persistUserMessage) setMessages((items) => [...items, { id: localUserId, role: 'user', content, created_at: new Date().toISOString(), metadata: { attachments: [
       ...queuedAttachments.map((item) => ({ name: item.file.name })),
       ...availableAttachments.filter((item) => chosenExistingIds.includes(item.id)).map((item) => ({ id: item.id, name: item.original_name })),
@@ -1108,6 +1213,7 @@ function App() {
         void refreshProjects()
       }
       const uploadedAttachmentIds: string[] = [...chosenExistingIds]
+      const attachmentSelections: { file_id: string; selected_table_data: string }[] = []
       if (persistUserMessage && queuedAttachments.length) {
         for (const attachment of queuedAttachments) {
           let fileId = attachment.id
@@ -1134,6 +1240,7 @@ function App() {
           }
           if (!fileId) throw new Error('The upload did not return a file ID.')
           uploadedAttachmentIds.push(fileId)
+          if (attachment.tableSelection) attachmentSelections.push({ file_id: fileId, selected_table_data: attachment.tableSelection })
         }
         const refreshedAttachments = await api<ExistingAttachment[]>('/files/' + conversation.id)
         setAvailableAttachments(refreshedAttachments)
@@ -1162,7 +1269,7 @@ function App() {
       }
       const response = await fetch(API + '/api/chat/' + conversation.id, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, think: thinking, web_search: webSearch, persist_user_message: persistUserMessage, attachment_ids: uploadedAttachmentIds, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
+        body: JSON.stringify({ content, think: thinking, web_search: webSearch, persist_user_message: persistUserMessage, attachment_ids: uploadedAttachmentIds, attachment_selections: attachmentSelections, options: { num_ctx: effectiveContext }, keep_alive: '5m' }),
         signal: controller.signal,
       })
       if (!response.ok || !response.body) {
@@ -1494,7 +1601,8 @@ function App() {
       <div className="sidebar-edge-zone left"><button type="button" className="edge-layout-toggle" title={sidebarOpen ? 'Collapse conversations' : 'Expand conversations'} aria-label={sidebarOpen ? 'Collapse conversations sidebar' : 'Expand conversations sidebar'} onClick={() => setSidebarOpen((value) => !value)}>{sidebarOpen ? '‹' : '›'}</button></div>
       <div className="sidebar-edge-zone right"><button type="button" className="edge-layout-toggle" title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} aria-label={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'} onClick={() => setInspectorOpen((value) => !value)}>{inspectorOpen ? '›' : '‹'}</button></div>
       <aside className="sidebar">
-        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div><button type="button" className="sidebar-search-toggle" title="Filter conversation titles" aria-label="Filter conversation titles" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕</button><button type="button" className="sidebar-command-toggle" title="Open command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => { setCommandPaletteOpen(true); setCommandQuery(''); window.setTimeout(() => commandInputRef.current?.focus(), 0) }}>⌘</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
+        <div className="brand-row"><div className="brand-mark">A</div><div className="brand-copy"><strong>AERIS</strong><span>LOCAL AI WORKSPACE</span></div></div>
+        <div className="sidebar-utility-row"><button type="button" className="sidebar-search-toggle" title="Filter conversation titles" aria-label="Filter conversation titles" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setSearch('') }}>⌕ Search</button><button type="button" className="sidebar-command-toggle" title="Open command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => { setCommandPaletteOpen(true); setCommandQuery(''); window.setTimeout(() => commandInputRef.current?.focus(), 0) }}>⌘</button><span className={'connection-pill ' + connection}><i />{connection === 'online' ? 'Online' : connection === 'checking' ? 'Connecting' : 'Offline'}</span></div>
         <button className="new-chat-button" onClick={() => void newChat()}><span>＋</span> New chat{selectedProjectId ? ' in project' : ''}</button>
         {searchOpen && <div className="history-search"><span>⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter conversation titles…" /><button type="button" aria-label="Close search" onClick={() => { setSearchOpen(false); setSearch('') }}>×</button></div>}
         <div className="project-navigation">
@@ -1510,7 +1618,7 @@ function App() {
                   <button type="button" className="project-navigation-menu" title={'Project options for ' + project.name} aria-label={'Project options for ' + project.name} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showProjectMenu(project, rect.right - 190, rect.bottom + 4) }}>···</button>
                 </div>
                 {expanded && <div className="project-chat-list">
-                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title + (item.last_message_preview ? '\n' + item.last_message_preview : '')} onClick={() => void openChat(item)}><span>◷</span><span>{item.title}<small>{item.last_message_preview || new Date(item.updated_at).toLocaleDateString('en-IN')}</small></span></button>)}
+                  {projectChats.slice(0, visibleCount).map((item) => <button type="button" className={'project-chat-item' + (active?.id === item.id ? ' selected' : '')} key={item.id} title={item.title} onClick={() => void openChat(item)}><span>◷</span><span>{item.title}</span></button>)}
                   {projectChats.length > visibleCount && <button type="button" className="project-show-more" onClick={() => setProjectVisibleCounts((counts) => ({ ...counts, [project.id]: visibleCount + 4 }))}>Show 4 more</button>}
                   {!projectChats.length && <div className="project-empty">No conversations yet</div>}
                 </div>}
@@ -1522,7 +1630,7 @@ function App() {
         <div className="conversation-list">
           {!filtered.length ? <div className="history-empty">{search ? 'No matching conversations.' : 'Your conversations will appear here.'}</div> : filtered.slice(0, recentVisibleCount).map((item) => (
             <div className={'conversation-item ' + (active?.id === item.id ? 'selected' : '') + (item.is_pinned ? ' pinned' : '')} key={item.id} onContextMenu={(event) => { event.preventDefault(); showConversationMenu(item, event.clientX, event.clientY) }}>
-              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title + (item.last_message_preview ? '\n' + item.last_message_preview : '')}><span className="conversation-glyph">◷</span><span className="conversation-open-copy"><strong>{item.title}</strong><small>{item.last_message_preview || new Date(item.updated_at).toLocaleDateString('en-IN')}</small></span></button>
+              <button className="conversation-open" onClick={() => void openChat(item)} title={item.title}><span className="conversation-glyph">◷</span><span className="conversation-open-copy"><strong>{item.title}</strong></span></button>
               <div className="conversation-actions">
                 <button className={'conversation-pin' + (item.is_pinned ? ' active' : '')} title={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={item.is_pinned ? 'Unpin conversation' : 'Pin conversation'} onClick={() => void toggleConversationPin(item)}>{item.is_pinned ? '★' : '☆'}</button>
                 <button title="Conversation menu" aria-label={'Menu for ' + item.title} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); showConversationMenu(item, rect.right - 210, rect.bottom + 5) }}>···</button>
@@ -1641,7 +1749,7 @@ function App() {
                     {!imageJob && <span className="message-generated-status">Image job queued…</span>}
                     {imageJob && !['completed', 'failed', 'interrupted'].includes(imageJob.status) && <span className="message-generated-status">{imageJob.phase ?? imageJob.status} · {imageJob.progress ?? 0}%</span>}
                     {imageJob?.error && <span className="message-generated-error">{imageJob.error}</span>}
-                    {imageJob?.outputs?.map((output, index) => <a className="message-generated-image" key={imageJob.id + output.filename + index} href={chatImageUrl(output)} target="_blank" rel="noreferrer"><img src={chatImageUrl(output)} alt={String(item.metadata?.prompt ?? 'Image generated by AERIS')} loading="lazy"/></a>)}
+                    {imageJob?.outputs?.map((output, index) => <button type="button" className="message-generated-image" key={imageJob.id + output.filename + index} onClick={() => setLightboxImage({ src: chatImageUrl(output), alt: String(item.metadata?.prompt ?? 'Image generated by AERIS') })} aria-label="Enlarge generated image"><img src={chatImageUrl(output)} alt={String(item.metadata?.prompt ?? 'Image generated by AERIS')} loading="lazy"/></button>)}
                   </div>}
                 </div>
               </article></div>
@@ -1651,7 +1759,7 @@ function App() {
           </div>}
         </section>
         {error && <div className="error-banner"><span>!</span>{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><textarea ref={textareaRef} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} rows={2} disabled={connection !== 'online' || busy || !model} />{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
+        <footer className="composer-zone"><div className="composer-box"><input ref={attachmentInputRef} className="attachment-file-input" type="file" multiple accept={ACCEPTED_ATTACHMENT_INPUT} onChange={(event) => { addPendingAttachments(Array.from(event.target.files ?? [])); event.target.value = '' }} /><ComposerEditor value={draft} resetKey={composerResetKey} onChange={setDraft} onImagePaste={handleComposerPaste} onKeyDown={handleComposerKeyDown} placeholder={connection === 'online' ? (imageMode ? 'Describe an image to create, or ask AERIS anything…' : 'Message AERIS…') : 'Connect to the AERIS backend to start chatting…'} disabled={connection !== 'online' || busy || !model} />{draftEquation && <div className="composer-equation-preview"><span>Equation preview · original LaTeX will be sent</span><MathExpression expression={draftEquation.expression} display={draftEquation.display} /></div>}{pendingAttachments.length > 0 && <div className="pending-attachments"><div className="pending-attachments-heading"><strong>{pendingAttachments.length + selectedExistingAttachmentIds.length} of {MAX_PENDING_ATTACHMENTS} files selected</strong><span>25 MB maximum per file</span></div><div className="pending-attachments-list">{pendingAttachments.map((item, index) => <PendingAttachmentChip key={item.file.name + item.file.lastModified + index} item={item} disabled={busy} onRemove={() => setPendingAttachments((items) => items.filter((_, itemIndex) => itemIndex !== index))} onTableSelection={(selection) => setPendingAttachments((items) => items.map((entry) => entry.file === item.file ? { ...entry, tableSelection: selection?.json } : entry))} />)}</div></div>}{(pendingImageCount > 0 || pendingVideoCount > 0) && <div className={'attachment-capability-notice ' + (selectedSupportsVision ? 'supported' : 'unsupported')}>{selectedSupportsVision ? '✓ ' + model + ' advertises vision support for images and sampled video frames.' : 'Image and video attachments need a vision-capable Ollama model. ' + (model || 'The selected model') + ' is not confirmed as vision-capable.'}</div>}{pendingPdfCount > 0 && !selectedSupportsVision && <div className="attachment-capability-notice">Text-based PDFs can be read by this model. If AERIS detects scanned pages, visual page reading will require a vision-capable model.</div>}{pendingPdfCount > 0 && selectedSupportsVision && <div className="attachment-capability-notice supported">This model supports vision, so scanned PDF pages can also be examined.</div>}{pendingVideoCount > 0 && <div className="attachment-capability-notice">Videos are sampled into up to 4 representative frames with timestamps. If an audio track is present, AERIS also attempts local transcription when Whisper is configured.</div>}{pendingAudioCount > 0 && <div className="attachment-capability-notice">Audio files are transcribed locally with faster-whisper. Configure AERIS_WHISPER_MODEL in the backend .env; the model is not downloaded automatically.</div>}<div className="composer-toolbar"><div className="composer-hints"><span>↵ Send</span><span>⇧ ↵ New line</span><span className="composer-model">{model || 'Select a model'}</span></div><div className="composer-actions">{imageStudioEnabled && <button type="button" className={'chat-image-button ' + (imageMode ? 'active' : '')} onClick={() => setImageMode((value) => !value)} disabled={busy || connection !== 'online'} aria-pressed={imageMode} title={imageMode ? 'Image tool enabled for this message' : 'Enable image generation for this message'}>✧ Image{imageMode ? ' · On' : ''}</button>}<button type="button" className="attach-button" title="Attach documents, images, audio or video (up to 8; 25 MB each)" aria-label="Attach files" onClick={() => attachmentInputRef.current?.click()} disabled={busy || connection !== 'online' || imageMode || pendingAttachments.length + selectedExistingAttachmentIds.length >= MAX_PENDING_ATTACHMENTS}>＋</button>{busy ? <button className="stop-button" onClick={stop}>■ Stop</button> : <button className="send-button" onClick={() => void send()} disabled={(!draft.trim() && pendingAttachments.length === 0 && selectedExistingAttachmentIds.length === 0) || !model || connection !== 'online' || ((pendingImageCount > 0 || pendingVideoCount > 0) && !selectedSupportsVision)}>Send <span>↑</span></button>}</div></div></div><div className="composer-disclaimer">AERIS can make mistakes. Check important information. <span>·</span> Running locally</div></footer>
       </main>
 
       {documentsOpen && <div className="documents-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDocumentsOpen(false); setDocumentPreview(null) } }}>
@@ -1705,11 +1813,18 @@ function App() {
               <header><div><strong>{documentPreview.item.original_name}</strong><small>{formatFileSize(documentPreview.item.size_bytes)}</small></div><button type="button" onClick={() => setDocumentPreview(null)} aria-label="Close preview">×</button></header>
               <div className="document-preview-content">
                 {documentPreview.kind === 'text' && <pre>{documentPreview.text || 'This document contains no readable text.'}</pre>}
-                {documentPreview.kind === 'image' && <img src={documentPreview.src} alt={documentPreview.item.original_name}/>}
+                {documentPreview.kind === 'image' && <button type="button" className="document-preview-image-button" onClick={() => documentPreview.src && setLightboxImage({ src: documentPreview.src, alt: documentPreview.item.original_name })} aria-label="Enlarge image"><img src={documentPreview.src} alt={documentPreview.item.original_name}/></button>}
                 {documentPreview.kind === 'pdf' && <iframe src={documentPreview.src} title={'PDF preview: ' + documentPreview.item.original_name}/>}
                 {documentPreview.kind === 'video' && <video src={documentPreview.src} controls preload="metadata"/>}
                 {documentPreview.kind === 'audio' && <audio src={documentPreview.src} controls preload="metadata"/>}
               </div>
+            </div>
+          </div>}
+          {lightboxImage && <div className="image-lightbox-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLightboxImage(null) }}>
+            <div className="image-lightbox-dialog" role="dialog" aria-modal="true" aria-label="Image preview">
+              <button type="button" className="image-lightbox-close" onClick={() => setLightboxImage(null)} aria-label="Close image preview">×</button>
+              <img src={lightboxImage.src} alt={lightboxImage.alt} />
+              <span>{lightboxImage.alt}</span>
             </div>
           </div>}
         </section>
