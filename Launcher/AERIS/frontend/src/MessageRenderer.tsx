@@ -3,6 +3,7 @@ import './MessageRenderer.css'
 import { ChartBlock, GeometryBlock, MathExpression, MermaidBlock } from './RichContent'
 import InteractiveTable from './InteractiveTable'
 import StructuredDataBlock from './StructuredDataBlock'
+import DiffBlock from './DiffBlock'
 
 type ListNode = { ordered: boolean; items: { text: string; continuation: string[]; children: ListNode[] }[] }
 const KEYWORDS: Record<string, string> = {
@@ -276,6 +277,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
       else if (language === 'geometry' || language === 'aeris-geometry') nodes.push(<GeometryBlock code={code} key={prefix + '-geometry-' + index} />)
+      else if (language === 'diff' || language === 'patch') nodes.push(<DiffBlock code={code} key={prefix + '-diff-' + index} />)
       else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
       continue
     }
