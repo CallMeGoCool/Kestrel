@@ -100,7 +100,7 @@ function isChartSpec(value: unknown): value is ChartSpec {
   if (!value || typeof value !== 'object') return false
   const spec = value as Record<string, unknown>
   if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn'].includes(spec.type)) return false
-  if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2
+  if (spec.type === 'venn') return Array.isArray(spec.sets) && spec.sets.length >= 2 && spec.sets.length <= 3 && spec.sets.every((set) => !!set && typeof set === 'object' && typeof (set as Record<string, unknown>).name === 'string')
   return Array.isArray(spec.data) && spec.data.length > 0 && spec.data.length <= 100
 }
 export function ChartBlock({ code }: { code: string }) {

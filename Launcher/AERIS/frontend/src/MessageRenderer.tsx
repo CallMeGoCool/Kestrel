@@ -163,7 +163,7 @@ function isBlockStart(lines: string[], index: number) {
   const line = lines[index] ?? ''
   return /^\s{0,3}(\x60{3,}|~{3,})/.test(line) || /^\s{0,3}#{1,6}\s/.test(line) || /^\s{0,3}>\s?/.test(line)
     || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line) || /^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)
-    || line.trimStart().startsWith('$') || line.trimStart().startsWith('\\[') || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
+    || line.trimStart().startsWith(String.fromCharCode(36).repeat(2)) || line.trimStart().startsWith('\\[') || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
 }
 function parseList(lines: string[], start: number): { node: ListNode; next: number } {
   const first = lines[start].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)!

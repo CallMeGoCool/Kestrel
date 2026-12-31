@@ -417,7 +417,7 @@ async def stream_chat(
               "metric/SI units (m, cm, km, kg, °C), and Indian number/currency "
               "conventions where appropriate."
             + "\n\nRICH CHAT CONTENT CAPABILITIES (AERIS renders these locally): "
-              "Use standard LaTeX delimiters for mathematics: $...$ inline and $...$ on separate lines for display equations; "
+              "Use standard LaTeX delimiters for mathematics: $...$ inline and \\[...\\] on separate lines for display equations; "
               "also support \\(...\\) and \\[...\\]. Write valid, conventional LaTeX rather than Unicode approximations. "
               "When a diagram materially improves an explanation, include a fenced code block labelled mermaid using Mermaid syntax. "
               "Use flowcharts for processes, decision trees and ancestry/relationship trees; use sequence, class, state, ER, mindmap, "
