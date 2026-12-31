@@ -180,7 +180,7 @@ function isTableDivider(line: string) {
 function isBlockStart(lines: string[], index: number) {
   const line = lines[index] ?? ''
   return /^\s{0,3}(\x60{3,}|~{3,})/.test(line) || /^\s{0,3}#{1,6}\s/.test(line) || /^\s{0,3}>\s?/.test(line)
-    || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line) || /^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)
+    || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line) || /^\s{0,3}(?:[-+*]|\d+[.)]|[a-zA-Z][.)])\s+/.test(line)
     || line.trimStart().startsWith(String.fromCharCode(36).repeat(2)) || line.trimStart().startsWith('\\[') || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
 }
 function parseList(lines: string[], start: number): { node: ListNode; next: number } {
@@ -315,7 +315,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       nodes.push(<InteractiveTable headers={headers} rows={rows} key={prefix + '-table-' + index} label={'Markdown table with ' + headers.length + ' columns and ' + rows.length + ' rows'} renderCell={(value, key) => renderInline(value, prefix + '-table-' + key, searchQuery)} />)
       continue
     }
-    if (/^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)) {
+    if (/^\s{0,3}(?:[-+*]|\d+[.)]|[a-zA-Z][.)])\s+/.test(line)) {
       const list = parseList(sourceLines, index)
       nodes.push(renderList(list.node, prefix + '-list-' + index, searchQuery))
       index = Math.max(index + 1, list.next)
