@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import './MessageRenderer.css'
 import { ChartBlock, MathExpression, MermaidBlock } from './RichContent'
+import InteractiveTable from './InteractiveTable'
 
 type ListNode = { ordered: boolean; items: { text: string; continuation: string[]; children: ListNode[] }[] }
 const KEYWORDS: Record<string, string> = {
@@ -281,7 +282,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       const rows: string[][] = []
       index += 2
       while (index < sourceLines.length && sourceLines[index].trim() && sourceLines[index].includes('|')) { rows.push(splitTableRow(sourceLines[index])); index += 1 }
-      nodes.push(<div className="aeris-table-wrap" key={prefix + '-table-' + index}><table className="aeris-md-table"><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderInline(cell, prefix + 'th' + cellIndex, searchQuery)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '', prefix + rowIndex + '-' + cellIndex, searchQuery)}</td>)}</tr>)}</tbody></table></div>)
+      nodes.push(<InteractiveTable headers={headers} rows={rows} key={prefix + '-table-' + index} label={'Markdown table with ' + headers.length + ' columns and ' + rows.length + ' rows'} renderCell={(value, key) => renderInline(value, prefix + '-table-' + key, searchQuery)} />)
       continue
     }
     if (/^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line)) {
