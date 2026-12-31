@@ -78,3 +78,16 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 .aeris-shell[data-theme="light"] .aeris-display-math,.aeris-shell[data-theme="light"] .aeris-rich-card{--aeris-rich-bg:#f8f9fc;--aeris-rich-border:#d9deea;--aeris-rich-text:#273149;--aeris-rich-muted:#59657b;--aeris-chart-axis:#667085;--aeris-chart-grid:#e0e5ef;--aeris-chart-tooltip-bg:#fff;--aeris-chart-border:#d9deea;--aeris-chart-text:#273149;background:#f8f9fc;color:#273149}
 .aeris-shell[data-theme="light"] .aeris-rich-source{background:#edf0f6;color:#263247}
 @media(max-width:720px){.aeris-rich-card{padding:8px}.aeris-chart-canvas{height:250px}.aeris-display-math{padding:10px 7px}}
+
+.aeris-code-actions{display:flex;align-items:center;gap:6px}
+.aeris-code-tool,.aeris-code-expand{padding:4px 8px;border:1px solid #3a4050;border-radius:5px;background:#202634;color:#c0c7d4;font-size:9px}
+.aeris-code-tool.is-active{border-color:#756bb1;color:#eeeaff;background:#2a2940}
+.aeris-code-expand{display:block;width:100%;padding:8px;border-width:1px 0 0;border-radius:0;background:#141a24;color:#a9a2d8;text-align:center}
+.aeris-code-expand:hover{color:#eeeaff;background:#1b2230}
+.aeris-code-pre.is-wrapped{overflow-x:hidden;white-space:pre-wrap}
+.aeris-code-pre.is-wrapped code{min-width:0}
+.aeris-code-pre.is-wrapped .aeris-code-line{white-space:pre-wrap;overflow-wrap:anywhere}
+.aeris-code-pre.is-wrapped .aeris-code-line-content{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.aeris-shell[data-theme="light"] .aeris-code-tool,.aeris-shell[data-theme="light"] .aeris-code-expand{background:#eef1f7;border-color:#d4dae6;color:#43506a}
+.aeris-shell[data-theme="light"] .aeris-code-tool.is-active{background:#e8e3fb;border-color:#a79adf;color:#4d3b9b}
+@media(max-width:720px){.aeris-code-toolbar{gap:6px}.aeris-code-tool,.aeris-code-copy{padding:5px 6px}}
