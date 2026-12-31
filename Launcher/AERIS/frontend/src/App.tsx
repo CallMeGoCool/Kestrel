@@ -336,6 +336,7 @@ function App() {
   const [showScrollLatest, setShowScrollLatest] = useState(false)
   const lastMessageScrollTopRef = useRef(0)
   const programmaticScrollTargetRef = useRef<number | null>(null)
+  const suppressScrollDirectionRef = useRef(false)
 
   useEffect(() => {
     try { window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify({ sidebarOpen, inspectorOpen })) } catch { /* Storage may be unavailable in restricted browser contexts. */ }
@@ -852,6 +853,8 @@ function App() {
     const isScrollable = container.scrollHeight > container.clientHeight + 8
     if (!isScrollable) {
       setTopbarHidden(false)
+    } else if (suppressScrollDirectionRef.current) {
+      // Ignore the scroll delta caused by the header collapsing after a jump to latest.
     } else if (programmaticTarget !== null) {
       lastMessageScrollTopRef.current = currentTop
       if (Math.abs(currentTop - programmaticTarget) <= 3) programmaticScrollTargetRef.current = null
@@ -869,13 +872,17 @@ function App() {
     const container = messageScrollRef.current
     if (!container) return
     shouldAutoScrollRef.current = true
+    suppressScrollDirectionRef.current = true
+    programmaticScrollTargetRef.current = null
     const target = Math.max(0, container.scrollHeight - container.clientHeight)
-    programmaticScrollTargetRef.current = target
     container.scrollTop = target
     lastMessageScrollTopRef.current = container.scrollTop
-    if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
-    setTopbarHidden(container.scrollHeight > container.clientHeight + 8)
+    setTopbarHidden(true)
     setShowScrollLatest(false)
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      suppressScrollDirectionRef.current = false
+      lastMessageScrollTopRef.current = container.scrollTop
+    }))
   }
   useEffect(() => { if (modelMax && contextLimit > modelMax) setContextLimit(modelMax) }, [modelMax, contextLimit])
 
