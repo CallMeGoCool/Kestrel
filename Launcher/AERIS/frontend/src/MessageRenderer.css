@@ -120,3 +120,19 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 .aeris-timeline-row time{color:var(--aeris-rich-muted,#9ca4b5);font-size:8px;white-space:nowrap}
 .aeris-shell[data-theme="light"] .aeris-timeline-track{background:#edf0f6}
 @media(max-width:560px){.aeris-timeline-axis{margin-left:0}.aeris-timeline-row{grid-template-columns:minmax(0,1fr) auto;gap:5px}.aeris-timeline-label{grid-column:1}.aeris-timeline-track{grid-column:1/-1;grid-row:2}.aeris-timeline-row time{grid-column:2;grid-row:1}}
+
+.aeris-calculator-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px;margin:10px 0}
+.aeris-calculator-inputs label,.aeris-converter-controls label{display:flex;min-width:0;flex-direction:column;gap:5px;color:var(--aeris-rich-muted,#a9afc1);font-size:10px}
+.aeris-calculator-inputs input,.aeris-converter-controls input,.aeris-converter-controls select{width:100%;min-width:0;padding:7px 8px;border:1px solid var(--aeris-rich-border,#3c4055);border-radius:6px;background:#0e121a;color:var(--aeris-rich-text,#e9e6fa);font:11px inherit}
+.aeris-calculator-result,.aeris-converter-result{display:flex;align-items:baseline;gap:10px;padding:11px 12px;border:1px solid var(--aeris-rich-border,#343a4b);border-radius:8px;background:#171c27}
+.aeris-calculator-result span{color:var(--aeris-rich-muted,#a9afc1);font-size:10px}
+.aeris-calculator-result strong,.aeris-converter-result strong{color:var(--aeris-rich-text,#e9e6fa);font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.aeris-calculator-reset{margin-top:8px;padding:5px 8px;border:1px solid var(--aeris-rich-border,#3c4055);border-radius:6px;background:transparent;color:var(--aeris-rich-muted,#c3c7d4);font-size:9px}
+.aeris-converter-controls{display:grid;grid-template-columns:minmax(70px,1.1fr) minmax(80px,1fr) auto minmax(80px,1fr);align-items:end;gap:9px}
+.aeris-converter-controls label span{font-size:9px}
+.aeris-converter-arrow{padding-bottom:7px;color:var(--aeris-rich-muted,#a9afc1)}
+.aeris-converter-result{margin-top:12px}
+.aeris-converter-result span{color:var(--aeris-rich-muted,#a9afc1);font-size:11px}
+.aeris-shell[data-theme="light"] .aeris-calculator-inputs input,.aeris-shell[data-theme="light"] .aeris-converter-controls input,.aeris-shell[data-theme="light"] .aeris-converter-controls select{background:#fff;color:#273149}
+.aeris-shell[data-theme="light"] .aeris-calculator-result,.aeris-shell[data-theme="light"] .aeris-converter-result{background:#edf0f6}
+@media(max-width:540px){.aeris-converter-controls{grid-template-columns:1fr 1fr}.aeris-converter-arrow{display:none}}
