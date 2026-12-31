@@ -5,7 +5,7 @@ import InteractiveTable from './InteractiveTable'
 import StructuredDataBlock from './StructuredDataBlock'
 import DiffBlock from './DiffBlock'
 
-type ListNode = { ordered: boolean; items: { text: string; continuation: string[]; children: ListNode[] }[] }
+type ListNode = { ordered: boolean; markerType?: 'a' | 'A'; items: { text: string; continuation: string[]; children: ListNode[] }[] }
 const KEYWORDS: Record<string, string> = {
   python: 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield self True False None',
   javascript: 'async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof var void while with yield',
@@ -184,14 +184,15 @@ function isBlockStart(lines: string[], index: number) {
     || line.trimStart().startsWith(String.fromCharCode(36).repeat(2)) || line.trimStart().startsWith('\\[') || (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1]))
 }
 function parseList(lines: string[], start: number): { node: ListNode; next: number } {
-  const first = lines[start].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)!
+  const first = lines[start].match(/^(\s*)([-+*]|\d+[.)]|[a-zA-Z][.)])\s+(.*)$/)!
   const baseIndent = first[1].length
-  const ordered = /^\d/.test(first[2])
+  const ordered = /^\d|^[a-zA-Z][.)]$/.test(first[2])
+  const markerType = /^[a-z]/.test(first[2]) ? 'a' : /^[A-Z]/.test(first[2]) ? 'A' : undefined
   let index = start
   const items: ListNode['items'] = []
   while (index < lines.length) {
     const match = lines[index].match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/)
-    if (!match || match[1].length !== baseIndent || /^\d/.test(match[2]) !== ordered) break
+    if (!match || match[1].length !== baseIndent || (/^\d|^[a-zA-Z][.)]$/.test(match[2])) !== ordered) break
     const item = { text: match[3], continuation: [] as string[], children: [] as ListNode[] }
     index += 1
     while (index < lines.length) {
@@ -218,11 +219,11 @@ function parseList(lines: string[], start: number): { node: ListNode; next: numb
     }
     items.push(item)
   }
-  return { node: { ordered, items }, next: index }
+  return { node: { ordered, markerType, items }, next: index }
 }
 function renderList(node: ListNode, prefix: string, searchQuery = ''): ReactNode {
   const Tag = node.ordered ? 'ol' : 'ul'
-  return <Tag key={prefix}>{node.items.map((item, index) => {
+  return <Tag key={prefix} {...(node.markerType ? { type: node.markerType } : {})}>{node.items.map((item, index) => {
     const task = item.text.match(/^\[([ xX])\]\s+(.*)$/)
     return <li key={prefix + '-' + index}>
       {task ? <><span className="aeris-task-box" aria-label={task[1] === ' ' ? 'Not completed' : 'Completed'}>{task[1] === ' ' ? ' ' : '✓'}</span>{renderInline(task[2], prefix + index, searchQuery)}</> : renderInline(item.text, prefix + index, searchQuery)}
@@ -278,7 +279,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
       else if (language === 'yaml' || language === 'yml') nodes.push(<StructuredDataBlock code={code} format="yaml" key={prefix + '-yaml-' + index} />)
       else if (language === 'tsv' || language === 'tab-separated' || language === 'tab-separated-values') {
-        const rows = code.split(/\\r?\\n/).filter((row) => row.length > 0).map((row) => row.split('\\t'))
+        const rows = code.split(/\r?\n/).filter((row) => row.length > 0).map((row) => row.split('\t'))
         if (rows.length > 1 && rows[0].length > 1) {
           const width = Math.max(...rows.map((row) => row.length))
           const padded = rows.map((row) => Array.from({ length: width }, (_, column) => row[column] ?? ''))
