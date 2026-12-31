@@ -108,3 +108,15 @@ h1.aeris-md-heading{font-size:1.55em}h2.aeris-md-heading{font-size:1.35em}h3.aer
 .aeris-geometry-canvas svg{display:block;width:100%;max-height:440px}
 .aeris-geometry-canvas text{fill:var(--aeris-rich-text,#e9e6fa);font:12px Inter,"Segoe UI",sans-serif;paint-order:stroke;stroke:var(--aeris-rich-bg,#121620);stroke-width:3px;stroke-linejoin:round}
 .aeris-shell[data-theme="light"] .aeris-geometry-canvas{background-color:#f8f9fc;background-image:linear-gradient(to right,#53617a10 1px,transparent 1px),linear-gradient(to bottom,#53617a10 1px,transparent 1px)}
+
+.aeris-timeline-axis{display:flex;justify-content:space-between;margin:8px 0 5px 31%;color:var(--aeris-rich-muted,#9ca4b5);font-size:9px}
+.aeris-timeline-list{display:flex;flex-direction:column;gap:11px}
+.aeris-timeline-row{display:grid;grid-template-columns:minmax(110px,28%) minmax(90px,1fr) minmax(90px,auto);align-items:center;gap:9px}
+.aeris-timeline-label{display:flex;min-width:0;flex-direction:column;gap:2px}
+.aeris-timeline-label strong{overflow:hidden;color:var(--aeris-rich-text,#e9e6fa);font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.aeris-timeline-label small{color:var(--aeris-rich-muted,#929bad);font-size:9px}
+.aeris-timeline-track{position:relative;height:13px;overflow:hidden;border:1px solid var(--aeris-rich-border,#343a4b);border-radius:5px;background:#171c27}
+.aeris-timeline-track span{position:absolute;top:1px;bottom:1px;min-width:4px;border-radius:3px;opacity:.9}
+.aeris-timeline-row time{color:var(--aeris-rich-muted,#9ca4b5);font-size:8px;white-space:nowrap}
+.aeris-shell[data-theme="light"] .aeris-timeline-track{background:#edf0f6}
+@media(max-width:560px){.aeris-timeline-axis{margin-left:0}.aeris-timeline-row{grid-template-columns:minmax(0,1fr) auto;gap:5px}.aeris-timeline-label{grid-column:1}.aeris-timeline-track{grid-column:1/-1;grid-row:2}.aeris-timeline-row time{grid-column:2;grid-row:1}}
