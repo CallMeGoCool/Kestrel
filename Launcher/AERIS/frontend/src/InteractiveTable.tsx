@@ -143,21 +143,23 @@ export default function InteractiveTable({
   function isSelected(row: number, column: number) {
     return selectedCells.has(row + ':' + column)
   }
-  function copySelection() {
-    if (!selectedCells.size) return
-    const blocks = activeRanges.map((range) => {
+  function selectedText() {
+    return activeRanges.map((range) => {
       const lines: string[] = []
       for (let row = range.top; row <= range.bottom; row += 1) {
         const values: string[] = []
         for (let column = range.left; column <= range.right; column += 1) {
           const value = row === -1 ? headers[column] ?? '' : rows[row]?.[column] ?? ''
-          values.push(value.replace(/\t/g, ' ').replace(/\r?\n/g, ' '))
+          values.push(value.replace(/\\t/g, ' ').replace(/\\r?\\n/g, ' '))
         }
-        lines.push(values.join('\t'))
+        lines.push(values.join('\\t'))
       }
-      return lines.join('\n')
-    })
-    const text = blocks.join('\n\n')
+      return lines.join('\\n')
+    }).join('\\n\\n')
+  }
+  function copySelection() {
+    if (!selectedCells.size) return
+    const text = selectedText()
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false))
       return
@@ -172,8 +174,13 @@ export default function InteractiveTable({
     try { setCopied(document.execCommand('copy')) } catch { setCopied(false) }
     fallback.remove()
   }
+  function handleTableCopy(event: { clipboardData: DataTransfer; preventDefault: () => void }) {
+    if (!selectedCells.size) return
+    event.preventDefault()
+    event.clipboardData.setData('text/plain', selectedText())
+  }
 
-  return <section className="aeris-table-widget" aria-label={label}>
+  return <section className="aeris-table-widget" aria-label={label} tabIndex={0} onCopy={handleTableCopy}>
     <div className="aeris-table-toolbar">
       <span className="aeris-table-selection-count" aria-live="polite">
         {selectedCount ? selectedCount + (selectedCount === 1 ? ' cell selected' : ' cells selected') : 'Select cells, rows or columns'}
