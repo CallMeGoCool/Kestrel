@@ -1,5 +1,6 @@
 """Tests for bounded document extraction and image preprocessing."""
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -345,6 +346,43 @@ class DocumentProcessingTests(unittest.TestCase):
         with self.assertRaises(processing.AttachmentProcessingError):
             processing.extract_document_text(path)
 
+
+
+    def test_selected_csv_ranges_are_the_only_table_content_prepared_for_chat(self):
+        path = self.upload_dir / "scores.csv"
+        path.write_text("Name,Score\\nAda,98\\nGrace,95\\n", encoding="utf-8")
+        selection = {
+            "type": "aeris.table-selection.v1",
+            "ranges": [{
+                "range": {"top": 1, "bottom": 1, "left": 0, "right": 1},
+                "column_indexes": [1, 2],
+                "headers": ["Name", "Score"],
+                "rows": [{"row": 2, "cells": ["Ada", "98"]}],
+                "tsv": "Name\\tScore\\nAda\\t98",
+            }],
+        }
+        context, images = processing.prepare_chat_attachments(
+            [{"id": "upload-1", "storage_path": str(path), "original_name": "scores.csv"}],
+            "Review the selected row",
+            selected_tables={"upload-1": json.dumps(selection)},
+        )
+        self.assertIn("User-selected table cells from scores.csv", context)
+        self.assertIn('"row": 2', context)
+        self.assertIn('"Ada"', context)
+        self.assertNotIn("Grace", context)
+        self.assertEqual(images, [])
+
+    def test_rejects_table_selection_for_non_csv_attachment(self):
+        selection = json.dumps({
+            "type": "aeris.table-selection.v1",
+            "ranges": [{"rows": [{"row": 2, "cells": ["Ada"]}]}],
+        })
+        with self.assertRaisesRegex(processing.AttachmentProcessingError, "CSV/TSV"):
+            processing.prepare_chat_attachments(
+                [{"id": "upload-1", "storage_path": str(self.upload_dir / "scores.xlsx"), "original_name": "scores.xlsx"}],
+                "Review the selected row",
+                selected_tables={"upload-1": selection},
+            )
 
 if __name__ == "__main__":
     unittest.main()
