@@ -49,7 +49,7 @@ function rowsFromHtml(html: string): TableData {
 }
 function tableMarkdown(table: HTMLTableElement) {
   const rows = Array.from(table.querySelectorAll('tr')).map((row) =>
-    Array.from(row.querySelectorAll('th,td')).map((cell) => (cell.innerText || cell.textContent || '').replace(/[\r\n]+/g, ' ').trim()),
+    Array.from(row.querySelectorAll('th,td')).map((cell) => (cell.textContent || '').replace(/[\r\n]+/g, ' ').trim()),
   )
   while (rows.length > 1 && rows[rows.length - 1].every((cell) => !cell)) rows.pop()
   if (!rows.length) return ''
@@ -237,7 +237,6 @@ export default function ComposerEditor({ value, resetKey, disabled = false, plac
     }
   }
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const editor = editorRef.current
     const selection = window.getSelection()
     if (event.key === 'Backspace' && selection?.isCollapsed && selection.anchorNode) {
       const anchorElement = selection.anchorNode instanceof HTMLElement ? selection.anchorNode : selection.anchorNode.parentElement

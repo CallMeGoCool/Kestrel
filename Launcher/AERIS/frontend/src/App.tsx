@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import './App.css'
-import MessageRenderer from './MessageRenderer'
+import MessageRenderer, { CodePreview } from './MessageRenderer'
 import ComposerEditor from './ComposerEditor'
 import { MathExpression } from './RichContent'
 import StructuredTablePreview from './StructuredTablePreview'
