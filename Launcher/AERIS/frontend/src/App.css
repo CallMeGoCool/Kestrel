@@ -925,3 +925,15 @@ html,body,#root{width:100%;min-width:0;min-height:100%;margin:0}
 .aeris-shell .project-show-more:hover{color:var(--aeris-accent)}
 .aeris-shell .message-author .message-role-icon{color:var(--aeris-accent)}
 .aeris-shell .aeris-table-selectable td.is-selected,.aeris-shell .aeris-selectable-table td.is-selected,.aeris-shell .aeris-selectable-table th.is-selected{background:var(--aeris-accent-soft)}
+
+/* Let the chosen accent tint the workspace surfaces very subtly, not just the primary button. */
+.aeris-shell{--bg:color-mix(in srgb,var(--aeris-accent) 2%,#0c0e13);--panel:color-mix(in srgb,var(--aeris-accent) 3%,#11141b);--panel2:color-mix(in srgb,var(--aeris-accent) 4%,#151923)}
+.aeris-shell .sidebar,.aeris-shell .inspector-panel{background:color-mix(in srgb,var(--aeris-accent) 3%,#10131a)}
+.aeris-shell .chat-workspace{background:color-mix(in srgb,var(--aeris-accent) 2%,#0f1218)}
+.aeris-shell .config-strip{background:color-mix(in srgb,var(--aeris-accent) 3%,#10131a)}
+.aeris-shell .aeris-code-language,.aeris-shell .aeris-code-expand,.aeris-shell .aeris-code-tool.is-active{color:var(--aeris-accent)}
+.aeris-shell .aeris-code-tool.is-active{border-color:var(--aeris-accent-border);background:var(--aeris-accent-soft)}
+.aeris-shell .aeris-markdown em{color:var(--aeris-accent)}
+.aeris-shell[data-theme=light]{--bg:color-mix(in srgb,var(--aeris-accent) 2%,#eef1f6);--panel:color-mix(in srgb,var(--aeris-accent) 2%,#f8f9fc);--panel2:color-mix(in srgb,var(--aeris-accent) 3%,#f0f3f8)}
+.aeris-shell[data-theme=light] .sidebar,.aeris-shell[data-theme=light] .inspector-panel{background:color-mix(in srgb,var(--aeris-accent) 2%,#f8f9fc)}
+.aeris-shell[data-theme=light] .chat-workspace,.aeris-shell[data-theme=light] .config-strip{background:color-mix(in srgb,var(--aeris-accent) 2%,#f0f3f8)}
