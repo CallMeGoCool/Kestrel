@@ -15,7 +15,7 @@ type Model = { name: string }
 type Profile = { id: string; name: string; description?: string; is_default?: boolean }
 type ToolItem = { id: string; name: string; description: string; mode: string; implemented: boolean; enabled: boolean }
 type SkillItem = { id: string; name: string; description: string; version: string; tags: string[]; enabled: boolean }
-type AppearancePreferences = { theme: 'system' | 'dark' | 'dim' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
+type AppearancePreferences = { theme: 'system' | 'dark' | 'light'; accent: 'violet' | 'blue' | 'teal' | 'rose'; density: 'comfortable' | 'compact'; chatSize: 'small' | 'medium' | 'large'; chatWidth: 'narrow' | 'comfortable' | 'wide'; codeFont: 'system' | 'consolas' | 'cascadia'; reducedMotion: boolean; shortcutsEnabled: boolean }
 
 type Props = {
   conversationId: string | null
