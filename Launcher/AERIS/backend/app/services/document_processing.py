@@ -852,9 +852,11 @@ def prepare_chat_attachments(items: list[dict[str, Any]], query: str) -> tuple[s
             if not text.strip():
                 documents.append(f"[{name}: no extractable text was found.]")
             elif suffix in CODE_EXTENSIONS:
-                source = text[:per_file_budget]
                 if len(text) > per_file_budget:
-                    source += f"\n\n[Source truncated: {len(text) - per_file_budget} additional characters were not included to fit the chat context budget.]"
+                    notice = f"[Source truncated: {len(text) - per_file_budget} additional characters were not included to fit the chat context budget.]\n"
+                    source = notice + text[:max(0, per_file_budget - len(notice))]
+                else:
+                    source = text
                 documents.append(f"[Source code: {name}; original line breaks and indentation preserved]\n{source}")
             else:
                 relevant = select_relevant_text(text, query, limit=per_file_budget)
