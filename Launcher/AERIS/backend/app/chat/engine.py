@@ -104,7 +104,8 @@ _URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 _RICH_CONTENT_INTENT = re.compile(
     r"\b(?:diagram|chart|graph|equation|formula|math|mathematics|visual|flowchart|"
     r"ancestry|ancestor|taxonomy|lineage|venn|relationship|related|compare|comparison|"
-    r"difference|versus|vs|process|mechanism|structure|steps|architecture|illustrate|how|why)\b",
+    r"difference|versus|vs|process|mechanism|structure|steps|architecture|illustrate|"
+    r"plot|calculate|calculator|convert|conversion|unit|timeline|gantt|geometry|triangle|draw|how|why)\b",
     re.IGNORECASE,
 )
 _RICH_CONTENT_GUIDANCE = (
