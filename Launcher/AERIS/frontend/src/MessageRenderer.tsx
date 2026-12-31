@@ -276,6 +276,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       if (language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
       else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
+      else if (language === 'yaml' || language === 'yml') nodes.push(<StructuredDataBlock code={code} format="yaml" key={prefix + '-yaml-' + index} />)
       else if (language === 'geometry' || language === 'aeris-geometry') nodes.push(<GeometryBlock code={code} key={prefix + '-geometry-' + index} />)
       else if (language === 'diff' || language === 'patch') nodes.push(<DiffBlock code={code} key={prefix + '-diff-' + index} />)
       else nodes.push(<CodeBlock code={code} language={language} key={prefix + '-code-' + index}/>)
