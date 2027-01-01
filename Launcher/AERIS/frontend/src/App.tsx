@@ -337,6 +337,7 @@ function App() {
   const lastMessageScrollTopRef = useRef(0)
   const programmaticScrollTargetRef = useRef<number | null>(null)
   const suppressScrollDirectionRef = useRef(false)
+  const hasReachedScrollableRef = useRef(false)
   const scrollDirectionResetTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -753,17 +754,30 @@ function App() {
     container.scrollTop = target
     lastMessageScrollTopRef.current = container.scrollTop
     if (Math.abs(container.scrollTop - target) <= 2) programmaticScrollTargetRef.current = null
-    setTopbarHidden(true)
     setShowScrollLatest(false)
+
+    // Keep the controls visible until the chat first becomes genuinely
+    // scrollable with the top bar expanded. Once that threshold is reached,
+    // preserve the user's intended hide-on-scroll-down behaviour even though
+    // collapsing the top bar gives the message pane a little extra room.
+    if (hasReachedScrollableRef.current) {
+      setTopbarHidden(true)
+    } else if (container.scrollHeight > container.clientHeight + 8) {
+      hasReachedScrollableRef.current = true
+      setTopbarHidden(true)
+    } else {
+      setTopbarHidden(false)
+    }
   }, [messages, busy])
 
   useEffect(() => {
     if (scrollDirectionResetTimerRef.current !== null) window.clearTimeout(scrollDirectionResetTimerRef.current)
     scrollDirectionResetTimerRef.current = null
     suppressScrollDirectionRef.current = false
+    hasReachedScrollableRef.current = false
     lastMessageScrollTopRef.current = 0
     programmaticScrollTargetRef.current = null
-    setTopbarHidden(true)
+    setTopbarHidden(false)
     setShowScrollLatest(false)
     shouldAutoScrollRef.current = true
   }, [active?.id])
@@ -855,7 +869,8 @@ function App() {
     // overflows. Once it is scrollable, hide the top bar only while the user
     // scrolls down; scrolling up reveals it again, even near the latest message.
     const isScrollable = container.scrollHeight > container.clientHeight + 8
-    if (!isScrollable && !suppressScrollDirectionRef.current) {
+    if (isScrollable) hasReachedScrollableRef.current = true
+    if (!hasReachedScrollableRef.current && !suppressScrollDirectionRef.current) {
       setTopbarHidden(false)
     } else if (suppressScrollDirectionRef.current) {
       // Ignore the scroll delta caused by the header collapsing after a jump to latest.
@@ -946,6 +961,7 @@ function App() {
   }
 
   async function newChat() {
+    hasReachedScrollableRef.current = false
     setTopbarHidden(false)
     lastMessageScrollTopRef.current = 0
     programmaticScrollTargetRef.current = null
@@ -966,6 +982,7 @@ function App() {
   }
   async function openChat(item: Conversation) {
     if (busy) return
+    hasReachedScrollableRef.current = false
     setTopbarHidden(false)
     lastMessageScrollTopRef.current = 0
     programmaticScrollTargetRef.current = null
