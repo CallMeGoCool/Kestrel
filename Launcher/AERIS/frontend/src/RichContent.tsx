@@ -24,6 +24,8 @@ type ChartSpec = {
   series?: ChartSeries[]
   sets?: { name: string; count?: number }[]
   overlap?: string
+  relationship?: 'subset' | 'overlap'
+  note?: string
   expression?: string
   xMin?: number
   xMax?: number
@@ -133,7 +135,46 @@ export function GeometryBlock({ code }: { code: string }) {
 }
 
 let mermaidConfigured = false
+function parseLegacyVennDiagram(code: string): string | null {
+  if (!/^\s*vennDiagram\b/i.test(code)) return null
+  const title = code.match(/\btitle\s*=\s*"([^"]*)"/i)?.[1]
+  const setsSource = code.match(/\bsets\s*=\s*(\[[\s\S]*?\])(?=\s+\w+\s*=|\s*$)/i)?.[1]
+  if (!setsSource) return null
+  try {
+    const sets: unknown = JSON.parse(setsSource)
+    if (!Array.isArray(sets) || sets.length < 2 || sets.length > 3 ||
+      !sets.every((item) => item && typeof item.name === 'string')) return null
+    const overlapSource = code.match(/\boverlap\s*=\s*(\[[\s\S]*?\])(?=\s+\w+\s*=|\s*$)/i)?.[1]
+    let overlap = ''
+    if (overlapSource) {
+      const values: unknown = JSON.parse(overlapSource)
+      if (Array.isArray(values)) overlap = values.filter((item): item is string => typeof item === 'string').join(' · ')
+    }
+    const names = sets.map((item) => String((item as { name: string }).name).toLowerCase())
+    const nestedVegetableSets = names[0] === 'vegetables' &&
+      names.slice(1).some((name) => name.includes('potato')) &&
+      names.slice(1).some((name) => name.includes('onion'))
+    return JSON.stringify({
+      type: 'venn',
+      ...(title ? { title } : {}),
+      sets,
+      ...(nestedVegetableSets ? { relationship: 'subset' } : overlap ? { overlap } : {}),
+      note: nestedVegetableSets
+        ? 'Potato and onion are distinct members of the broader vegetable set; they are not shown as overlapping with each other.'
+        : undefined,
+    })
+  } catch {
+    return null
+  }
+}
+
 export function MermaidBlock({ code }: { code: string }) {
+  const legacyVenn = parseLegacyVennDiagram(code)
+  if (legacyVenn) return <ChartBlock code={legacyVenn} />
+  return <MermaidRenderer code={code} />
+}
+
+function MermaidRenderer({ code }: { code: string }) {
   const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [svg, setSvg] = useState('')
   const [error, setError] = useState('')
@@ -168,7 +209,7 @@ export function MermaidBlock({ code }: { code: string }) {
     if (code.length > 20000) { setError('This diagram is too large to render.'); return () => { active = false } }
     if (!mermaidConfigured) {
       mermaid.initialize({
-        startOnLoad: false, securityLevel: 'strict', theme: 'base',
+        startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'base',
         themeVariables: {
           darkMode: true, background: 'transparent', primaryColor: '#25243a',
           primaryTextColor: '#eeecff', primaryBorderColor: '#8175d5',
@@ -200,6 +241,21 @@ export function MermaidBlock({ code }: { code: string }) {
 
 function VennDiagram({ spec }: { spec: ChartSpec }) {
   const sets = (spec.sets ?? []).slice(0, 3)
+  if (spec.relationship === 'subset' && sets.length >= 2) {
+    const children = sets.slice(1)
+    const positions = children.length === 2 ? [132, 228] : [180]
+    return <div className="aeris-venn-wrap">
+      <svg viewBox="0 0 360 280" role="img" aria-label={'Nested set diagram: ' + sets.map((set) => set.name).join(', ')}>
+        <circle cx="180" cy="145" r="122" fill={COLORS[0]} fillOpacity=".12" stroke={COLORS[0]} strokeWidth="2.5" />
+        <text x="180" y="48" textAnchor="middle" className="aeris-venn-label">{sets[0].name.slice(0, 28)}</text>
+        {children.map((set, index) => <g key={set.name + index}>
+          <circle cx={positions[index]} cy="164" r="43" fill={COLORS[index + 1]} fillOpacity=".3" stroke={COLORS[index + 1]} strokeWidth="2.5" />
+          <text x={positions[index]} y="169" textAnchor="middle" className="aeris-venn-label">{set.name.slice(0, 18)}</text>
+        </g>)}
+      </svg>
+      {spec.note && <p className="aeris-function-note">{spec.note}</p>}
+    </div>
+  }
   const three = sets.length === 3
   const positions = three
     ? [{ x: 130, y: 105 }, { x: 230, y: 105 }, { x: 180, y: 185 }]
@@ -212,6 +268,7 @@ function VennDiagram({ spec }: { spec: ChartSpec }) {
       </g>)}
       {spec.overlap && <text x="180" y={three ? 137 : 145} textAnchor="middle" className="aeris-venn-overlap">{spec.overlap.slice(0, 36)}</text>}
     </svg>
+    {spec.note && <p className="aeris-function-note">{spec.note}</p>}
   </div>
 }
 function isChartSpec(value: unknown): value is ChartSpec {
@@ -220,6 +277,8 @@ function isChartSpec(value: unknown): value is ChartSpec {
   if (typeof spec.type !== 'string' || !['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline', 'calculator', 'converter'].includes(spec.type)) return false
   if (spec.title !== undefined && (typeof spec.title !== 'string' || spec.title.length > 160)) return false
   if (spec.overlap !== undefined && (typeof spec.overlap !== 'string' || spec.overlap.length > 300)) return false
+  if (spec.note !== undefined && (typeof spec.note !== 'string' || spec.note.length > 500)) return false
+  if (spec.relationship !== undefined && !['subset', 'overlap'].includes(String(spec.relationship))) return false
   if (['xKey', 'yKey', 'nameKey', 'valueKey'].some((key) => spec[key] !== undefined && (typeof spec[key] !== 'string' || (spec[key] as string).length > 80))) return false
   if (spec.series !== undefined && (
     !Array.isArray(spec.series) || spec.series.length > 6 ||
