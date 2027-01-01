@@ -128,8 +128,8 @@ _RICH_CONTENT_GUIDANCE = (
     "When relationships, comparisons, ancestry or multi-step processes are clearer visually, include a Mermaid flowchart or an appropriate chart alongside the explanation. "
     "For common-ancestor or taxonomy explanations, use a labelled branching tree; for structured pasted data, preserve rows and columns as a table. "
     "DIAGRAM FORMAT RULES (mandatory): For every Venn diagram, output a fenced chart block containing valid JSON with type set to venn, for example "
-    + ''{"type":"venn","title":"Set relationships","sets":[{"name":"Group A"},{"name":"Group B"}],"overlap":"Shared members"}' '
-    + "Never emit pseudo-syntax such as vennDiagram title=... sets=..., and never label a chart block as mermaid. "
+    '{"type":"venn","title":"Set relationships","sets":[{"name":"Group A"},{"name":"Group B"}],"overlap":"Shared members"} '
+    "Never emit pseudo-syntax such as vennDiagram title=... sets=..., and never label a chart block as mermaid. "
     + "For a true subset relationship, set relationship to subset, put the containing set first and its member sets afterwards, and do not claim the member sets overlap. "
     + "For Mermaid, output only valid Mermaid grammar inside a fenced mermaid block; never include HTML tags such as br or placeholder text inside Mermaid source. "
     + "Keep all chart block bodies as strict JSON with double-quoted keys and strings. "
