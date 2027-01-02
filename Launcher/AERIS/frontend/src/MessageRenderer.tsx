@@ -39,6 +39,18 @@ function languageName(language: string) {
   if (value === 'htm') return 'html'
   return value || 'text'
 }
+function isChartPayload(code: string): boolean {
+  if (code.length > 30000) return false
+  try {
+    const value: unknown = JSON.parse(code)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const type = (value as Record<string, unknown>).type
+    return typeof type === 'string' && ['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline', 'calculator', 'converter'].includes(type)
+  } catch { return false }
+}
+function isLegacyVennPayload(code: string): boolean {
+  return /^\s*vennDiagram\b/i.test(code)
+}
 function inferLanguage(code: string, language: string) {
   if (language && language !== 'text') return language
   const sample = code.trim()
@@ -274,8 +286,8 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       if (index < sourceLines.length) index += 1
       const code = codeLines.join('\n')
       const language = (fence[2] ?? '').toLowerCase()
-      if (language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
-      else if (language === 'chart' || language === 'aeris-chart') nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
+      if (isLegacyVennPayload(code) || language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
+      else if (language === 'chart' || language === 'aeris-chart' || isChartPayload(code)) nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
       else if (language === 'yaml' || language === 'yml') nodes.push(<StructuredDataBlock code={code} format="yaml" key={prefix + '-yaml-' + index} />)
       else if (language === 'tsv' || language === 'tab-separated' || language === 'tab-separated-values') {
