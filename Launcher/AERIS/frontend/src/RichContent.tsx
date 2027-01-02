@@ -330,7 +330,7 @@ function isChartSpec(value: unknown): value is ChartSpec {
   })
 }
 function parseTimelinePosition(value: string): number {
-  const geological = value.trim().match(/^(\d+(?:\.\d+)?)\s*(MYA|MA|KYA|KA)$/i)
+  const geological = value.trim().replace(/^~\s*/, '').match(/^(\d+(?:\.\d+)?)\s*(MYA|MA|KYA|KA)$/i)
   if (geological) {
     const scale = /^(MYA|MA)$/i.test(geological[2]) ? 1_000_000 : 1_000
     return -Number(geological[1]) * scale
@@ -338,7 +338,7 @@ function parseTimelinePosition(value: string): number {
   return Date.parse(value)
 }
 function formatTimelinePosition(value: number, reference: string): string {
-  const geological = reference.trim().match(/^(\d+(?:\.\d+)?)\s*(MYA|MA|KYA|KA)$/i)
+  const geological = reference.trim().replace(/^~\s*/, '').match(/^(\d+(?:\.\d+)?)\s*(MYA|MA|KYA|KA)$/i)
   if (geological) {
     const unit = geological[2].toUpperCase()
     const scale = /^(MYA|MA)$/.test(unit) ? 1_000_000 : 1_000
@@ -354,11 +354,22 @@ function normalizeChartSpec(value: unknown): unknown {
   const tasks = rawTasks.map((raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
     const task = raw as Record<string, unknown>
+    let start = task.start ?? task.start_date
+    let end = task.end ?? task.end_date
+    // Some models put an entire geological interval in "start" and leave
+    // "end" empty, e.g. "~28 MYA - 10 MYA". Split that into two endpoints.
+    if (typeof start === 'string' && (typeof end !== 'string' || !end.trim())) {
+      const interval = start.match(/^\s*(~?\s*\d+(?:\.\d+)?\s*(?:MYA|MA|KYA|KA))\s*(?:-|–|to)\s*(~?\s*\d+(?:\.\d+)?\s*(?:MYA|MA|KYA|KA))\s*$/i)
+      if (interval) {
+        start = interval[1].replace(/\s+/g, ' ').trim()
+        end = interval[2].replace(/\s+/g, ' ').trim()
+      }
+    }
     return {
       ...task,
       name: task.name ?? task.label ?? 'Event',
-      start: task.start ?? task.start_date,
-      end: task.end ?? task.end_date,
+      start,
+      end,
     }
   })
   return { ...spec, tasks }

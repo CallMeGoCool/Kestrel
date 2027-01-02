@@ -29,9 +29,10 @@ class OllamaChatProvider(ModelProvider):
     def __init__(
         self,
         base_url: str | None = None,
-        # Extended idle timeout gives local reasoning models room to finish
-        # long thinking phases without silently losing the streamed response.
-        timeout: float = 900.0,
+        # Normal turns retain the five-minute idle timeout. Thinking turns
+        # receive a longer per-request timeout below.
+        timeout: float = 300.0,
+        thinking_timeout: float = 900.0,
     ):
         self.base_url = (
             base_url or os.getenv(
@@ -41,6 +42,7 @@ class OllamaChatProvider(ModelProvider):
         ).rstrip("/")
 
         self.timeout = timeout
+        self.thinking_timeout = thinking_timeout
 
     async def check_connection(self) -> bool:
         """Check whether Ollama is reachable."""
@@ -97,11 +99,17 @@ class OllamaChatProvider(ModelProvider):
         if request.keep_alive is not None:
             payload["keep_alive"] = request.keep_alive
 
+        thinking_enabled = request.think is True or (
+            isinstance(request.think, str)
+            and request.think.strip().lower() not in {"", "off", "false", "0", "none"}
+        )
+        request_timeout = self.thinking_timeout if thinking_enabled else self.timeout
+
         try:
-            async with gpu_resources.ollama_slot(timeout=self.timeout):
+            async with gpu_resources.ollama_slot(timeout=request_timeout):
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(
-                        self.timeout,
+                        request_timeout,
                         connect=10.0,
                     )
                 ) as client:
