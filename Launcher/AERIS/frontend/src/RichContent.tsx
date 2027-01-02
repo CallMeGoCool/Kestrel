@@ -220,11 +220,18 @@ function MermaidRenderer({ code }: { code: string }) {
       })
       mermaidConfigured = true
     }
-    void mermaid.render('aeris-mermaid-' + generatedId, code)
-      .then((result) => { if (active) setSvg(result.svg) })
-      .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'This diagram could not be rendered.')
-      })
+    void (async () => {
+      try {
+        // Parse first with Mermaid's error rendering disabled. Invalid model output
+        // must stay inside this card instead of leaking a parser dump into the page.
+        const valid = await mermaid.parse(code, { suppressErrors: true })
+        if (!valid) throw new Error('Invalid Mermaid syntax')
+        const result = await mermaid.render('aeris-mermaid-' + generatedId, code)
+        if (active) setSvg(result.svg)
+      } catch {
+        if (active) setError('This diagram could not be rendered. The source is available below.')
+      }
+    })()
     return () => { active = false }
   }, [code, generatedId])
   return <section className="aeris-rich-card aeris-diagram-card" aria-label="Diagram">
@@ -297,7 +304,15 @@ function isChartSpec(value: unknown): value is ChartSpec {
       && (item.count === undefined || typeof item.count === 'number' && Number.isFinite(item.count) && item.count >= 0)
   })
   if (spec.type === 'converter') return ['length', 'area', 'mass', 'time', 'temperature', 'speed', 'volume', 'energy', 'power', 'pressure', 'frequency', 'angle', 'data'].includes(String(spec.category)) && (spec.initialValue === undefined || typeof spec.initialValue === 'number' && Number.isFinite(spec.initialValue)) && (spec.from === undefined || typeof spec.from === 'string') && (spec.to === undefined || typeof spec.to === 'string')
-  if (spec.type === 'timeline') return Array.isArray(spec.tasks) && spec.tasks.length > 0 && spec.tasks.length <= 30 && spec.tasks.every((task) => !!task && typeof task === 'object' && typeof (task as Record<string, unknown>).name === 'string' && ((task as Record<string, unknown>).name as string).length <= 100 && typeof (task as Record<string, unknown>).start === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).start as string)) && typeof (task as Record<string, unknown>).end === 'string' && Number.isFinite(Date.parse((task as Record<string, unknown>).end as string)) && Date.parse((task as Record<string, unknown>).end as string) >= Date.parse((task as Record<string, unknown>).start as string) && ((task as Record<string, unknown>).color === undefined || typeof (task as Record<string, unknown>).color === 'string' && /^#[0-9a-f]{3,8}$/i.test((task as Record<string, unknown>).color as string)))
+  if (spec.type === 'timeline') return Array.isArray(spec.tasks) && spec.tasks.length > 0 && spec.tasks.length <= 30 && spec.tasks.every((task) => {
+    if (!task || typeof task !== 'object') return false
+    const item = task as Record<string, unknown>
+    if (typeof item.name !== 'string' || item.name.length > 100 || typeof item.start !== 'string' || typeof item.end !== 'string') return false
+    const start = parseTimelinePosition(item.start)
+    const end = parseTimelinePosition(item.end)
+    return Number.isFinite(start) && Number.isFinite(end) && end >= start
+      && (item.color === undefined || typeof item.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(item.color))
+  })
   if (spec.type === 'function' || spec.type === 'calculator') {
     if (typeof spec.expression !== 'string' || !spec.expression.trim() || spec.expression.length > 300) return false
     if (spec.xMin !== undefined && typeof spec.xMin !== 'number') return false
@@ -314,16 +329,52 @@ function isChartSpec(value: unknown): value is ChartSpec {
     )
   })
 }
+function parseTimelinePosition(value: string): number {
+  const geological = value.trim().match(/^(\d+(?:\.\d+)?)\s*(MYA|MA|KYA|KA)$/i)
+  if (geological) {
+    const scale = /^(MYA|MA)$/i.test(geological[2]) ? 1_000_000 : 1_000
+    return -Number(geological[1]) * scale
+  }
+  return Date.parse(value)
+}
+function formatTimelinePosition(value: number, reference: string): string {
+  const geological = reference.trim().match(/^(\d+(?:\.\d+)?)\s*(MYA|MA|KYA|KA)$/i)
+  if (geological) {
+    const unit = geological[2].toUpperCase()
+    const scale = /^(MYA|MA)$/.test(unit) ? 1_000_000 : 1_000
+    return (Math.abs(value) / scale).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ' + unit
+  }
+  return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+function normalizeChartSpec(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const spec = value as Record<string, unknown>
+  if (spec.type !== 'timeline') return value
+  const rawTasks = Array.isArray(spec.tasks) ? spec.tasks : Array.isArray(spec.events) ? spec.events : []
+  const tasks = rawTasks.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+    const task = raw as Record<string, unknown>
+    return {
+      ...task,
+      name: task.name ?? task.label ?? 'Event',
+      start: task.start ?? task.start_date,
+      end: task.end ?? task.end_date,
+    }
+  })
+  return { ...spec, tasks }
+}
 function TimelineBlock({ spec }: { spec: ChartSpec }) {
   const tasks = spec.tasks ?? []
-  const dated = tasks.map((task) => ({ ...task, startAt: Date.parse(task.start), endAt: Date.parse(task.end) }))
-  const min = Math.min(...dated.map((task) => task.startAt))
-  const max = Math.max(...dated.map((task) => task.endAt), min + 86400000)
+  const dated = tasks.map((task) => ({ ...task, startAt: parseTimelinePosition(task.start), endAt: parseTimelinePosition(task.end) }))
+  const minTask = dated.reduce((best, task) => task.startAt < best.startAt ? task : best, dated[0])
+  const maxTask = dated.reduce((best, task) => task.endAt > best.endAt ? task : best, dated[0])
+  const min = minTask.startAt
+  const max = Math.max(maxTask.endAt, min + 1)
   const span = max - min
-  const format = (value: number) => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const format = (value: number, reference: string) => formatTimelinePosition(value, reference)
   return <section className="aeris-rich-card aeris-timeline-card" aria-label={spec.title ?? 'Timeline'}>
     {spec.title && <h4 className="aeris-chart-title">{spec.title}</h4>}
-    <div className="aeris-timeline-axis"><span>{format(min)}</span><span>{format(max)}</span></div>
+    <div className="aeris-timeline-axis"><span>{format(min, minTask.start)}</span><span>{format(max, maxTask.end)}</span></div>
     <div className="aeris-timeline-list">{dated.map((task, index) => {
       const left = ((task.startAt - min) / span) * 100
       const width = Math.max(1.2, ((task.endAt - task.startAt) / span) * 100)
@@ -332,7 +383,7 @@ function TimelineBlock({ spec }: { spec: ChartSpec }) {
         <div className="aeris-timeline-track" title={task.start + ' – ' + task.end}>
           <span style={{ left: left + '%', width: width + '%', background: task.color ?? COLORS[index % COLORS.length] }} />
         </div>
-        <time>{format(task.startAt)} – {format(task.endAt)}</time>
+        <time>{format(task.startAt, task.start)} – {format(task.endAt, task.end)}</time>
       </div>
     })}</div>
   </section>
@@ -548,8 +599,11 @@ function FunctionPlot({ spec }: { spec: ChartSpec }) {
 export function ChartBlock({ code }: { code: string }) {
   const parsed = useMemo(() => {
     if (code.length > 30000) return null
-    try { const value: unknown = JSON.parse(code); return isChartSpec(value) ? value : null }
-    catch { return null }
+    try {
+      const value: unknown = JSON.parse(code)
+      const normalized = normalizeChartSpec(value)
+      return isChartSpec(normalized) ? normalized : null
+    } catch { return null }
   }, [code])
   if (!parsed) return <section className="aeris-rich-card">
     <div className="aeris-rich-error">Chart data is invalid. Showing the original source instead.</div>
