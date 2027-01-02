@@ -48,8 +48,13 @@ function isChartPayload(code: string): boolean {
     return typeof type === 'string' && ['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline', 'calculator', 'converter'].includes(type)
   } catch { return false }
 }
-function isLegacyVennPayload(code: string): boolean {
-  return /^\s*vennDiagram\b/i.test(code)
+function isDiagramPayload(code: string): boolean {
+  const sample = code.trim()
+  if (/^\\s*vennDiagram\\b/i.test(sample)) return true
+  if (/^(?:cladogram|phylogenetic[_ -]?(?:tree|diagram)|phylogeny)\b/i.test(sample)) return true
+  // Mermaid supports many diagram families. Detect the directive even when a
+  // model forgets to label its fenced block as ```mermaid.
+  return /^(?:flowchart|graph|sequencediagram|classdiagram|statediagram(?:-v2)?|erdiagram|gantt|journey|pie|gitgraph|mindmap|timeline|quadrantchart|requirementdiagram|c4(?:context|container|component|dynamic|deployment)|sankey(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|architecture(?:-beta)?|xychart(?:-beta)?|kanban|radar(?:-beta)?|treemap(?:-beta)?)\b/im.test(sample)
 }
 function inferLanguage(code: string, language: string) {
   if (language && language !== 'text') return language
@@ -286,7 +291,7 @@ function renderBlocks(sourceLines: string[], prefix: string, searchQuery = ''): 
       if (index < sourceLines.length) index += 1
       const code = codeLines.join('\n')
       const language = (fence[2] ?? '').toLowerCase()
-      if (isLegacyVennPayload(code) || language === 'mermaid') nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
+      if (language === 'mermaid' || language === 'diagram' || isDiagramPayload(code)) nodes.push(<MermaidBlock code={code} key={prefix + '-mermaid-' + index} />)
       else if (language === 'chart' || language === 'aeris-chart' || isChartPayload(code)) nodes.push(<ChartBlock code={code} key={prefix + '-chart-' + index} />)
       else if (language === 'json') nodes.push(<StructuredDataBlock code={code} key={prefix + '-json-' + index} />)
       else if (language === 'yaml' || language === 'yml') nodes.push(<StructuredDataBlock code={code} format="yaml" key={prefix + '-yaml-' + index} />)

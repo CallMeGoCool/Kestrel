@@ -187,7 +187,7 @@ function parseLegacyCladogram(code: string): string | null {
     const id = rawId.replace(/[^A-Za-z0-9_]/g, '_')
     if (ids.has(id)) continue
     ids.add(id)
-    const label = rawLabel.replace(/^["']|["']$/g, '').replace(/<br\s*\/?\s*>/gi, ' · ').replace(/\*([^*]+)\*/g, '$1').replace(/"/g, '&quot;').replace(/\s+/g, ' ').trim().slice(0, 180)
+    const label = rawLabel.replace(/^["']|["']$/g, '').replace(/\\?<br\s*\/?\s*>?/gi, ' · ').replace(/\*([^*]+)\*/g, '$1').replace(/"/g, '&quot;').replace(/\s+/g, ' ').trim().slice(0, 180)
     const indent = rawLine.search(/\S/)
     while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop()
     const parent = stack[stack.length - 1]
@@ -211,7 +211,16 @@ export function MermaidBlock({ code }: { code: string }) {
   return <MermaidRenderer code={code} />
 }
 
+function normalizeMermaidSource(source: string): string {
+  // Models occasionally mix HTML line breaks into Mermaid labels. Mermaid's
+  // parser rejects those tags (and some outputs omit the closing >), so turn
+  // them into plain separators before parsing. This never changes the source
+  // shown to the user or copied from the diagram card.
+  return source.replace(/\\?<br\s*\/?\s*>?/gi, ' · ').replace(/\u00a0/g, ' ')
+}
+
 function MermaidRenderer({ code }: { code: string }) {
+  const diagramSource = normalizeMermaidSource(code)
   const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [svg, setSvg] = useState('')
   const [error, setError] = useState('')
@@ -243,7 +252,7 @@ function MermaidRenderer({ code }: { code: string }) {
     let active = true
     setSvg('')
     setError('')
-    if (code.length > 20000) { setError('This diagram is too large to render.'); return () => { active = false } }
+    if (diagramSource.length > 20000) { setError('This diagram is too large to render.'); return () => { active = false } }
     if (!mermaidConfigured) {
       mermaid.initialize({
         startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'base',
@@ -261,9 +270,9 @@ function MermaidRenderer({ code }: { code: string }) {
       try {
         // Parse first with Mermaid's error rendering disabled. Invalid model output
         // must stay inside this card instead of leaking a parser dump into the page.
-        const valid = await mermaid.parse(code, { suppressErrors: true })
+        const valid = await mermaid.parse(diagramSource, { suppressErrors: true })
         if (!valid) throw new Error('Invalid Mermaid syntax')
-        const result = await mermaid.render('aeris-mermaid-' + generatedId, code)
+        const result = await mermaid.render('aeris-mermaid-' + generatedId, diagramSource)
         if (active) setSvg(result.svg)
       } catch {
         if (active) setError('This diagram could not be rendered. The source is available below.')
