@@ -133,6 +133,8 @@ _RICH_CONTENT_GUIDANCE = (
     + "For a true subset relationship, set relationship to subset, put the containing set first and its member sets afterwards, and do not claim the member sets overlap. "
     + "For Mermaid, output only valid Mermaid grammar inside a fenced mermaid block; never include HTML tags such as br or placeholder text inside Mermaid source. "
     + "Keep all chart block bodies as strict JSON with double-quoted keys and strings. "
+    + "When the user asks for a chart or timeline, put the JSON inside a fenced chart block (not a generic json block); never leave chart JSON as an ordinary code sample. "
+    + "Timeline blocks must use a tasks array with name, start and end fields. For geological history, start/end may use ages such as 54 MYA and 50 MYA; order each interval from older to newer. "
 )
 
 
