@@ -29,7 +29,9 @@ class OllamaChatProvider(ModelProvider):
     def __init__(
         self,
         base_url: str | None = None,
-        timeout: float = 300.0,
+        # Extended idle timeout gives local reasoning models room to finish
+        # long thinking phases without silently losing the streamed response.
+        timeout: float = 900.0,
     ):
         self.base_url = (
             base_url or os.getenv(
