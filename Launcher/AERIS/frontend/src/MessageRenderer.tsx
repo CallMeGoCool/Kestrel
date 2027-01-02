@@ -48,9 +48,6 @@ function isChartPayload(code: string): boolean {
     return typeof type === 'string' && ['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'radar', 'venn', 'function', 'timeline', 'calculator', 'converter'].includes(type)
   } catch { return false }
 }
-function isLegacyVennPayload(code: string): boolean {
-  return /^\s*vennDiagram\b/i.test(code)
-}
 function isDiagramPayload(code: string): boolean {
   const sample = code.trim()
   if (/^\\s*vennDiagram\\b/i.test(sample)) return true
