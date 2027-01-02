@@ -26,7 +26,21 @@ flowchart TD
 ~~~
 
 Mermaid is configured with strict security and HTML labels disabled. The source
-can be inspected in chat.
+can be inspected in chat. A diagram block is also auto-detected when a model
+omits the `mermaid` fence label. Common supported Mermaid families include:
+
+- Flowcharts and process diagrams (`flowchart`, `graph`)
+- Sequence, class, state and entity-relationship diagrams
+- Gantt charts, timelines, user journeys and quadrant charts
+- Mind maps, git graphs, requirement diagrams and C4 diagrams
+- XY charts, Sankey, block, packet, architecture and Kanban diagrams (when
+  supported by the installed Mermaid version)
+- Phylogenetic trees / cladograms emitted as Aeris' indented tree format
+
+Aeris also accepts the older `vennDiagram ...` shorthand and converts it to
+its native Venn renderer. HTML line breaks accidentally included in Mermaid
+labels are normalized before parsing. Invalid source stays inside the diagram
+card; Mermaid parser diagnostics are not injected into the chat page.
 
 For simple mathematical sketches, use a fenced `geometry` block with JSON.
 Coordinates use a 0–1000 canvas:
@@ -62,7 +76,7 @@ Supported data-chart types:
 - `bar`, `line`, `area`
 - `pie`, `donut`
 - `scatter`, `radar`
-- `venn`
+- `venn` (two or three sets, including subset relationships)
 
 Additional interactive chart blocks:
 
@@ -88,6 +102,10 @@ temperature, energy, power, pressure, frequency, angle and data.
 Function plots and calculators use a small arithmetic expression parser; they
 do not use `eval`, `Function`, or execute model-supplied JavaScript.
 Parameters are bounded and calculations happen locally in the browser.
+
+Timeline blocks accept both `tasks` and common model-generated `events` fields;
+`start_date` / `end_date` are normalized to `start` / `end`. Geological ranges
+such as `54 MYA` and `50 MYA` are supported alongside calendar dates.
 
 Chart data must be supported by the conversation or clearly labelled as
 illustrative. Keep explanations and visuals together.
