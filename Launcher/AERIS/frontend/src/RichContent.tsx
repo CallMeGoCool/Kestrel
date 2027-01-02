@@ -171,8 +171,8 @@ function parseLegacyVennDiagram(code: string): string | null {
 function parseLegacyCladogram(code: string): string | null {
   // Accept the compact tree DSL sometimes emitted by models. It is not
   // Mermaid syntax, so translate its indented parent/child structure first.
-  if (!/^\\s*(?:cladogram|phylogenetic[_ -]?(?:tree|diagram)|phylogeny)\\b/i.test(code)) return null
-  const lines = code.split(/\\r?\\n/)
+  if (!/^\s*(?:cladogram|phylogenetic[_ -]?(?:tree|diagram)|phylogeny)\b/i.test(code)) return null
+  const lines = code.split(/\r?\n/)
   const edges: Array<[string, string]> = []
   const declarations: Array<{ id: string; label: string; className?: string }> = []
   const stack: Array<{ indent: number; id: string }> = []
@@ -180,15 +180,15 @@ function parseLegacyCladogram(code: string): string | null {
   for (const rawLine of lines) {
     if (!rawLine.trim()) continue
     const trimmed = rawLine.trim()
-    if (/^(?:cladogram|phylogenetic[_ -]?(?:tree|diagram)|phylogeny)\\b/i.test(trimmed) || /^direction\\s+/i.test(trimmed) || /^style\\s+/i.test(trimmed)) continue
-    const match = trimmed.match(/^([A-Za-z][\\w-]*)\\s*\\[(.*?)\\](?:::([A-Za-z][\\w-]*))?\\s*$/)
+    if (/^(?:cladogram|phylogenetic[_ -]?(?:tree|diagram)|phylogeny)\b/i.test(trimmed) || /^direction\s+/i.test(trimmed) || /^style\s+/i.test(trimmed)) continue
+    const match = trimmed.match(/^([A-Za-z][\w-]*)\s*\[(.*?)\](?:::([A-Za-z][\w-]*))?\s*$/)
     if (!match) continue
     const [, rawId, rawLabel, rawClass] = match
     const id = rawId.replace(/[^A-Za-z0-9_]/g, '_')
     if (ids.has(id)) continue
     ids.add(id)
-    const label = rawLabel.replace(/^["']|["']$/g, '').replace(/<br\\s*\\/?\\s*>/gi, ' · ').replace(/\\*([^*]+)\\*/g, '$1').replace(/"/g, '&quot;').replace(/\\s+/g, ' ').trim().slice(0, 180)
-    const indent = rawLine.search(/\\S/)
+    const label = rawLabel.replace(/^["']|["']$/g, '').replace(/<br\s*\/?\s*>/gi, ' · ').replace(/\*([^*]+)\*/g, '$1').replace(/"/g, '&quot;').replace(/\s+/g, ' ').trim().slice(0, 180)
+    const indent = rawLine.search(/\S/)
     while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop()
     const parent = stack[stack.length - 1]
     if (parent) edges.push([parent.id, id])
@@ -200,7 +200,7 @@ function parseLegacyCladogram(code: string): string | null {
   const nodeLines = declarations.map((item) => item.id + '["' + item.label + '"]' + (item.className ? ':::' + item.className : ''))
   const edgeLines = edges.map(([parent, child]) => parent + ' --> ' + child)
   const classLines = classNames.map((name) => 'classDef ' + name + ' fill:#eef2ff,stroke:#64748b,color:#172033,stroke-width:1.5px')
-  return ['flowchart TB', ...nodeLines, ...edgeLines, ...classLines].join('\\n')
+  return ['flowchart TB', ...nodeLines, ...edgeLines, ...classLines].join('\n')
 }
 
 export function MermaidBlock({ code }: { code: string }) {
